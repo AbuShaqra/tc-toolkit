@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
-const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, stubLibraryVersion } = require('../src/core/stubPacks');
+const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, stubLibraryVersion, STLIB_FORMATS } = require('../src/core/stubPacks');
 const { stlibTypes, withStubTypes, fillTypes, catalogLibraryNames } = require('../src/core/stubCatalog');
 const { runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
@@ -121,6 +121,25 @@ async function unit() {
         const loop = await stubPackDirs(proj, { cacheDir: path.join(temp, 'c3'), indexUrl: INDEX_URL, now,
             fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(cyclic))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
         assert(loop.used.length === 2, `a dependency cycle in the index (and a self-dependency) neither loops nor drops a pack (${loop.used})`);
+
+        // The pack formats: each one the bundled compiler reads is used, so a new compiler's formats are not missed.
+        const reads = /if \(((?:obj\.formatVersion !== \d+(?: && )?)+)\)/.exec(fs.readFileSync(COMPILER, 'utf8'));
+        assert(!!reads && [...reads[1].matchAll(/\d+/g)].join() === STLIB_FORMATS.join(), `the formats used are those the bundled compiler reads (${reads && reads[1]})`);
+        const formats = async (a, b) => {
+            const of = { formatVersion: 1, packVersion: '0.1.2', libraries: {
+                LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: [], stlibFormatVersion: a },
+                LibB: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibA', 'LibC'], stlibFormatVersion: b },
+                LibC: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibB'] } } };
+            return stubPacksFor(new Set(['LIBB']), { cacheDir: fs.mkdtempSync(path.join(temp, 'f')), indexUrl: INDEX_URL, now,
+                fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(of))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
+        };
+        for (const f of STLIB_FORMATS) {
+            const r = await formats(f, f);
+            assert(r.used.length === 3 && r.notes.length === 0, `a pack of format ${f} is used (${r.used})`);
+        }
+        const newer = await formats(99, 1);
+        assert(newer.used.length === 0 && newer.notes.length === 3 && /LibA is not used, because its pack needs a newer version of TC Toolkit/.test(newer.notes[0]) && /LibB is not used, because it needs LibA/.test(newer.notes[1]),
+            `a pack of an unknown format is left out with a note, and so are the libraries that need it (${newer.notes.join(' ')})`);
 
         // The library version a pack describes (index `libraryVersion`, optional).
         const versioned = { ...index, libraries: { ...index.libraries, LibB: { ...index.libraries.LibB, libraryVersion: '3.3.75.0' } } };

@@ -27,7 +27,7 @@ const fs = require('fs');
 const path = require('path');
 const {
     loadIndex, readCachedIndex, packFolder, ensurePack, ensureDocs,
-    defaultCacheDir, DEFAULT_INDEX_URL, STLIB_FORMAT, stubLibraryVersion
+    defaultCacheDir, DEFAULT_INDEX_URL, readablePack, stubLibraryVersion
 } = require('./stubPacks');
 
 /** The four folders every library symbol is listed under. */
@@ -763,7 +763,7 @@ async function loadCatalog(options = {}) {
                     continue;
                 }
                 const entry = index.libraries[name];
-                if (!entry || (entry.stlibFormatVersion ?? STLIB_FORMAT) !== STLIB_FORMAT) continue;
+                if (!readablePack(entry)) continue;
                 const stlibFile = fs.existsSync(path.join(dir, `${name}.stlib`)) ? path.join(dir, `${name}.stlib`) : '';
                 const category = normalizeCategory(entry.category);
                 libraries.push({
