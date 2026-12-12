@@ -14,10 +14,10 @@ Last checked against the fork: 2026-11-15 (release N, `d9b7c01`); batches 5–6 
 
 ## S21 — S20's follow-ups (user 2026-12-12)
 
-**Status (2026-12-12):** in progress: 122 and 107 merged, 141 in work. The items S20 left open, moved here at the user's request with their
+**Status (2026-12-12):** in progress: 122, 107 and 141 merged, 135 next. The items S20 left open, moved here at the user's request with their
 numbers kept, so "S20 item 121" in older notes is item 121 here. Re-probe each on the development head before fixing it.
 
-**Order (wrong values and regressions first):** 141 (the user's report), 135 and 136 (regressions), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 138 and 140 in number order, and 120 with 134 last.
+**Order (wrong values and regressions first):** 135 and 136 (regressions), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 138, 140 and 142 in number order, and 120 with 134 last.
 
 107. **Done (#464, `1bf32529`).** **A CONFIGURATION `POINTER TO` global fails g++ (found by item 95's reviews, predates it).** Storing into a
     `VAR_GLOBAL gp : POINTER TO DINT` declared in a CONFIGURATION, `gp := ADR(t)` included, generates
@@ -210,7 +210,11 @@ inside finished items or in the fork's HANDOFF.
     REFERENCE TO bound to `s[2]`; a FUNCTION output into an element of a POINTER TO an enumeration, TIME into LTIME, and
     a STRING[5] output into a STRING field through a shared POINTER TO a STRUCT.
 
-141. **TwinCAT's parameter names on standard blocks and functions are refused (user, 2026-12-12).** `ctu1(CU := x,
+141. **Done (#465, `0762b039`).** Both spellings work, in calls, members, initializers, derived blocks and test files, and
+    give the same C++; all the names below were confirmed on Beckhoff's pages. Left on purpose: messages name the IEC
+    parameter; a bare `RESET` in a derived block is the enumeration value when any enumeration has one;
+    `iec_standard_fb.CTU` refuses `RESET` when another library also declares a CTU.
+    **TwinCAT's parameter names on standard blocks and functions are refused (user, 2026-12-12).** `ctu1(CU := x,
     RESET := y, PV := 3)` gives "CTU has no input or output named RESET", `CONCAT(STR1 := 'a', STR2 := 'b')` "Function
     'CONCAT' has no parameter named 'STR1'", `ctu1.RESET` "Function block 'CTU' has no member 'RESET'". Only the IEC
     names are known (`libs/sources/iec-standard-fb`, the standard function registry); a call by position works.
@@ -229,11 +233,15 @@ inside finished items or in the fork's HANDOFF.
     | INSERT IN1, IN2, P | STR1, STR2, POS |
     | REPLACE IN1, IN2, L, P | STR1, STR2, L, P |
 
-    All probed: each TwinCAT form is refused; TON, TOF, TP, R_TRIG and F_TRIG use the same names in both. Read on
-    Beckhoff's pages: the counters, RS, SR, LEFT, MID, DELETE, REPLACE. To confirm in XAE or on its page before the fix:
-    LEN, RIGHT, CONCAT, INSERT, FIND (from the user's report and the WSTRING twins in the toolkit's Tc2_Standard stub).
+    All probed: each TwinCAT form is refused; TON, TOF, TP, R_TRIG and F_TRIG use the same names in both. All read
+    on Beckhoff's Tc2_Standard pages.
     Both spellings are to work, in calls and as members (`ctu1.RESET`), and one parameter given under both names is an
     error. Other differences on the same pages, not part of this: CV and PV are WORD in TwinCAT, INT here.
+142. **Calls through a pointer to a function block, and wrong names let through (found by item 141's reviews, all older).**
+    A block called with named parameters fails g++ ("no match for call") when it is reached through an alias of a pointer
+    type (`TYPE PC : POINTER TO CTU; END_TYPE`, `p^(R := x)`), as `THIS^.k(R := x)` or as `p[0].c(R := x)`. Accepted
+    without an error: `ctu(R := a, R := b)`, one input given twice (a FUNCTION refuses it), and `THIS.CU.foo := TRUE`, a
+    member of an elementary variable.
 
 ## S20 — review follow-ups of S18, S19, R18 and the test codegen (user 2026-12-05)
 
