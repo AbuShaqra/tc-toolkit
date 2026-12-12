@@ -28,8 +28,11 @@ const { maskXmlComments, referencedVersion } = require('./libraryReferences');
 
 /** Where the packs are published (a public repository's latest release). */
 const DEFAULT_INDEX_URL = 'https://github.com/AbuShaqra/tc-toolkit-stubs/releases/latest/download/index.json';
-/** The `.stlib` format the bundled compiler reads. A pack of another format is not used. */
-const STLIB_FORMAT = 1;
+/**
+ * The `.stlib` formats the bundled compiler reads: 2 has globals under another C++ name, 3 has `ANY` inputs. A pack
+ * of another format is not used. test_stub_packs.js compares this with the compiler.
+ */
+const STLIB_FORMATS = [1, 2, 3];
 /** How long a fetched index is trusted before it is fetched again. */
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15000;
@@ -38,6 +41,15 @@ const PACK_NAME = /^[A-Za-z0-9_]+$/;
 const LIBRARY_VERSION = /^\d{1,9}(?:\.\d{1,9}){0,3}$/;
 /** A pack file's name (`<Lib>.stlib`, `<Lib>.docs.json`): one path component, never `.` or `..`. */
 const PACK_FILE = /^(?!\.\.?$)[A-Za-z0-9._-]+$/;
+
+/**
+ * Whether the bundled compiler reads the pack of this index entry; an entry that names no format is of format 1.
+ * @param {{stlibFormatVersion?: unknown}|null|undefined} entry
+ * @returns {boolean}
+ */
+function readablePack(entry) {
+    return !!entry && STLIB_FORMATS.some((format) => format === (entry.stlibFormatVersion ?? 1));
+}
 
 /**
  * Whether `value` is one safe path component: the allowed characters, and not `.` or `..`.
@@ -286,7 +298,7 @@ function readCachedIndex(cacheDir, indexUrl) {
  * The stub packs for a set of library names: each name that has a pack, plus that pack's dependencies.
  * @param {Set<string>} names Upper-cased library names (Include, resolution head or namespace).
  * @param {{mode?: string, folder?: string, cacheDir?: string, indexUrl?: string, fetchImpl?: typeof fetch,
- *   now?: number}} [options] `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
+ *   now?: number, complete?: boolean}} [options] `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
  *   instead of downloading (all of them are passed).
  * @returns {Promise<{dirs: string[], used: string[], notes: string[], files: Map<string, string>, versions: Map<string, string>}>}
  *   `dirs` for `-L`; `used` the pack names, in dependency order; `files` upper-cased pack name → its `.stlib`
@@ -319,15 +331,19 @@ async function stubPacksFor(names, options = {}) {
     const byUpper = new Map(Object.keys(index.libraries).map((name) => [name.toUpperCase(), name]));
     const wanted = [];
     const seen = new Set(); // marked before recursing, so a dependency cycle in the index cannot loop
+    /** @type {(name: string) => string[]} the index's spelling of each library `name` needs */
+    const needs = (name) => (Array.isArray(index.libraries[name].dependencies) ? index.libraries[name].dependencies : [])
+        .map((dep) => byUpper.get(String(dep).toUpperCase()) || '').filter(Boolean);
     const add = (name) => {
         if (seen.has(name)) return;
         seen.add(name);
         const entry = index.libraries[name];
-        if (!entry || (entry.stlibFormatVersion ?? STLIB_FORMAT) !== STLIB_FORMAT) return;
-        for (const dep of Array.isArray(entry.dependencies) ? entry.dependencies : []) {
-            const depName = byUpper.get(String(dep).toUpperCase());
-            if (depName) add(depName);
+        if (!entry) return;
+        if (!readablePack(entry)) {
+            notes.push(`Library stubs: ${name} is not used, because this version of TC Toolkit does not read its pack's format.`);
+            return;
         }
+        for (const dep of needs(name)) add(dep);
         wanted.push(name);
     };
     for (const ref of names) {
@@ -348,6 +364,18 @@ async function stubPacksFor(names, options = {}) {
             notes.push(`Library stubs: ${name} is not available (${e instanceof Error ? e.message : String(e)}).`);
         }
     }
+    // In a test run, a library without a pack it needs would fail the compile: it is left out too, and so is what needs it.
+    for (let i = 0; options.complete && i < used.length; i++) {
+        const name = used[i];
+        const missing = needs(name).find((dep) => !used.includes(dep));
+        if (!missing) continue;
+        notes.push(`Library stubs: ${name} is not used, because it needs ${missing}.`);
+        used.splice(i, 1);
+        dirs.splice(i, 1);
+        files.delete(name.toUpperCase());
+        versions.delete(name.toUpperCase());
+        i = -1;
+    }
     return { dirs, used, notes, files, versions };
 }
 
@@ -360,11 +388,11 @@ async function stubPacksFor(names, options = {}) {
 async function stubPackDirs(plcprojPath, options = {}) {
     const mode = String(options.mode || 'download');
     const names = mode === 'off' || String(options.folder || '').trim() ? new Set() : referencedLibraries(plcprojPath);
-    const { dirs, used, notes, versions } = await stubPacksFor(names, options);
+    const { dirs, used, notes, versions } = await stubPacksFor(names, { ...options, complete: true });
     return { dirs, used, notes: [...notes, ...versionNotes(plcprojPath, used, versions)] };
 }
 
 module.exports = {
-    stubPackDirs, stubPacksFor, referencedLibraries, defaultCacheDir, DEFAULT_INDEX_URL, STLIB_FORMAT,
+    stubPackDirs, stubPacksFor, referencedLibraries, defaultCacheDir, DEFAULT_INDEX_URL, STLIB_FORMATS, readablePack,
     stubLibraryVersion, stubVersionRelation, loadIndex, packFolder, ensurePack, ensureDocs, readCachedIndex
 };
