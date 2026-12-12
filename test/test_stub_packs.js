@@ -125,13 +125,13 @@ async function unit() {
         // The pack formats: each one the bundled compiler reads is used, so a new compiler's formats are not missed.
         const reads = /if \(((?:obj\.formatVersion !== \d+(?: && )?)+)\)/.exec(fs.readFileSync(COMPILER, 'utf8'));
         assert(!!reads && [...reads[1].matchAll(/\d+/g)].join() === STLIB_FORMATS.join(), `the formats used are those the bundled compiler reads (${reads && reads[1]})`);
-        const formats = async (a, b, complete = true, offline = '') => {
+        const formats = async (a, b, complete = true, unserved = '') => {
             const of = { formatVersion: 1, packVersion: '0.1.2', libraries: {
                 LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: [], stlibFormatVersion: a },
                 LibB: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibA', 'LibC'], stlibFormatVersion: b },
                 LibC: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibB'] } } };
             const served = new Map([[INDEX_URL, Buffer.from(JSON.stringify(of))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]]);
-            served.delete(`${base}${offline}`);
+            served.delete(`${base}${unserved}`);
             return stubPacksFor(new Set(['LIBB']), { cacheDir: fs.mkdtempSync(path.join(temp, 'f')), indexUrl: INDEX_URL, now, complete, fetchImpl: fakeFetch(served) });
         };
         for (const f of STLIB_FORMATS) {
