@@ -298,7 +298,7 @@ function readCachedIndex(cacheDir, indexUrl) {
  * The stub packs for a set of library names: each name that has a pack, plus that pack's dependencies.
  * @param {Set<string>} names Upper-cased library names (Include, resolution head or namespace).
  * @param {{mode?: string, folder?: string, cacheDir?: string, indexUrl?: string, fetchImpl?: typeof fetch,
- *   now?: number}} [options] `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
+ *   now?: number, complete?: boolean}} [options] `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
  *   instead of downloading (all of them are passed).
  * @returns {Promise<{dirs: string[], used: string[], notes: string[], files: Map<string, string>, versions: Map<string, string>}>}
  *   `dirs` for `-L`; `used` the pack names, in dependency order; `files` upper-cased pack name → its `.stlib`
@@ -340,7 +340,7 @@ async function stubPacksFor(names, options = {}) {
         const entry = index.libraries[name];
         if (!entry) return;
         if (!readablePack(entry)) {
-            notes.push(`Library stubs: ${name} is not used, because its pack needs a newer version of TC Toolkit.`);
+            notes.push(`Library stubs: ${name} is not used, because this version of TC Toolkit does not read its pack's format.`);
             return;
         }
         for (const dep of needs(name)) add(dep);
@@ -349,14 +349,6 @@ async function stubPacksFor(names, options = {}) {
     for (const ref of names) {
         const name = byUpper.get(ref);
         if (name) add(name);
-    }
-    // Without a pack it needs, a library would fail the compile of the whole run: it is left out too, and so is what needs it.
-    for (let i = 0; i < wanted.length; i++) {
-        const missing = needs(wanted[i]).find((dep) => !wanted.includes(dep));
-        if (!missing) continue;
-        notes.push(`Library stubs: ${wanted[i]} is not used, because it needs ${missing}.`);
-        wanted.splice(i, 1);
-        i = -1;
     }
     const dirs = [];
     const used = [];
@@ -372,6 +364,18 @@ async function stubPacksFor(names, options = {}) {
             notes.push(`Library stubs: ${name} is not available (${e instanceof Error ? e.message : String(e)}).`);
         }
     }
+    // In a test run, a library without a pack it needs would fail the compile: it is left out too, and so is what needs it.
+    for (let i = 0; options.complete && i < used.length; i++) {
+        const name = used[i];
+        const missing = needs(name).find((dep) => !used.includes(dep));
+        if (!missing) continue;
+        notes.push(`Library stubs: ${name} is not used, because it needs ${missing}.`);
+        used.splice(i, 1);
+        dirs.splice(i, 1);
+        files.delete(name.toUpperCase());
+        versions.delete(name.toUpperCase());
+        i = -1;
+    }
     return { dirs, used, notes, files, versions };
 }
 
@@ -384,7 +388,7 @@ async function stubPacksFor(names, options = {}) {
 async function stubPackDirs(plcprojPath, options = {}) {
     const mode = String(options.mode || 'download');
     const names = mode === 'off' || String(options.folder || '').trim() ? new Set() : referencedLibraries(plcprojPath);
-    const { dirs, used, notes, versions } = await stubPacksFor(names, options);
+    const { dirs, used, notes, versions } = await stubPacksFor(names, { ...options, complete: true });
     return { dirs, used, notes: [...notes, ...versionNotes(plcprojPath, used, versions)] };
 }
 

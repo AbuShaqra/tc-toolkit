@@ -1102,7 +1102,8 @@ src/
                         stubPacksFor(names) is the same for a set of names and maps each pack to its file
                         A pack is used when the bundled compiler reads its `.stlib` format (STLIB_FORMATS, compared with
                         the compiler by test_stub_packs.js: a compiler re-pin may add one). Another format is left out
-                        with a note, and so is every library that needs it.
+                        with a note. In a test run (`complete`) so is every library that needs a pack that is
+                        missing, whatever the reason: it would fail the compile.
                         An index entry's optional `libraryVersion` is the library version its pack describes: shown
                         by the Libraries view and the MCP library tools, and noted in a test run when the project
                         pins another one (stubVersionRelation compares concrete versions only).

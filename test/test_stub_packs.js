@@ -125,21 +125,29 @@ async function unit() {
         // The pack formats: each one the bundled compiler reads is used, so a new compiler's formats are not missed.
         const reads = /if \(((?:obj\.formatVersion !== \d+(?: && )?)+)\)/.exec(fs.readFileSync(COMPILER, 'utf8'));
         assert(!!reads && [...reads[1].matchAll(/\d+/g)].join() === STLIB_FORMATS.join(), `the formats used are those the bundled compiler reads (${reads && reads[1]})`);
-        const formats = async (a, b) => {
+        const formats = async (a, b, complete = true, offline = '') => {
             const of = { formatVersion: 1, packVersion: '0.1.2', libraries: {
                 LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: [], stlibFormatVersion: a },
                 LibB: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibA', 'LibC'], stlibFormatVersion: b },
                 LibC: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibB'] } } };
-            return stubPacksFor(new Set(['LIBB']), { cacheDir: fs.mkdtempSync(path.join(temp, 'f')), indexUrl: INDEX_URL, now,
-                fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(of))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
+            const served = new Map([[INDEX_URL, Buffer.from(JSON.stringify(of))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]]);
+            served.delete(`${base}${offline}`);
+            return stubPacksFor(new Set(['LIBB']), { cacheDir: fs.mkdtempSync(path.join(temp, 'f')), indexUrl: INDEX_URL, now, complete, fetchImpl: fakeFetch(served) });
         };
         for (const f of STLIB_FORMATS) {
             const r = await formats(f, f);
             assert(r.used.length === 3 && r.notes.length === 0, `a pack of format ${f} is used (${r.used})`);
         }
         const newer = await formats(99, 1);
-        assert(newer.used.length === 0 && newer.notes.length === 3 && /LibA is not used, because its pack needs a newer version of TC Toolkit/.test(newer.notes[0]) && /LibB is not used, because it needs LibA/.test(newer.notes[1]),
+        assert(newer.used.length === 0 && newer.notes.length === 3 && /LibA is not used, because this version of TC Toolkit does not read its pack's format/.test(newer.notes[0]) && /LibB is not used, because it needs LibA/.test(newer.notes.join(' ')),
             `a pack of an unknown format is left out with a note, and so are the libraries that need it (${newer.notes.join(' ')})`);
+        const failed = await formats(1, 1, true, 'LibA.stlib');
+        assert(failed.used.length === 0 && failed.dirs.length === 0 && failed.files.size === 0 && /LibA is not available \(HTTP 404/.test(failed.notes[0]), `a library is left out of a test run when a pack it needs fails to download (${failed.notes.join(' ')})`);
+        const editor = await formats(99, 1, false);
+        assert(editor.used.length === 2 && editor.dirs.length === 2 && editor.notes.length === 1, `the editor keeps a library whose needed pack is missing: it compiles nothing (${editor.used})`);
+        const run = await stubPackDirs(proj, { cacheDir: path.join(temp, 'c6'), indexUrl: INDEX_URL, now,
+            fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))], [`${base}LibB.stlib`, packB]])) });
+        assert(!run.used.includes('LibB') && run.notes.some((n) => /LibB is not used, because it needs LibA/.test(n)), `stubPackDirs, which test runs use, applies that (${run.notes.join(' ')})`);
 
         // The library version a pack describes (index `libraryVersion`, optional).
         const versioned = { ...index, libraries: { ...index.libraries, LibB: { ...index.libraries.LibB, libraryVersion: '3.3.75.0' } } };
