@@ -14,10 +14,10 @@ Last checked against the fork: 2026-11-15 (release N, `d9b7c01`); batches 5–6 
 
 ## S21 — S20's follow-ups (user 2026-12-12)
 
-**Status (2026-12-12):** in progress: 122, 107 and 141 merged, 135 next. The items S20 left open, moved here at the user's request with their
+**Status (2026-12-13):** in progress: 122, 107, 141, 135, 136, 138 and 143 merged, 144 next. The items S20 left open, moved here at the user's request with their
 numbers kept, so "S20 item 121" in older notes is item 121 here. Re-probe each on the development head before fixing it.
 
-**Order (wrong values and regressions first):** 135 and 136 (regressions), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 138, 140 and 142 in number order, and 120 with 134 last.
+**Order (wrong values and regressions first):** 144 (silent wrong value), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 140 and 142 in number order, and 120 with 134 last.
 
 107. **Done (#464, `1bf32529`).** **A CONFIGURATION `POINTER TO` global fails g++ (found by item 95's reviews, predates it).** Storing into a
     `VAR_GLOBAL gp : POINTER TO DINT` declared in a CONFIGURATION, `gp := ADR(t)` included, generates
@@ -170,7 +170,8 @@ inside finished items or in the fork's HANDOFF.
     fields, aliases and globals are shown in upper case; one narrowing warning can appear twice when a default pads
     both a 1-D and a 2-D list; an enumeration value naming a library constant without a value says only "is not a
     constant".
-135. **More library forms that fail g++ in the program (found by item 122's review; the first is a second regression
+135. **Done (#466, `eb9f7148`).** Rebuild a library archive only for stores into its global ARRAY of pointers, and for a STRUCT that
+    inherits a pointer to a later STRUCT. **More library forms that fail g++ in the program (found by item 122's review; the first is a second regression
     of item 99 (fork #446)).** A library FUNCTION that names a block holding another block (`Calc(p : POINTER TO
     Tree)`, called by `Node`, which `Tree` holds) pulls `Tree` ahead of `Node`: "field 'ROOT' has incomplete type
     'NODE'". A METHOD's input default or VAR_INST initial value that calls a library FUNCTION needs that early place,
@@ -179,7 +180,8 @@ inside finished items or in the fork's HANDOFF.
     global ARRAY OF POINTER TO a STRUCT is refused; STRUCTs that point at each other through a named pointer type,
     also without a library.
 
-136. **A library interface that EXTENDS a later one fails g++ (found by the toolkit's re-pin; a second break of item 99,
+136. **Done (#466, `eb9f7148`).** Interfaces come base first, in a library and a project; the next toolkit re-pin can drop the patch.
+    **A library interface that EXTENDS a later one fails g++ (found by the toolkit's re-pin; a second break of item 99,
     #446).** "invalid use of incomplete type 'class I_A'" when both are emitted after the blocks: chunks follow source
     order for interfaces, so the base comes second. The same order inside a project fails too, and did at `95fa9e7`.
     The toolkit ships a fix for this and for item 122 (the fork has its own, #463) as
@@ -190,7 +192,7 @@ inside finished items or in the fork's HANDOFF.
 137. **An enumeration value of one library hides another library's TYPE of that name (found by the toolkit's stub
     work).** With `(…, Float)` in library A and `TYPE FLOAT : LREAL` in library B, a third library's `a : FLOAT` is
     refused "Undefined type 'FLOAT'"; with B alone it builds.
-138. **Project types that point at each other (found by the toolkit's re-pin).** A STRUCT or UNION held by value that
+138. **Done (#466, `eb9f7148`).** Also function blocks that point at each other. **Project types that point at each other (found by the toolkit's re-pin).** A STRUCT or UNION held by value that
     points back to its holder fails g++ ("field 'H' has incomplete type": the type sort counts a pointer as an ordering
     edge), and so do two UNIONs pointing to each other (only STRUCTs are announced).
 139. **Shared ARRAY globals, and pointers to a STRUCT: index order, locks, repeated and lost outputs (found by item
@@ -241,7 +243,33 @@ inside finished items or in the fork's HANDOFF.
     A block called with named parameters fails g++ ("no match for call") when it is reached through an alias of a pointer
     type (`TYPE PC : POINTER TO CTU; END_TYPE`, `p^(R := x)`), as `THIS^.k(R := x)` or as `p[0].c(R := x)`. Accepted
     without an error: `ctu(R := a, R := b)`, one input given twice (a FUNCTION refuses it), and `THIS.CU.foo := TRUE`, a
-    member of an elementary variable.
+    member of an elementary variable. Added by the reviews of #466 (2026-12-13), also older, each failing g++ unless said:
+    - `THIS` given to a block reached through a STRUCT, ARRAY or pointer (`h.c(up := THIS)`, `m[1](up := THIS)`).
+    - An element of a library ARRAY TYPE: a block called (`a[1](i := 3)`), an interface's method (`s[0].M()`); an
+      instance of a library's alias of a block called.
+    - A block's REFERENCE TO output used further (`f.p.n`, a library block). `REF=` to a REFERENCE TO field through an
+      alias of its STRUCT, and `a.p := ADR(a)` through a library's alias, are refused.
+    - A project METHOD default or VAR_INST value that calls a project FUNCTION ("'CALC' was not declared"); a STRUCT or
+      block default that reads a member of a global block (`v : INT := lg.q`).
+    - A member named like its type inside an inline ARRAY or a POINTER TO ARRAY ("changes meaning"); a STRUCT that
+      extends a library STRUCT with such a field; a UNION with a POINTER TO itself.
+    - A TYPE named `Array1D` declared by two libraries: the rename also rewrites the runtime's `Array1D<`.
+    - Interfaces that EXTEND each other, and `TYPE A : POINTER TO A`, get no ST error.
+
+    Added by the reviews of #467 (2026-12-13), failing g++ where an ST error or working code is due:
+    - `ADR(X)` and `SIZEOF(X)` of a library FUNCTION, written in a program; a FUNCTION's bare name read as a value
+      (`F := X;`) in a program or a library.
+    - One name for two kinds in two libraries (LA's FUNCTION_BLOCK `X`, LB's FUNCTION `X` called), and overloads of one
+      FUNCTION split across two libraries.
+    - A library enumeration's value when nothing else names the enumeration; `CASE i OF N:` with a library constant `N`;
+      `EXTENDS` a library STRUCT named `ABS`.
+143. **Done (#467, `978edf85`).** A name two libraries declare now means the first user library's declaration in a third
+    library too, and a bundled library's only where no user library has it. Affected archives need a rebuild. Code that only
+    worked because the last library won now fails as the same source in a program does (item 142, last entries).
+144. **A library METHOD's default that calls a FUNCTION is 0 when the program makes the call (found by the reviews of
+    #466, older; silent wrong value).** `METHOD M : INT VAR_INPUT a : INT := Calc(4)` in a library block, `k.M()` in the
+    program: `a` is 0, with no warning; inside the library, and all in one project, it is right. The manifest does not
+    record the default.
 
 ## S20 — review follow-ups of S18, S19, R18 and the test codegen (user 2026-12-05)
 
