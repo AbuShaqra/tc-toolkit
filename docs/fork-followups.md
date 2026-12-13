@@ -14,10 +14,10 @@ Last checked against the fork: 2026-11-15 (release N, `d9b7c01`); batches 5–6 
 
 ## S21 — S20's follow-ups (user 2026-12-12)
 
-**Status (2026-12-13):** in progress: 122, 107, 141, 135, 136 and 138 merged, 143 next. The items S20 left open, moved here at the user's request with their
+**Status (2026-12-13):** in progress: 122, 107, 141, 135, 136, 138 and 143 merged, 144 next. The items S20 left open, moved here at the user's request with their
 numbers kept, so "S20 item 121" in older notes is item 121 here. Re-probe each on the development head before fixing it.
 
-**Order (wrong values and regressions first):** 143 and 144 (silent wrong values), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 140 and 142 in number order, and 120 with 134 last.
+**Order (wrong values and regressions first):** 144 (silent wrong value), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 140 and 142 in number order, and 120 with 134 last.
 
 107. **Done (#464, `1bf32529`).** **A CONFIGURATION `POINTER TO` global fails g++ (found by item 95's reviews, predates it).** Storing into a
     `VAR_GLOBAL gp : POINTER TO DINT` declared in a CONFIGURATION, `gp := ADR(t)` included, generates
@@ -255,13 +255,17 @@ inside finished items or in the fork's HANDOFF.
       extends a library STRUCT with such a field; a UNION with a POINTER TO itself.
     - A TYPE named `Array1D` declared by two libraries: the rename also rewrites the runtime's `Array1D<`.
     - Interfaces that EXTEND each other, and `TYPE A : POINTER TO A`, get no ST error.
-143. **A library compiled against two libraries that declare one name records the wrong one (found by the reviews of
-    #466, older; silent wrong values).** ST takes the first library loaded, but `buildSymbolOwnership`
-    (`library-chunks.ts`) keeps the last, so the archive's dependency names the wrong library and the clash renames
-    follow it. With `library_namespaces`: LB has `T` (`k := 5; j := 6`) and `S : STRUCT f : POINTER TO T`, LA another
-    `T` (`j := 700; k := 800`), LC `D EXTENDS S`. With the load order LA, LB, LC, `a.f := ADR(t)` with `t : LB.T` and `a.f^.k` gives
-    6, not 5. A bare `T` in LC is tied to LA's when LB comes first. Tried in review: record the first user library,
-    and a user library before a bundled one (a plain reverse gets the bundled case wrong).
+
+    Added by the reviews of #467 (2026-12-13), failing g++ where an ST error or working code is due:
+    - `ADR(X)` and `SIZEOF(X)` of a library FUNCTION, written in a program; a FUNCTION's bare name read as a value
+      (`F := X;`) in a program or a library.
+    - One name for two kinds in two libraries (LA's FUNCTION_BLOCK `X`, LB's FUNCTION `X` called), and overloads of one
+      FUNCTION split across two libraries.
+    - A library enumeration's value when nothing else names the enumeration; `CASE i OF N:` with a library constant `N`;
+      `EXTENDS` a library STRUCT named `ABS`.
+143. **Done (#467, `978edf85`).** A name two libraries declare now means the first user library's declaration in a third
+    library too, and a bundled library's only where no user library has it. Affected archives need a rebuild. Code that only
+    worked because the last library won now fails as the same source in a program does (item 142, last entries).
 144. **A library METHOD's default that calls a FUNCTION is 0 when the program makes the call (found by the reviews of
     #466, older; silent wrong value).** `METHOD M : INT VAR_INPUT a : INT := Calc(4)` in a library block, `k.M()` in the
     program: `a` is 0, with no warning; inside the library, and all in one project, it is right. The manifest does not
