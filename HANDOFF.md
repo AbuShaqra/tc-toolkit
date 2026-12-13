@@ -30,9 +30,8 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   with the two untracked sample sidecars present in this checkout it is 166/168
   (`test_objects_tree_ids`, `test_test_run_panel`) and both pass with those files moved aside.
   Independent review + recheck done; **merged 2026-12-11 as PR #143 (`15d0ee5`)**. Windows hand check of *Install Library…*: worked (user,
-  2026-12-12). **Stub packs 0.5.0 (2026-12-12) carry the `package` names:** 88 of 90
-  libraries, all 88 found in the tcpkg feeds and accepted by `suggestCommand`; `Tc3_AES70` and
-  `Tc3_EtherCATExtSync` have none (the `tcpkg list` search covers them). `Tc2_Database`, `Tc2_MDP` and
+  2026-12-12). **Stub packs carry the `package` names** (since 0.5.0; 97 of 99
+  libraries in 0.6.0): `Tc3_AES70` and `Tc3_EtherCATExtSync` have none (the `tcpkg list` search covers them). `Tc2_Database`, `Tc2_MDP` and
   `Tc2_S5S7Com` were removed as obsolete (user, 2026-12-12), so a project that references one gets no stub.
 - **R23 library stub packs in test runs (2026-12-08, PR #124):** `runProjectTests` takes `libraryStubs` and
   passes one `-L` folder per referenced pack; Test Explorer and MCP `run_tests` use
@@ -40,8 +39,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   `https://github.com/AbuShaqra/tc-toolkit-stubs/releases/latest/download/index.json` (format 1); the PLC
   Libraries view fills missing types and gaps from a pack (`stubCatalog.js`); **R26 gives them to completion and the
   syntax check** (`src/lsp/libraryStubs.js`; project references only; PR #146, #147). **R27:** an index entry may carry
-  `libraryVersion`, shown by `stubVersionRelation` (`stubPacks.js`); packs up to 0.5.0 have none. **Pack formats:** the compiler re-pinned
-  2026-12-12 writes `.stlib` format 2 or 3 for some libraries, which were skipped without a word until `STLIB_FORMATS` (2026-12-13; its test fails when a re-pin adds one). **R28:** an installed
+  `libraryVersion`, shown by `stubVersionRelation` (`stubPacks.js`); packs up to 0.5.0 have none. **Stub packs 0.6.0 (2026-12-13):** 99 libraries, 12,654 declarations, built with the compiler of `dev`; all 99
+  compile with it, 21 fail with `main`'s older one (never released). **Pack formats:** the compiler re-pinned
+  2026-12-12 writes `.stlib` format 2 or 3 for some libraries, which were skipped without a word until `STLIB_FORMATS` (PR #159, 2026-12-13; its test fails when a re-pin adds one). **R28:** an installed
   library with no export gets its types from its `browsercache` (`addBrowserCacheTypes`, records marked `contents`, names only; PR #149, #150). All unreleased, no CHANGELOG entries yet. A non-`twincat3` index is refused. **Build is deliberately not wired** (a stub may omit a pin →
   false positive); **the index SHA-256 guards transport only** (signing is next if packs leave the user's own
   release). Compiler gaps found while building packs (still to schedule): a METHOD call on a VAR_IN_OUT FB,
