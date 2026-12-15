@@ -169,7 +169,7 @@ const LIBRARY_DUMP_HINT = 'Run "TC Toolkit: Update Library Definitions" to check
  * @returns {string[]}
  */
 function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
-    const { result, built, unreadable, defines } = outcome;
+    const { result, built, unreadable, defines, library } = outcome;
     /** @type {string[]} */
     const notes = [];
     // Diagnostics that name no object cannot be placed; they are shown, never dropped.
@@ -181,7 +181,14 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
     if (left > 0) notes.push(`${left} file(s) could not be read as TwinCAT objects and were not compiled.`);
     if (built.skipped.length > 0) notes.push(`${built.skipped.length} SFC transition(s) were not compiled.`);
     if (result.filteredLibraryDiagnostics > 0) {
-        notes.push(`${result.filteredLibraryDiagnostics} error(s) on library symbols with no declaration available were not shown.`);
+        // Name what was suppressed when the filter can say: "no errors" next to an unnamed suppressed
+        // error reads like a failure, when it is the conservative library filter doing its job (R32).
+        const names = library && typeof library.undeclaredUses === 'function'
+            ? library.undeclaredUses(result.filteredLibrary).map((/** @type {{name: string}} */ u) => u.name).filter(Boolean)
+            : [];
+        const shown = names.slice(0, 3).join(', ');
+        notes.push(`${result.filteredLibraryDiagnostics} error(s) on library symbols with no declaration available were not shown` +
+            (shown ? `: ${shown}${names.length > 3 ? '; …' : ''}` : '') + '.');
     }
     if (result.information > 0) {
         notes.push(`${result.information} library name(s) could not be verified here and are shown as Information in the Problems panel, not as errors.`);

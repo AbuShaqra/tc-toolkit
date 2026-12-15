@@ -131,6 +131,14 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   `Nonsense.Typo` are 0 errors / 1 Information each, while the real `.tmc` type `TcDynCollections.ST_ERROR` stays
   silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete. Commit `1088893`
   records this probe; **PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** merged as `0ea4c9c`.
+- **R32 (user report 2026-12-15): Update Library Definitions left the old Information squiggle until an edit or a
+  reload.** The command re-indexed the dump but never asked the open custom-editor panes to re-request diagnostics
+  (they only do on an edit or the `refreshDiagnostics` message). `extension.js` now passes `refreshOpenDiagnostics`
+  into `registerLibraryCommands`, and the command calls it after `custom/reindex`. The run summary also names the
+  suppressed symbols (`… were not shown: TcEventEntry.`), so "no errors" beside a count no longer reads like a failure.
+  Rebuilt VSIX installed on the user's machine 2026-12-15; **awaiting the user's check**. Clean worktree 170/170 FULL;
+  static wiring assertions in `test_index_inputs.js`. **PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165)**
+  (branch `fix/library-definitions-refresh`, commit `47124cd`).
 - **R18/R19 implemented 2026-12-04 (merged to `dev` as PR #71):** compiler re-vendored to fork
   `74773259ae98a42d32e8fa478e2e9e531ac6232a` (R18 `--test --json`/`--list-tests`, test-mode internal access;
   `THIRD-PARTY-NOTICES.md`/`SOURCE.md` updated). Designs:

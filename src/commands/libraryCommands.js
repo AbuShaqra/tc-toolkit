@@ -21,8 +21,10 @@ const { insertTextForNode, formattedDefinitionForNode } = require('../libraryTre
  * @param {() => any} deps.getClient Returns the live LSP client, or undefined before start.
  * @param {import('../indexInputs').OwnWriteGate} deps.ownIndexWrites Suppresses the host's
  *   `.tmc`/signatures watcher while this command writes the dump and re-indexes on its own.
+ * @param {() => void} [deps.refreshOpenDiagnostics] Asks the open custom-editor panes to re-request
+ *   diagnostics; called after the definitions reindex so the fresh dump is seen without a reload.
  */
-function registerLibraryCommands(context, { libraryProvider, provider, getClient, ownIndexWrites }) {
+function registerLibraryCommands(context, { libraryProvider, provider, getClient, ownIndexWrites, refreshOpenDiagnostics }) {
     /**
      * Tells the user where the insert commands actually live. Both need the tree node the context
      * menu was opened on, so from the Command Palette they have nothing to act on.
@@ -139,6 +141,10 @@ function registerLibraryCommands(context, { libraryProvider, provider, getClient
                 if (client) {
                     try {
                         await client.sendRequest('custom/reindex', { folders: folders.map(f => f.uri.toString()) });
+                        // The index now holds the dump, but an open pane still shows the diagnostics from
+                        // before it (the webview only re-requests them on an edit or this message), so a
+                        // type the dump now verifies kept its "could not be verified" note until a reload.
+                        if (typeof refreshOpenDiagnostics === 'function') refreshOpenDiagnostics();
                     } catch (e) {
                         console.error('Failed to re-index after updating library definitions:', e);
                     }

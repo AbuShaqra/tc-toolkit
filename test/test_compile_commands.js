@@ -543,9 +543,9 @@ const settle = () => new Promise(r => setTimeout(r, 10));
         const summaryText = (calls.errors[0] || { m: '' }).m;
         assert(result.ok === true && result.errors === 1 && result.filteredLibraryDiagnostics === 1,
             `LIBRARY: an error on a library name is filtered and counted, the user's own error stays (${result.errors}/${result.filteredLibraryDiagnostics})`);
-        assert(/1 error\(s\) on library symbols with no declaration available were not shown/.test(summaryText) &&
+        assert(/1 error\(s\) on library symbols with no declaration available were not shown: SynLib\./.test(summaryText) &&
             /Run "TC Toolkit: Update Library Definitions" to check calls into libraries too\./.test(summaryText),
-            `LIBRARY: the summary shows the count, and — with no signatures dump — the hint (${summaryText})`);
+            `LIBRARY: the summary names the suppressed symbol, and — with no signatures dump — the hint (${summaryText})`);
         calls.errors.length = 0;
         answers.message.push(undefined);
         await run('twincat.compileProject');
