@@ -122,8 +122,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   user's call; review + recheck clean)** fixes the two non-blocking edges: a pragma between `:` and the type no longer
   anchors the note on the pragma (the parser's type range starts at the first non-pragma token; a pragma *inside* the
   type keeps its width as spaces), and `expressionHeads` is per input file (only a diagnostic with no `filePath` uses
-  the run-wide union). **PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164)** (branch `fix/r30-followups`,
-  commit `7b799c8`); my clean worktree 170/170 FULL. Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
+  the run-wide union). **Merged 2026-12-15 as PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164)** into `dev`
+  (merge `eab25dd`; commits `7b799c8`, `d5f81c7`; CI green on Node 16, Node 20 and build); my clean worktree
+  170/170 FULL. Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
   the first call, one archive walk. **Real-artifact probe on the committed code (2026-12-15, clean worktree at
   HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
   is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
@@ -217,9 +218,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   still mentions only the client's form, not the VS Code dialog.
 - **v0.12.0 released 2026-12-02** (GitHub release `v0.12.0` with its VSIX; dev → main #65, prep #64): R16, R17, compiler at
   fork `0ca7eec`. On the VS Code Marketplace 2026-12-02 13:08 UTC via *Publish* (the user added `VSCE_PAT`); *Release* now publishes there itself. Open VSX set aside (user 2026-12-02).
-- **Last verified:** 2026-12-15 — R29+R30 (PR #163, merge `0ea4c9c`): clean worktree `REQUIRE_FULL_SUITE=1 npm test`
-  170/170 FULL (compile-real/mcp-compile-real/cpp-real/gpp-real ran), lint/typecheck 0, PR CI green (Node 16, Node 20,
-  build); real-artifact probe in the R30 entry. Earlier, 2026-12-11 (Windows 11, Node 26.14.0, g++ 16.2.0 WinLibs) — R25 phase 2 branch: lint 0,
+- **Last verified:** 2026-12-15 — R29+R30 (PR #163, merge `0ea4c9c`) and R31 (PR #164, merge `eab25dd`): clean worktree
+  `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL both times (compile-real/mcp-compile-real/cpp-real/gpp-real ran),
+  lint/typecheck 0, PR CI green (Node 16, Node 20, build); real-artifact probe in the R30 entry. Earlier, 2026-12-11 (Windows 11, Node 26.14.0, g++ 16.2.0 WinLibs) — R25 phase 2 branch: lint 0,
   typecheck 0, `REQUIRE_FULL_SUITE=1 npm test` **168/168 FULL** with the two untracked sample sidecars moved aside
   (166/168 with them present; both failures pass without them). Earlier, 2026-12-11 (Linux container, Node 22,
   g++ 15.2, compiler `95fa9e7`) — lint and typecheck exit 0,
