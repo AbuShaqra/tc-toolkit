@@ -1,10 +1,12 @@
 /**
  * @file test_library_stub_layer.js
- * @description The stub packs of a project's referenced libraries in the editor (src/lsp/libraryStubs.js): through
+ * @description The stub packs of a project's referenced libraries and of TwinCAT's virtual `Tc3_GlobalTypes_*`
+ * family in the editor (src/lsp/libraryStubs.js): through
  * the server's own scan (scanWorkspace + createIndexLibraries) a referenced library's types, members, parameters
  * and constants complete and pass the syntax check with no local library data; a library only ANOTHER project
  * references, or that is only a dependency, adds nothing; real data wins over a stub; a stub never makes an error;
  * the Libraries view's catalog is untouched; packs that arrive after the scan apply in place, and none clears them.
+ * The virtual packs add a known namespace (`GLOBAL`, `MC`, …) and its types without joining the browsable list.
  */
 
 'use strict';
@@ -17,7 +19,8 @@ const { scanWorkspace } = require('../src/lsp/workspaceScan');
 const { createIndexLibraries } = require('../src/lsp/libraryIndex');
 const { applyLibraryStubs } = require('../src/lsp/libraryStubs');
 const { parseAndIndexDocument } = require('../src/lsp/parser');
-const { registerLibrarySymbolNodes, getLibraryCatalog, ensureLibraryRegistry } = require('../src/lsp/libsymbols');
+const { registerLibrarySymbolNodes, getLibraryCatalog, ensureLibraryRegistry, getQualifiedLibraryNode } = require('../src/lsp/libsymbols');
+const { getLibraryNamespaces, isLibraryNamespace } = require('../src/lsp/libraries');
 const { provideCompletions, provideDiagnostics, setDiagnosticsConfig } = require('../src/lsp/features');
 
 let errors = 0;
@@ -136,6 +139,84 @@ try {
     const wrapped = check(ws, uriA, 'fb : FB_Special; s : STRING;', 'fb.aList[1].nField := 1; s := fb.aList[1]; s := fb.aList[1] * 2; fb.aList[1] := s; fb.pNext^.nField := 1; s := fb.pNext^; fb.rValue.nField := 1; s := fb.rValue;');
     assert(wrapped.length === 0, `... nor one behind its array, pointer or reference (${wrapped.join(' | ')})`);
     assert(check(ws, uriA, 'n : UDINT; s : STRING;', 'n.nField := 1; s := n * 2;').length === 2, '... while the project\'s own values still are');
+
+    // --- the virtual Tc3_GlobalTypes_* packs (R33) ------------------------------------------------
+    // XAE creates these libraries in every project and a .plcproj never references them, so they are
+    // applied straight from the packs: their namespace is known, their types are not in the catalog.
+    const virtual = scan(new Map());
+    const vIndex = virtual.indexForUri(uriA);
+    const vReg = ensureLibraryRegistry(vIndex);
+    // Real `.tmc` data: a structured type the `.tmc` gives without a namespace (bare only), and one it
+    // knows by name only. The virtual pack declares both names too.
+    vReg.typeSystemTypes.set('sharedstub', { name: 'SharedStub', kind: 'struct', namespace: '', members: [{ name: 'nReal', type: 'INT' }], methods: [], properties: [] });
+    vReg.typeSystemTypes.set('opaqueshared', { name: 'OpaqueShared', kind: 'opaque', namespace: '', members: [], methods: [], properties: [] });
+    applyLibraryStubs(vIndex, new Map([
+        ['TC3_GLOBALTYPES_GLOBAL', pack('Tc3_GlobalTypes_Global', {
+            types: [
+                { name: 'SOMESTUBTYPE', kind: 'struct', fields: [{ name: 'NSTUB', type: 'INT' }] },
+                { name: 'ESTUBMODE', kind: 'enum', members: [{ name: 'ESTUBRUN', value: 1 }] },
+                { name: 'SHAREDSTUB', kind: 'struct', fields: [{ name: 'NSTUB', type: 'INT' }] },
+                { name: 'OPAQUESHARED', kind: 'struct', fields: [{ name: 'NFILLED', type: 'INT' }] }
+            ]
+        }, 'SomeStubType nStub EStubMode eStubRun SharedStub OpaqueShared nFilled')],
+        ['TC3_GLOBALTYPES_MC', pack('Tc3_GlobalTypes_MC', {
+            types: [{ name: 'STMCSTUB', kind: 'struct', fields: [{ name: 'NMC', type: 'INT' }] }]
+        }, 'STMcStub nMc')],
+        ['TC3_GLOBALTYPES_TCLINE', pack('Tc3_GlobalTypes_TcLine', {
+            types: [{ name: 'LREALSTUB', kind: 'struct', fields: [{ name: 'nLine', type: 'LREAL' }] }]
+        }, 'LrealStub nLine')]
+    ]));
+    assert(isLibraryNamespace('GLOBAL', vIndex) && isLibraryNamespace('MC', vIndex) && isLibraryNamespace('TcLine', vIndex),
+        'the virtual packs add GLOBAL, MC and TcLine to the known namespaces');
+    assert(getLibraryNamespaces(vIndex).every((ns) => !/^(global|mc|tcline)$/i.test(ns)), '... but never to the browsable catalog');
+    assert(vReg.stubs.types.has('somestubtype') && vReg.stubs.symbols.has('somestubtype') && vReg.stubs.enumValues.has('estubrun'),
+        'the pack\'s type, its enum value and its names are in the stub layer');
+    assert(vReg.stubs.namespaces.get('global').has('somestubtype') && vReg.stubs.namespaces.get('mc').has('stmcstub'),
+        'each type is filed under the namespace its pack name derives');
+    assert(vReg.stubs.namespaces.get('tcline').get('lrealstub').namespace === 'TcLine',
+        'the namespace keeps the pack file\'s spelling (_TcLine → TcLine), not the upper-cased files key');
+    assert(check(virtual, uriA, 'x : GLOBAL.SomeStubType;', '').length === 0, 'a declaration GLOBAL.SomeStubType is verified by the virtual pack');
+    const notDeclared = check(virtual, uriA, 'x : GLOBAL.MissingStubType;', '');
+    assert(notDeclared.some((m) => /could not be verified/.test(m)), `a type the virtual pack does not declare still cannot be verified (${notDeclared.join(' | ')})`);
+    assert(check(virtual, uriA, 'x : MC.STMcStub;', '').length === 0, 'a namespace derived from _MC resolves the same way');
+    // `GLOBAL.`/`MC.` member completion is served by the packs (the namespace cannot be browsed otherwise).
+    const globalMembers = at(virtual, uriA, 'x : INT;', 'GLOBAL.|');
+    assert(has(globalMembers, 'SomeStubType') && has(globalMembers, 'EStubMode'), `GLOBAL. offers the pack's types (${globalMembers.map((i) => i.label)})`);
+
+    // A real `.tmc` type of the same name wins, bare and qualified: the pack must not shadow it.
+    assert(!vReg.stubs.types.has('sharedstub') && !vReg.stubs.namespaces.get('global').has('sharedstub'),
+        'a structured real type (no namespace) keeps the name from the virtual pack');
+    const bareReal = at(virtual, uriA, 'x : SharedStub;', 'x.|');
+    assert(has(bareReal, 'nReal') && !has(bareReal, 'nStub'), 'bare completion answers from the real type');
+    const qualifiedReal = at(virtual, uriA, 'x : GLOBAL.SharedStub;', 'x.|');
+    assert(has(qualifiedReal, 'nReal') && !has(qualifiedReal, 'nStub'), 'GLOBAL.-qualified completion answers from the real type');
+    const qualifiedNode = getQualifiedLibraryNode('GLOBAL.SharedStub', vIndex);
+    assert(qualifiedNode && qualifiedNode.variables.some((v) => v.name === 'nReal') && !qualifiedNode.variables.some((v) => v.name === 'nStub'),
+        'getQualifiedLibraryNode prefers the real type over the stub bucket');
+    assert(vReg.stubs.types.has('opaqueshared') && vReg.stubs.namespaces.get('global').has('opaqueshared'),
+        'a real type known by name only still gets the pack\'s fill');
+    const opaqueFilled = at(virtual, uriA, 'x : OpaqueShared;', 'x.|');
+    assert(has(opaqueFilled, 'nFilled'), '... and completion shows what the pack fills');
+
+    // The registry's `typeSystemTypes` also lists project DUTs with no namespace. Such a type must never
+    // answer under a namespace (the project index owns it), while a bare library-only type still does.
+    const precedence = scan(new Map());
+    const pIndex = precedence.indexForUri(uriA);
+    const pReg = ensureLibraryRegistry(pIndex);
+    parseAndIndexDocument('FUNCTION_BLOCK GlobalProjectThing\nVAR\n    nOwn : INT;\nEND_VAR\nEND_FUNCTION_BLOCK\n',
+        uriA.replace('MAIN.TcPOU', 'FB_GlobalProjectThing.st'), pIndex);
+    pReg.typeSystemTypes.set('globalprojectthing', { name: 'GlobalProjectThing', kind: 'struct', namespace: '', members: [{ name: 'nOwn', type: 'INT' }], methods: [], properties: [] });
+    pReg.typeSystemTypes.set('barelibthing', { name: 'BareLibThing', kind: 'struct', namespace: '', members: [{ name: 'nLib', type: 'INT' }], methods: [], properties: [] });
+    assert(getQualifiedLibraryNode('GLOBAL.GlobalProjectThing', pIndex) === null,
+        'a project type (also in typeSystemTypes with no namespace) never answers under a namespace');
+    const bareLibThing = getQualifiedLibraryNode('GLOBAL.BareLibThing', pIndex);
+    assert(bareLibThing && bareLibThing.variables.some((v) => v.name === 'nLib'), 'a bare library-only type still resolves qualified');
+
+    // A project type of the same name wins over the pack's.
+    parseAndIndexDocument('FUNCTION_BLOCK SomeStubType\nVAR\n    nProject : INT;\nEND_VAR\nEND_FUNCTION_BLOCK\n',
+        uriA.replace('MAIN.TcPOU', 'FB_SomeStubType.st'), vIndex);
+    const projectWins = at(virtual, uriA, 'x : SomeStubType;', 'x.|');
+    assert(has(projectWins, 'nProject') && !has(projectWins, 'nStub'), 'a project type of the same name wins over the virtual pack');
 
     // --- the view's catalog, arriving later, clearing --------------------------------------------
     assert(getLibraryCatalog(ws.indexForUri(uriA)).every((l) => l.types.length === 0), 'the Libraries view\'s catalog still holds local data only');

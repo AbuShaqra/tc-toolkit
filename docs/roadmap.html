@@ -150,7 +150,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <span>Updated <b>2026-12-15</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
-        <span>Next <b>S21 item 144</b></span>
+        <span>Next <b>R33, S21 item 144</b></span>
         <span>Publish date <b>Nov 17</b></span>
         <span>Lanes <b>2</b> (toolkit · STruC++ fork)</span>
       </div>
@@ -161,7 +161,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     </div>
   </header>
 
-  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R32. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
+  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R32; R33 is in progress. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
 
   <section class="gantt" aria-labelledby="gantt-title">
     <div class="gantt-head">
@@ -1066,6 +1066,18 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       </div>
     </details>
 
+    <details class="card" id="r33">
+      <summary>
+        <div class="card-top"><span>#37</span><span class="id">R33</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-title">Global-type stub packs</div>
+        <div class="card-foot"><span>~0.5 d (my sizing)</span><span>Dec 15</span></div>
+      </summary>
+      <div class="body">
+        <div class="block wide"><h4>Scope (your call Dec 15)</h4><p>Eight declaration-only <code>Tc3_GlobalTypes_*</code> packs are generated in the pack tooling from the installed type-system export. The toolkit now always passes them to the language server and test runs (the virtual libraries are never in a <code>.plcproj</code>), derives their namespaces (<code>GLOBAL</code>, <code>MC</code>, …), and files their types in the known-namespace registry — the browsable namespace list and the Libraries view stay unchanged, while <code>GLOBAL.</code>/<code>MC.</code> member completion is served by the packs. A virtual placeholder never shadows a real type. Build Project keeps its no-stubs rule.</p></div>
+        <div class="block wide"><h4>Tests</h4><p>A synthetic index with a virtual pack: it is downloaded even with no references, its namespace and types are applied, an unverified note clears, and a project type of the same name wins. The current 0.6.0 index (no virtual entries) behaves exactly as before.</p></div>
+      </div>
+    </details>
+
     <details class="card" id="s8">
       <summary>
         <div class="card-top"><span>#10</span><span class="id">S8</span><span class="pill wait">On hold until iec-4</span><span class="chev" aria-hidden="true">›</span></div>
@@ -1334,6 +1346,7 @@ var PLAN = [
   { lane: 'TC Toolkit',     num: 34, id: 'R30', card: 'r30', name: 'TwinCAT type system', est: '~1.5 d (my sizing)', start: '2026-12-16', end: '2026-12-17', status: 'done', actualStart: '2026-12-15T15:47:45Z', actualEnd: '2026-12-15T17:42:15Z' },
   { lane: 'TC Toolkit',     num: 35, id: 'R31', card: 'r31', name: 'R30 follow-ups', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T18:03:17Z', actualEnd: '2026-12-15T19:34:41Z' },
   { lane: 'TC Toolkit',     num: 36, id: 'R32', card: 'r32', name: 'Refresh after definitions', est: '~0.1 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T19:44:48Z', actualEnd: '2026-12-15T19:58:30Z' },
+  { lane: 'TC Toolkit',     num: 37, id: 'R33', card: 'r33', name: 'Global-type stub packs', est: '~0.5 d (my sizing)', start: '2026-12-15', end: '2026-12-16', status: 'progress', actualStart: '2026-12-15T22:37:04Z' },
   { lane: 'STruC++ fork',   num: 1, id: 'S2',   card: 's2',   name: 'Fork compiler gaps',     est: '27.5 d → ~11.2 h', start: '2026-11-09', end: '2026-11-09', status: 'done', actualStart: '2026-11-09T12:04:17Z', actualEnd: '2026-11-09T23:16:55Z' },
   { lane: 'STruC++ fork',   num: 2, id: 'S3a',  card: 's3a',  name: 'False positives',        est: '3 d → ~1 h',  start: '2026-11-09', end: '2026-11-10', days: 0.3, status: 'done', actualStart: '2026-11-09T23:18:00Z', actualEnd: '2026-11-10T00:12:35Z' },
   { lane: 'STruC++ fork',   num: 3, id: 'S3b',  card: 's3b',  name: 'S2 follow-ups',          est: '7 d → ~3.5 h', start: '2026-11-10', end: '2026-11-12', days: 1.2, offset: 0.3, status: 'done', actualStart: '2026-11-10T00:14:00Z', actualEnd: '2026-11-12T00:20:00Z' },

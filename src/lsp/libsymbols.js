@@ -1592,6 +1592,20 @@ function getLibraryTypeNode(name, index) {
 }
 
 /**
+ * Whether the symbol index holds a NON-external node of `name` — a project DUT or POU, case-insensitively.
+ * The registry's `typeSystemTypes` also lists project DUTs, so a qualified lookup must not take one of them
+ * for a library type (the bare fallback in completion/namedParams makes the same `external` test).
+ * @param {Object|undefined} index
+ * @param {string} name
+ * @returns {boolean}
+ */
+function projectNodeInIndex(index, name) {
+    if (!index || !name) return false;
+    const lower = String(name).toLowerCase();
+    return Object.keys(index).some((key) => key.toLowerCase() === lower && index[key] && !index[key].external);
+}
+
+/**
  * The node of a library type written with its namespace (`Tc2_MC2.MC_Power`), from that library's own record:
  * two referenced libraries may declare one name, and the bare lookup knows only one of them. Not registered.
  * @param {string} typePath `Namespace.Name`; of a longer path, the last two parts.
@@ -1603,7 +1617,18 @@ function getQualifiedLibraryNode(typePath, index) {
     if (parts.length !== 2) return null;
     const reg = libRegistryFor(index);
     const stubs = reg.stubs && reg.stubs.namespaces.get(parts[0]);
-    const info = (stubs && stubs.get(parts[1])) || (reg.typeSystemNamespaces.get(parts[0]) || []).find(t => t.name.toLowerCase() === parts[1]);
+    const stub = stubs && stubs.get(parts[1]);
+    // A real type the `.tmc` gives without a namespace is reachable bare only. When a virtual pack's
+    // placeholder (R33) is all that is filed for the qualified spelling, the structured real record
+    // wins; a stub bucket or a type-system record that exists is still preferred (it carries more,
+    // and an opaque bare name is exactly what a stub fills). A project DUT shares that table with
+    // `namespace:''` too, so it must never answer under a namespace: the symbol index owns the name.
+    const real = reg.typeSystemTypes.get(parts[1]);
+    const realBare = real && !real.namespace && real.kind !== 'opaque' && real.contents !== true
+        && !projectNodeInIndex(index, parts[1]);
+    const info = stub
+        || (reg.typeSystemNamespaces.get(parts[0]) || []).find(t => t.name.toLowerCase() === parts[1])
+        || (realBare ? real : null);
     if (!info) return null;
     // The `.tmc` often gives a type without its namespace; it then says more than the list's bare names.
     const bare = info.contents ? reg.typeSystemTypes.get(parts[1]) : null;

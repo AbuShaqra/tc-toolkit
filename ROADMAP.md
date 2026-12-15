@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** S21 item 144 · **Lanes:** 2
+**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33, then S21 item 144 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -39,6 +39,7 @@ table, marked **Done**, until the next prune.
 | 20 | R30 | TwinCAT type-system integration: no false positives for type-system types and namespaces (**B** harvest `.tmc`/virtual/installed names; **D** unverified → Information + opt-in strict; **C** known-head gate — user decision 2026-12-15) | 1.5 d | — | 2026-12-15 | 2026-12-17 | **Done** 2026-12-15 — PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) (merge `0ea4c9c`) |
 | 21 | R31 | R30 follow-ups: a pragma before a qualified type must anchor the note on the namespace head; `expressionHeads` must be scoped per file (a bare typo in one file must not be softened by a qualified use in another) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164) (merge `eab25dd`) |
 | 22 | R32 | Update Library Definitions left the old "could not be verified" squiggle until an edit or reload (the command re-indexed but never asked the open panes to re-request diagnostics); the run summary now names the suppressed library symbols | 0.1 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165) (merge `424509f`); rebuilt VSIX installed, user's check pending |
+| 23 | R33 | Consume the `Tc3_GlobalTypes_*` stub packs without a `.plcproj` reference: always pass them to the language server and test runs, derive their namespaces (`GLOBAL`, `MC`, …), and leave Build Project stub-free; the eight declaration-only packs are generated in the pack tooling | 0.5 d | — | 2026-12-15 | 2026-12-16 | **In progress** 2026-12-15 |
 | — | R10 | L1 reverse index for Find References | 2 d | ~1.5 h | — | — | **On trigger only:** past ~1000 files or > 200 ms per search (today 29 ms cold) |
 
 **Forecast:** superseded by the R18–R32 work; the order table above is the current plan. The 2026-11-17 forecast
@@ -316,6 +317,25 @@ Both are toolkit-side; the compiler fork is not involved.
   `CompileDiagnostic.filePath`; a diagnostic with no file keeps the run-wide fallback.
 
 Tests: a pragma between `:` and the type, single- and multi-line; two units where only one uses `foo.bar`.
+
+### R33 — Tc3_GlobalTypes_* stub packs (user, 2026-12-15)
+
+The type-system libraries are **virtual**: XAE creates them in every project and a `.plcproj` never
+references them, so the ordinary "only referenced libraries" stub rule never applies them. Eight
+declaration-only packs (`Tc3_GlobalTypes_Global`, `_VN`, `_IO`, `_Safety`, `_AX5000`, `_MC`, `_TcLine`,
+`_BACnet`) are generated in the pack tooling from the installed type-system export — types already
+declared by a richer pack (`TcEventEntry` in `Tc3_EventLogger`, `GUID`/`HRESULT` in the system packs)
+stay there.
+
+The toolkit consumes them without a reference: `stubPacksFor` always includes an index library whose
+name matches `Tc3_GlobalTypes_*` (even when the project references nothing), `applyLibraryStubs`
+derives its namespace (`_Global` → `GLOBAL`, `_X` → `X`) and files its types in the known-namespace
+registry (the browsable namespace list and the Libraries view stay unchanged; `GLOBAL.`/`MC.` member
+completion is served by the packs — intended), and test runs pass the packs with `-L`. A virtual
+placeholder never shadows a real `.tmc`/project type, in bare or qualified completion, and a project type
+never answers under a namespace. Build Project keeps its no-stubs rule. Against the current 0.6.0
+index no virtual pack is selected (the index is now read even with no references, so the only change is
+that one bounded index read per day).
 
 ### R32 — Update Library Definitions left a stale squiggle (user report, 2026-12-15)
 

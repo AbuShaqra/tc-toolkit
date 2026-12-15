@@ -115,6 +115,43 @@ async function unit() {
         const folder = await stubPackDirs(proj, { ...opts, folder: own });
         assert(folder.dirs.length === 1 && folder.dirs[0] === own && folder.used[0] === 'Mine', 'a custom folder is passed as it is, instead of downloading');
 
+        // R33: the virtual Tc3_GlobalTypes_* packs are taken from the index even when the project references
+        // nothing, and reach a test run's -L folders (testRunner passes these `dirs` as `libraryDirs`).
+        const virtualPack = Buffer.from('{"formatVersion":1,"manifest":{"name":"Tc3_GlobalTypes_Global"}}');
+        const virtualIndex = { formatVersion: 1, packVersion: '0.1.3', libraries: {
+            Tc3_GlobalTypes_Global: { file: 'Tc3_GlobalTypes_Global.stlib', sha256: sha(virtualPack), dependencies: [] },
+            LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: [] } } };
+        const virtualFiles = new Map([
+            [INDEX_URL, Buffer.from(JSON.stringify(virtualIndex))],
+            [`${base}Tc3_GlobalTypes_Global.stlib`, virtualPack],
+            [`${base}LibA.stlib`, packA]
+        ]);
+        const noRefsDir = path.join(temp, 'norefs');
+        fs.mkdirSync(noRefsDir);
+        const noRefs = plcproj(noRefsDir, []);
+
+        const empty = await stubPacksFor(new Set(), { cacheDir: path.join(temp, 'v1'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles) });
+        assert(JSON.stringify(empty.used) === '["Tc3_GlobalTypes_Global"]' && empty.dirs.length === 1,
+            `with no reference at all, the virtual type-system pack is still passed (${empty.used})`);
+        assert(empty.files.get('TC3_GLOBALTYPES_GLOBAL') === path.join(empty.dirs[0], 'Tc3_GlobalTypes_Global.stlib'),
+            'the virtual pack reaches `files` with its own .stlib path');
+        const virtualRun = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v2'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles) });
+        assert(virtualRun.dirs.length === 1 && /Tc3_GlobalTypes_Global$/.test(virtualRun.dirs[0]),
+            `a test run passes the virtual pack's folder for -L, with no .plcproj reference (${virtualRun.dirs})`);
+        const virtualOff = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v3'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles), mode: 'off' });
+        assert(virtualOff.dirs.length === 0 && virtualOff.used.length === 0, '`off` still passes nothing, virtual pack or not');
+        const virtualFolder = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v4'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles), folder: own });
+        assert(virtualFolder.dirs.length === 1 && virtualFolder.used[0] === 'Mine', 'a custom folder still passes exactly its own .stlib files');
+        const referencedOnly = await stubPacksFor(new Set(['LIBA']), { cacheDir: path.join(temp, 'v5'), indexUrl: INDEX_URL, now,
+            fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))], [`${base}LibA.stlib`, packA]])) });
+        assert(JSON.stringify(referencedOnly.used) === '["LibA"]' && !referencedOnly.used.some((name) => /^Tc3_GlobalTypes_/i.test(name)),
+            'an index with no virtual pack behaves exactly as before');
+        const noVirtualFetch = fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))]]));
+        const noVirtual = await stubPacksFor(new Set(), { cacheDir: path.join(temp, 'v6'), indexUrl: INDEX_URL, now, fetchImpl: noVirtualFetch });
+        assert(noVirtual.dirs.length === 0 && noVirtual.used.length === 0 && noVirtual.files.size === 0 && noVirtual.notes.length === 0,
+            'no references and no virtual pack in the index: nothing is selected, with no note');
+        assert(noVirtualFetch.calls.length === 1 && noVirtualFetch.calls[0] === INDEX_URL, 'the empty case still loads the index');
+
         const cyclic = { formatVersion: 1, packVersion: '0.1.1', libraries: {
             LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: ['LibB', 'LibA'] },
             LibB: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibA'] } } };
