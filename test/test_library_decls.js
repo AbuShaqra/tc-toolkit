@@ -469,6 +469,45 @@ function inputsOf(project) {
         const exprErr = [{ severity: 'error', message: "Undeclared variable 'Nonsense'" }];
         exprEvidence.reclassify(exprErr);
         assert(exprErr[0].severity === 'error', 'C: a qualified expression head proved wrong by complete evidence stays an error');
+        // R31: the expression-head set is per input FILE. A `FooHead.bar` in one unit must not soften
+        // another unit's bare `Undeclared variable 'FooHead'`; a diagnostic with no filePath keeps the
+        // run-wide union as the fallback, because it cannot be attributed to a unit.
+        const headUnit = (name, impl) => ({
+            filePath: path.join(SCRATCH, `${name}.TcPOU`), name: `${name}.st`,
+            unit: {
+                stText: `PROGRAM ${name}\r\nVAR\r\n\tnX : DINT;\r\nEND_VAR\r\n${impl}`,
+                lines: [`PROGRAM ${name}`, 'VAR', '\tnX : DINT;', 'END_VAR', impl],
+                rootName: name, rootType: 'PROGRAM', globalListName: null
+            },
+            parsed: null
+        });
+        const headA = headUnit('P_HeadA', 'nX := FooHead.bar;');
+        const headB = headUnit('P_HeadB', 'nX := FooHead;');
+        const perFile = ld.prepareLibraryCheck({
+            projectDir: SCRATCH, roots: [], inputs: [headA, headB], compilerPath: BUNDLED, knowledge: bareKnowledge
+        });
+        const diagA = { severity: 'error', message: "Undeclared variable 'FooHead'", filePath: headA.filePath };
+        const diagB = { severity: 'error', message: "Undeclared variable 'FooHead'", filePath: headB.filePath };
+        const diagGeneral = { severity: 'error', message: "Undeclared variable 'FooHead'" };
+        perFile.reclassify([diagA, diagB, diagGeneral]);
+        assert(diagA.severity === 'information' && diagB.severity === 'error',
+            `R31: a qualified use softens only its own file's bare head (A ${diagA.severity}, B ${diagB.severity})`);
+        assert(diagGeneral.severity === 'information',
+            'R31: a diagnostic with no filePath keeps the run-wide union as the fallback');
+        // B's path in another case maps to B (which has no heads), so it stays an error. The old
+        // run-wide union — or a case-sensitive miss falling back to it — would soften it.
+        const diagCased = { severity: 'error', message: "Undeclared variable 'FooHead'", filePath: headB.filePath.toUpperCase() };
+        perFile.reclassify([diagCased]);
+        assert(diagCased.severity === 'error', 'R31: the per-file lookup matches the path case-insensitively (B has no heads)');
+        const perFileEvidence = ld.prepareLibraryCheck({
+            projectDir: SCRATCH, roots: [], inputs: [headA, headB], compilerPath: BUNDLED,
+            knowledge: { ...bareKnowledge, evidenceComplete: true }
+        });
+        const evA = { severity: 'error', message: "Undeclared variable 'FooHead'", filePath: headA.filePath };
+        const evB = { severity: 'error', message: "Undeclared variable 'FooHead'", filePath: headB.filePath };
+        perFileEvidence.reclassify([evA, evB]);
+        assert(evA.severity === 'error' && evB.severity === 'error',
+            'R31: with complete evidence both units keep the error');
         dProject.cleanup();
     }
 

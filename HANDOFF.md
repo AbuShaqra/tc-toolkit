@@ -118,9 +118,12 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   evidence (a `.tmc` is not — amended after review), so a no-XAE machine gets the note, never the error; compile and
   LSP share the rule, and the setting is pushed live. **Gates:** my clean worktree 170/170 FULL, lint/typecheck 0;
   independent review found one blocker (LSP matcher/initializers/modifiers/placement), four important defects and
-  nits — all fixed and the final recheck is clean (all resolved, no source blocker). Two non-blocking edges deferred
-  to the Backlog: a pragma between `:` and the type still anchors the note on the pragma, and `expressionHeads` is
-  run-wide (a bare typo in one file can be softened by a qualified use in another). Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
+  nits — all fixed and the final recheck is clean (all resolved, no source blocker). **R31 (implemented 2026-12-15,
+  user's call; review + recheck clean)** fixes the two non-blocking edges: a pragma between `:` and the type no longer
+  anchors the note on the pragma (the parser's type range starts at the first non-pragma token; a pragma *inside* the
+  type keeps its width as spaces), and `expressionHeads` is per input file (only a diagnostic with no `filePath` uses
+  the run-wide union). **PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164)** (branch `fix/r30-followups`,
+  commit `7b799c8`); my clean worktree 170/170 FULL. Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
   the first call, one archive walk. **Real-artifact probe on the committed code (2026-12-15, clean worktree at
   HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
   is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
