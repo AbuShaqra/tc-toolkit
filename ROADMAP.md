@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R32, then S21 item 144 · **Lanes:** 2
+**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** S21 item 144 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -38,12 +38,12 @@ table, marked **Done**, until the next prune.
 | 19 | R29 | Build Project and the syntax check: TwinCAT's virtual `GLOBAL.` namespace (a false `Undefined type` on correct code — user report 2026-12-15) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) (merge `0ea4c9c`) |
 | 20 | R30 | TwinCAT type-system integration: no false positives for type-system types and namespaces (**B** harvest `.tmc`/virtual/installed names; **D** unverified → Information + opt-in strict; **C** known-head gate — user decision 2026-12-15) | 1.5 d | — | 2026-12-15 | 2026-12-17 | **Done** 2026-12-15 — PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) (merge `0ea4c9c`) |
 | 21 | R31 | R30 follow-ups: a pragma before a qualified type must anchor the note on the namespace head; `expressionHeads` must be scoped per file (a bare typo in one file must not be softened by a qualified use in another) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164) (merge `eab25dd`) |
-| 22 | R32 | Update Library Definitions left the old "could not be verified" squiggle until an edit or reload (the command re-indexed but never asked the open panes to re-request diagnostics); the run summary now names the suppressed library symbols | 0.1 d | — | 2026-12-15 | 2026-12-15 | **In progress** 2026-12-15 — PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165) open; rebuilt VSIX installed, awaiting the user's check |
+| 22 | R32 | Update Library Definitions left the old "could not be verified" squiggle until an edit or reload (the command re-indexed but never asked the open panes to re-request diagnostics); the run summary now names the suppressed library symbols | 0.1 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165) (merge `424509f`); rebuilt VSIX installed, user's check pending |
 | — | R10 | L1 reverse index for Find References | 2 d | ~1.5 h | — | — | **On trigger only:** past ~1000 files or > 200 ms per search (today 29 ms cold) |
 
 **Forecast:** superseded by the R18–R32 work; the order table above is the current plan. The 2026-11-17 forecast
 ("the toolkit lane is finished after R15/v0.11.0") is history, not the present — R10 still runs on trigger only, and
-after R32 the next item is S21 item 144 in the fork lane.
+the next item is S21 item 144 in the fork lane.
 
 ### Velocity (measured 2026-11-09, re-measured 2026-11-11)
 
@@ -478,6 +478,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **R32 stale diagnostics after Update Library Definitions** (user report, 2026-12-15) — PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165) into `dev` (`424509f`): the command now asks the open custom-editor panes to re-request diagnostics after it re-indexes the dump (a type the fresh dump verifies kept its "could not be verified" note until an edit or reload), and the build summary names the library symbols its filter suppressed (`… were not shown: TcEventEntry.`). 170/170 FULL; independent review + recheck clean; the rebuilt VSIX is installed and the user's check is pending.
 - **R31 R30 follow-ups** (user, 2026-12-15) — PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164) into `dev` (`eab25dd`): the "could not be verified" note now lands on the namespace head when a pragma sits between `:` and a qualified type (and inside the type; the parser's type range starts at the first non-pragma token and a skipped pragma keeps its width); `expressionHeads` is scoped per input file, so a sibling file's `foo.bar` cannot soften a bare `foo`. 170/170 FULL; independent review + recheck clean.
 - **R30 TwinCAT type-system integration** (user decision 2026-12-15) — PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) into `dev` (`0ea4c9c`): harvests `.tmc` names/namespaces, the `Tc3_GlobalTypes_*` family, cached stub packs and installed stores; a qualified name still unverified is Information, never an error, with `tcToolkit.compiler.strictLibraryTypes` (default off) to opt into errors. Only a signature dump or a fully-read installed store is complete evidence — a `.tmc` is not (a stale build export would otherwise become a false error). The language server follows the same rule for declaration type positions. 170/170 FULL; independent review (one blocker, four important findings) and a clean recheck; real-artifact probe in HANDOFF.
 - **R29 the `GLOBAL.` false positive** (user report on v0.13.0, 2026-12-15) — same PR: `GLOBAL` is TwinCAT's virtual global-types namespace (`Tc3_GlobalTypes_Global`, build 4026+), not a `.plcproj` reference; its qualifier is now blanked before the check, with a guard so a user variable named `global` is never mistaken for it, in both Build Project and the language server.
