@@ -103,10 +103,12 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   only `.plcproj`-referenced libraries. **Accepted 2026-12-15 as roadmap R29** (toolkit fix, no compiler change):
   `GLOBAL` joins the namespace set in `libraryDecls.js` and `libraries.js`, with a guard so a locally declared
   `global` variable is never blanked, plus a filter split for a qualifier the stripper missed. **Implemented, reviewed,
-  rechecked (no blocker):** clean worktree `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL, lint/typecheck 0. Committed
-  in `23fe998`; **PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** (branch `fix/r29-r30-type-system`).
-  One contrived nit deferred to R30 (`bareLibraryName` should also skip a head the project names).
-- **R30 TwinCAT type-system integration (user decision 2026-12-15: B + D + C), implemented the same day; PR #163.**
+  rechecked (no blocker):** clean worktree `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL, lint/typecheck 0. **Merged
+  2026-12-15 as PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** into `dev` (merge `0ea4c9c`; commits
+  `23fe998`, `1088893`, `121e2f5`; CI green on Node 16, Node 20 and build). One contrived nit deferred to R30
+  (`bareLibraryName` should also skip a head the project names).
+- **R30 TwinCAT type-system integration (user decision 2026-12-15: B + D + C), implemented the same day; merged as
+  PR #163 (`0ea4c9c`).**
   [Design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md). **B:** every `.tmc` DataType name + `Namespace`
   attribute (unnamespaced namespaced types declared when referenced; project-own blocks keep only their top-level name —
   `TcBaseType="true"` blocks stay library-owned), the `Tc3_GlobalTypes_*` family, cached stub packs (sync, namespaces
@@ -123,8 +125,8 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
   is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
   `Nonsense.Typo` are 0 errors / 1 Information each, while the real `.tmc` type `TcDynCollections.ST_ERROR` stays
-  silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete. **PR
-  [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)**; commit `1088893` records this probe.
+  silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete. Commit `1088893`
+  records this probe; **PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** merged as `0ea4c9c`.
 - **R18/R19 implemented 2026-12-04 (merged to `dev` as PR #71):** compiler re-vendored to fork
   `74773259ae98a42d32e8fa478e2e9e531ac6232a` (R18 `--test --json`/`--list-tests`, test-mode internal access;
   `THIRD-PARTY-NOTICES.md`/`SOURCE.md` updated). Designs:
@@ -212,7 +214,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   still mentions only the client's form, not the VS Code dialog.
 - **v0.12.0 released 2026-12-02** (GitHub release `v0.12.0` with its VSIX; dev → main #65, prep #64): R16, R17, compiler at
   fork `0ca7eec`. On the VS Code Marketplace 2026-12-02 13:08 UTC via *Publish* (the user added `VSCE_PAT`); *Release* now publishes there itself. Open VSX set aside (user 2026-12-02).
-- **Last verified:** 2026-12-11 (Windows 11, Node 26.14.0, g++ 16.2.0 WinLibs) — R25 phase 2 branch: lint 0,
+- **Last verified:** 2026-12-15 — R29+R30 (PR #163, merge `0ea4c9c`): clean worktree `REQUIRE_FULL_SUITE=1 npm test`
+  170/170 FULL (compile-real/mcp-compile-real/cpp-real/gpp-real ran), lint/typecheck 0, PR CI green (Node 16, Node 20,
+  build); real-artifact probe in the R30 entry. Earlier, 2026-12-11 (Windows 11, Node 26.14.0, g++ 16.2.0 WinLibs) — R25 phase 2 branch: lint 0,
   typecheck 0, `REQUIRE_FULL_SUITE=1 npm test` **168/168 FULL** with the two untracked sample sidecars moved aside
   (166/168 with them present; both failures pass without them). Earlier, 2026-12-11 (Linux container, Node 22,
   g++ 15.2, compiler `95fa9e7`) — lint and typecheck exit 0,

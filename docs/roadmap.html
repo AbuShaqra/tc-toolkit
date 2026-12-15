@@ -150,7 +150,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <span>Updated <b>2026-12-15</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
-        <span>Next <b>R29, R30, S21 item 144</b></span>
+        <span>Next <b>S21 item 144</b></span>
         <span>Publish date <b>Nov 17</b></span>
         <span>Lanes <b>2</b> (toolkit · STruC++ fork)</span>
       </div>
@@ -161,7 +161,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     </div>
   </header>
 
-  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R28; R29 and R30 are in progress. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
+  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R30. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
 
   <section class="gantt" aria-labelledby="gantt-title">
     <div class="gantt-head">
@@ -1013,20 +1013,20 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
 
     <details class="card" id="r29">
       <summary>
-        <div class="card-top"><span>#33</span><span class="id">R29</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-top"><span>#33</span><span class="id">R29</span><span class="pill done">Done · Dec 15 · PR #163</span><span class="chev" aria-hidden="true">›</span></div>
         <div class="card-title">TwinCAT's virtual <code>GLOBAL.</code> namespace</div>
         <div class="card-foot"><span>~0.25 d (my sizing)</span><span>Dec 15</span></div>
       </summary>
       <div class="body">
         <div class="block wide"><h4>What you get (user report Dec 15)</h4><p>Build Project and the syntax check accept type names qualified with TwinCAT's virtual <code>GLOBAL</code> namespace (<code>GLOBAL.TcEventEntry</code>) — the namespace of the automatically created <code>Tc3_GlobalTypes_Global</code> library, which carries the event-logger and global data types (build 4026+). Correct code no longer draws <i>Undefined type 'GLOBAL.…'</i>.</p></div>
         <div class="block wide"><h4>Why it happened</h4><p>The namespace is not a library reference in the <code>.plcproj</code>, so the check never learned it and handed the qualified name to the compiler, which has no namespace concept. The fix teaches the check and the language server that <code>GLOBAL</code> is a namespace; a locally declared variable spelled <code>global</code> is never mistaken for one. No compiler change.</p></div>
-        <div class="block wide"><h4>State</h4><p>Implemented and verified Dec 15 (independent review + recheck clean; 170/170 FULL). PR <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">#163</a> open to <code>dev</code>.</p></div>
+        <div class="block wide settled"><h4>State</h4><p>Merged Dec 15 as <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">PR #163</a> (merge <code>0ea4c9c</code>): independent review + recheck clean; 170/170 FULL; CI green (Node 16, Node 20, build).</p></div>
       </div>
     </details>
 
     <details class="card" id="r30">
       <summary>
-        <div class="card-top"><span>#34</span><span class="id">R30</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-top"><span>#34</span><span class="id">R30</span><span class="pill done">Done · Dec 15 · PR #163</span><span class="chev" aria-hidden="true">›</span></div>
         <div class="card-title">TwinCAT type-system integration</div>
         <div class="card-foot"><span>~1.5 d (my sizing)</span><span>Dec 16 – Dec 17</span></div>
       </summary>
@@ -1036,7 +1036,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <div class="block wide"><h4>Machines without XAE</h4><p>The check stays offline and at zero false positives: <code>GLOBAL</code> is built in, stub packs download without XAE, and any committed <code>.tmc</code>/<code>_Libraries</code> are used. The stub index should also carry the virtual <code>Tc3_GlobalTypes_*</code> namespaces so those machines know them.</p></div>
         <div class="block wide"><h4>Tests</h4><p>A synthetic type-system fixture: known type (silent), known namespace with an unknown tail (Information, error in strict), nonsense head with a namespace list (error), and a no-XAE fixture (no <code>.tmc</code>, no dump, no <code>_Libraries</code>) where nothing is red. <code>sample/</code> stays at 0.</p></div>
         <div class="block wide settled"><h4>Amended after review (Dec 15)</h4><p>A <code>.tmc</code> is <b>not</b> complete evidence: it is a build-time export, so a type added after the last XAE build would otherwise become a false error. Only a signature dump or a fully-read installed store proves a head wrong; without one, an unknown head is Information even in strict mode.</p></div>
-        <div class="block wide"><h4>State</h4><p>Implemented and verified Dec 15 (independent review found one blocker and four important defects, all fixed; final recheck clean; 170/170 FULL). PR <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">#163</a> open to <code>dev</code>.</p></div>
+        <div class="block wide settled"><h4>State</h4><p>Merged Dec 15 as <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">PR #163</a> (merge <code>0ea4c9c</code>): independent review found one blocker and four important defects, all fixed; final recheck clean; 170/170 FULL; CI green. Real-artifact probe in HANDOFF.</p></div>
       </div>
     </details>
 
@@ -1179,9 +1179,11 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     <details class="card" id="done">
       <summary>
         <div class="card-top"><span>Done</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Finished items · stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
+        <div class="card-title">Finished items · R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
       </summary>
       <div class="body">
+        <div class="block wide settled"><h4>R30: TwinCAT type-system integration · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">PR #163</a></h4><p>Type-system names and namespaces a <code>.plcproj</code> never references are harvested from the <code>.tmc</code>, the virtual <code>Tc3_GlobalTypes_*</code> libraries, cached stub packs and installed stores. A qualified name still unverified is <i>Information</i>, never an error; <code>tcToolkit.compiler.strictLibraryTypes</code> opts into errors. Only a signature dump or a fully-read installed store is complete evidence — a <code>.tmc</code> is not. The language server follows the same rule.</p></div>
+        <div class="block wide settled"><h4>R29: the <code>GLOBAL.</code> false positive · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">PR #163</a></h4><p><code>GLOBAL</code> is TwinCAT's virtual global-types namespace, not a <code>.plcproj</code> reference: its qualifier is now blanked before the check, with a guard so a user variable named <code>global</code> is never mistaken for it, in Build Project and the language server.</p></div>
         <div class="block wide settled"><h4>Stub packs 0.6.0 and their formats · Dec 13 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/159">PR #159</a></h4><p>The <a href="https://github.com/AbuShaqra/tc-toolkit-stubs/releases/tag/v0.6.0">release</a> holds 99 libraries with 12,654 declarations (5,870 before), compared with XAE, with the library version each pack describes. The toolkit uses every pack format its compiler reads, and a test run says which library it leaves out and why.</p></div>
         <div class="block wide settled"><h4>Compiler pinned at fork 58500a6 with a local patch · Dec 12 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/154">PR #154</a></h4><p>S20 items 23–106: two libraries may declare one name (<code>Library.Name</code> finds each), <code>ANY</code> inputs, <code>MOCK</code> on library blocks, arrays of arrays. The patch fixes two breaks in C++ from libraries until the fork has the fix; the next re-pin follows when the fork's queue is empty.</p></div>
         <div class="block wide settled"><h4>R28: installed libraries without a stub pack · Dec 12 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/150">PR #150</a></h4><p>A library installed on the PC, from any vendor, completes with the methods and properties of its blocks, and its names pass the syntax check, read from TwinCAT's own contents list. Names only, no parameters.</p></div>
@@ -1301,8 +1303,8 @@ var PLAN = [
   { lane: 'TC Toolkit',     num: 29, id: 'R26', card: 'r26', name: 'Libraries in completion', est: '~0.5 d (my sizing)', start: '2026-12-12', end: '2026-12-12', status: 'done', actualStart: '2026-12-12T09:24:15Z', actualEnd: '2026-12-12T10:02:43Z' },
   { lane: 'TC Toolkit',     num: 30, id: 'R27', card: 'r27', name: 'Stub library versions', est: '~0.5 d (my sizing)', start: '2026-12-12', end: '2026-12-12', status: 'done', actualStart: '2026-12-12T10:05:00Z', actualEnd: '2026-12-12T11:55:47Z' },
   { lane: 'TC Toolkit',     num: 31, id: 'R28', card: 'r28', name: 'Installed libraries', est: '~0.5 d (my sizing)', start: '2026-12-12', end: '2026-12-12', status: 'done', actualStart: '2026-12-12T10:35:00Z', actualEnd: '2026-12-12T11:55:50Z' },
-  { lane: 'TC Toolkit',     num: 33, id: 'R29', card: 'r29', name: 'GLOBAL namespace fix', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'progress', actualStart: '2026-12-15T15:28:42Z' },
-  { lane: 'TC Toolkit',     num: 34, id: 'R30', card: 'r30', name: 'TwinCAT type system', est: '~1.5 d (my sizing)', start: '2026-12-16', end: '2026-12-17', status: 'progress', actualStart: '2026-12-15T15:47:45Z' },
+  { lane: 'TC Toolkit',     num: 33, id: 'R29', card: 'r29', name: 'GLOBAL namespace fix', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T15:28:42Z', actualEnd: '2026-12-15T17:42:15Z' },
+  { lane: 'TC Toolkit',     num: 34, id: 'R30', card: 'r30', name: 'TwinCAT type system', est: '~1.5 d (my sizing)', start: '2026-12-16', end: '2026-12-17', status: 'done', actualStart: '2026-12-15T15:47:45Z', actualEnd: '2026-12-15T17:42:15Z' },
   { lane: 'STruC++ fork',   num: 1, id: 'S2',   card: 's2',   name: 'Fork compiler gaps',     est: '27.5 d → ~11.2 h', start: '2026-11-09', end: '2026-11-09', status: 'done', actualStart: '2026-11-09T12:04:17Z', actualEnd: '2026-11-09T23:16:55Z' },
   { lane: 'STruC++ fork',   num: 2, id: 'S3a',  card: 's3a',  name: 'False positives',        est: '3 d → ~1 h',  start: '2026-11-09', end: '2026-11-10', days: 0.3, status: 'done', actualStart: '2026-11-09T23:18:00Z', actualEnd: '2026-11-10T00:12:35Z' },
   { lane: 'STruC++ fork',   num: 3, id: 'S3b',  card: 's3b',  name: 'S2 follow-ups',          est: '7 d → ~3.5 h', start: '2026-11-10', end: '2026-11-12', days: 1.2, offset: 0.3, status: 'done', actualStart: '2026-11-10T00:14:00Z', actualEnd: '2026-11-12T00:20:00Z' },
