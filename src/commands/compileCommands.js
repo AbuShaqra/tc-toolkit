@@ -43,7 +43,7 @@ const { normalizeFileUri } = require('../fileUri');
 const { memberName } = require('../componentId');
 const pendingEditsCore = require('../../media/pendingEdits');
 const { COMPILER_SECTION, isCompilerAvailable, summarize, describeLocation, paneRange } = require('../compileCheck');
-const { checkCompileSetup, runProjectCheck, checkNotes, needsLibraryDumpHint } = require('../core/compile');
+const { checkCompileSetup, runProjectCheck, checkNotes, needsLibraryDumpHint, readInstalledLibraries } = require('../core/compile');
 const { CPP_SECTION, effectiveOptions, couplingWrites, checkboxWrites, readOptionState } = require('../cppSettings');
 const {
     cppOutputPaths, cppOwnerId, writeOwnedOutputs, recordOwnedFile, claimOutput, runGenerate, gitignoreNote,
@@ -321,11 +321,16 @@ function compileStatusText(counts, cpp, gpp) {
  *   called when the g++ build is turned on.
  * @param {() => Promise<unknown>} [deps.gppReady] Waits (bounded) for the MSYS2 registry search before
  *   g++ is resolved (default src/msys2Detect.js msys2RootsWithin); for tests.
+ * @param {() => Promise<{namespaces: string[], titles: string[]}|null>} [deps.installedLibraries]
+ *   The installed-store namespace/title list for a run (R30 B4; default core/compile.readInstalledLibraries);
+ *   for tests, so they do not read this machine's stores.
  * @returns {{isAvailable: () => boolean, problemsFor: (uriStr: string) => StoredProblem[],
  *   compileOptions: () => {generateCpp: boolean, buildWithGpp: boolean},
  *   setCompileOption: (key: string, value: boolean) => Promise<boolean>}}
  */
-function registerCompileCommands(context, { provider, getProjectMap, onSettingsChanged, spawn, nodeDiscovery, gppDiscovery, fillGppPath, gppReady = () => msys2RootsWithin() }) {
+function registerCompileCommands(context, { provider, getProjectMap, onSettingsChanged, spawn, nodeDiscovery, gppDiscovery, fillGppPath, gppReady = () => msys2RootsWithin(), installedLibraries: installedLibrariesDep }) {
+    // R30 B4: the installed stores' namespace/title list, gathered per run. A test may replace it.
+    const readInstalled = typeof installedLibrariesDep === 'function' ? installedLibrariesDep : readInstalledLibraries;
     const collection = vscode.languages.createDiagnosticCollection('twincat-compile');
     const gppCollection = vscode.languages.createDiagnosticCollection('twincat-gpp');
     const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 98);
@@ -353,7 +358,12 @@ function registerCompileCommands(context, { provider, getProjectMap, onSettingsC
 
     const readSettings = () => {
         const config = vscode.workspace.getConfiguration(COMPILER_SECTION);
-        return { compilerPath: String(config.get('path', '') || ''), nodePath: String(config.get('nodePath', '') || '') };
+        return {
+            compilerPath: String(config.get('path', '') || ''),
+            nodePath: String(config.get('nodePath', '') || ''),
+            // R30 D: off by default; an unverified namespace-qualified type is Information.
+            strictLibraryTypes: !!config.get('strictLibraryTypes', false)
+        };
     };
     // ── C++ generation and the g++ build: the two switches (src/cppSettings.js) ────────────────
     const optionState = () => {
@@ -688,7 +698,8 @@ function registerCompileCommands(context, { provider, getProjectMap, onSettingsC
             const tellEditors = (/** @type {boolean} */ on) => { if (provider && typeof provider.setCompileRunning === 'function') provider.setCompileRunning(on); };
             tellEditors(true);
             try {
-                const setup = await checkCompileSetup(readSettings(), { extensionRoot: context.extensionPath, spawn, nodeDiscovery });
+                const settings = readSettings();
+                const setup = await checkCompileSetup(settings, { extensionRoot: context.extensionPath, spawn, nodeDiscovery });
                 if (!setup.ok) {
                     return { ok: false, reason: 'setup', message: fromXae ? setup.problems.map(p => p.message).join(' ') : reportSetupProblems(setup.problems) };
                 }
@@ -697,10 +708,13 @@ function registerCompileCommands(context, { provider, getProjectMap, onSettingsC
                     { location: vscode.ProgressLocation.Notification, title: `Building ${projectName}…`, cancellable: true },
                     async (progress, token) => {
                         const onCancel = (/** @type {() => void} */ cancel) => { token.onCancellationRequested(cancel); if (token.isCancellationRequested) cancel(); };
+                        // R30 B4: the installed stores' namespace/title list, gathered once per run.
+                        const installedLibraries = await readInstalled();
                         // The check itself is src/core/compile.js; the text it reads is the editor's.
                         const checked = await runProjectCheck({
                             project, setup, extensionRoot: context.extensionPath,
                             roots: (vscode.workspace.workspaceFolders || []).map(f => f.uri.fsPath),
+                            installedLibraries, strictLibraryTypes: settings.strictLibraryTypes,
                             readText: currentText,
                             readPlcproj: (p) => {
                                 const doc = (vscode.workspace.textDocuments || []).find(d => keyOf(d.uri.toString()) === keyOf(vscode.Uri.file(p).toString()));
@@ -731,6 +745,8 @@ function registerCompileCommands(context, { provider, getProjectMap, onSettingsC
                                 declaredSymbols: library.declaredSymbols, compilerSubstitutes: library.compilerSubstitutes,
                                 undeclared: library.undeclaredUses(result.filteredLibrary)
                             });
+                            // Information entries (R30 D) are not errors: C++ is still generated, and
+                            // the run summary notes the names that could not be verified.
                             cpp = result.errors > 0
                                 ? { status: 'skipped', message: 'C++ was not generated: the project has errors.' }
                                 : await generateAndBuild({ project, compilerRun, build: options.buildWithGpp, progress, onCancel, libraries });

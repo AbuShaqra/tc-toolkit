@@ -514,6 +514,84 @@ async function discoverInstalledLibraries(options = {}) {
     };
 }
 
+/** The distilled installed-store list, keyed by the discovery options: `{roots, stamp, at, value}`. */
+const installedKnowledgeCache = new Map();
+/** How long a distilled list is trusted even when no root's stamp changed. */
+const INSTALLED_KNOWLEDGE_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * A stamp for a store root: its `(path, mtime)` — the same `(path, size, mtime)` discipline the
+ * archive and `.plcproj` caches use. A root that cannot be stat'ed makes the cache miss.
+ * @param {string[]} roots
+ * @returns {string}
+ */
+function rootsStamp(roots) {
+    try {
+        return (roots || []).map((root) => {
+            const stat = fs.statSync(root);
+            return `${root}:${stat.mtimeMs}`;
+        }).join('|');
+    } catch {
+        return '';
+    }
+}
+
+/**
+ * The installed libraries' namespace and title list, for a compile check (roadmap R30 B4): the
+ * cheap part of R25's discovery, reused so a check knows the namespaces this machine can resolve
+ * without reading an archive body (each library's `projectinfo` is read first; only one without it
+ * falls back to its archive, and that read is cached by `(path, size, mtime)`).
+ *
+ * The distilled list is cached per discovery request, guarded by the store roots' `(path, mtime)`
+ * and a short TTL: a check runs on a command, never per keystroke, and a failure here must not stop
+ * it (the callers turn a throw into `null`). It is names and namespaces only — no declarations —
+ * so a stale entry can only make a name known, never hide a mismatch.
+ * @param {{managedLibrariesPath?: string, repositoryFolders?: string[]|string, platform?: string,
+ *   env?: Object<string, string|undefined>, maxDepth?: number, maxDirs?: number,
+ *   isAbsolute?: (p: string) => boolean, isDirectory?: (p: string) => boolean|Promise<boolean>}} [options]
+ * @returns {Promise<{namespaces: string[], titles: string[], unknown: boolean, partial: boolean, roots: string[]}>}
+ */
+async function installedLibraryKnowledge(options = {}) {
+    const key = JSON.stringify({
+        managed: String(options.managedLibrariesPath || ''),
+        repositories: stringList(options.repositoryFolders),
+        platform: options.platform || process.platform,
+        maxDepth: options.maxDepth ?? MAX_WALK_DEPTH,
+        maxDirs: options.maxDirs ?? MAX_WALK_DIRS,
+        // The variables auto-detection reads; a different env may point at a different store.
+        programData: (options.env || process.env).ProgramData ?? (options.env || process.env).PROGRAMDATA ?? '',
+        twinCat3Dir: (options.env || process.env).TwinCAT3Dir ?? ''
+    });
+    const cached = installedKnowledgeCache.get(key);
+    if (cached && Date.now() - cached.at < INSTALLED_KNOWLEDGE_TTL_MS && rootsStamp(cached.roots) === cached.stamp) {
+        return { ...cached.value, namespaces: cached.value.namespaces.slice(), titles: cached.value.titles.slice(), roots: cached.roots.slice() };
+    }
+    const discovery = await discoverInstalledLibraries(options);
+    /** @type {Set<string>} */
+    const namespaces = new Set();
+    /** @type {Set<string>} */
+    const titles = new Set();
+    for (const library of discovery.libraries || []) {
+        if (library.namespace) namespaces.add(library.namespace);
+        if (library.title) titles.add(library.title);
+    }
+    /** @type {{namespaces: string[], titles: string[], unknown: boolean, partial: boolean, roots: string[]}} */
+    const value = {
+        namespaces: [...namespaces].sort(),
+        titles: [...titles].sort(),
+        unknown: discovery.unknown === true,
+        partial: discovery.partial === true,
+        roots: (discovery.roots || []).slice()
+    };
+    installedKnowledgeCache.set(key, { roots: value.roots, stamp: rootsStamp(value.roots), at: Date.now(), value });
+    return { ...value, namespaces: value.namespaces.slice(), titles: value.titles.slice(), roots: value.roots.slice() };
+}
+
+/** Empties the distilled installed-store cache (for the harnesses; the stamp/TTL invalidate on their own). */
+function clearInstalledKnowledgeCache() {
+    installedKnowledgeCache.clear();
+}
+
 /**
  * The human-readable reason a store is unknown, partial or empty; the command, the MCP tool and
  * `suggest_libraries` show it. Empty when the store is readable and complete.
@@ -920,6 +998,8 @@ module.exports = {
     libraryRoots,
     detectManagedLibraries,
     discoverInstalledLibraries,
+    installedLibraryKnowledge,
+    clearInstalledKnowledgeCache,
     describeStore,
     isValidNamespace,
     maskXmlComments,

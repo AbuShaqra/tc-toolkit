@@ -90,6 +90,7 @@ function registerMcpCommands(context, deps = {}) {
             installLauncher(dir);
             const cfg = vscode.workspace.getConfiguration();
             const diag = vscode.workspace.getConfiguration('tcToolkit.diagnostics');
+            const compiler = vscode.workspace.getConfiguration('tcToolkit.compiler');
             writeMcpConfig(dir, {
                 installPath: context.extensionPath,
                 extensionVersion: version,
@@ -101,7 +102,8 @@ function registerMcpCommands(context, deps = {}) {
                     memberAccess: diag.get('memberAccess', true),
                     callArguments: diag.get('callArguments', true),
                     declarationTypes: diag.get('declarationTypes', false),
-                    typeCompatibility: diag.get('typeCompatibility', true)
+                    typeCompatibility: diag.get('typeCompatibility', true),
+                    strictLibraryTypes: !!compiler.get('strictLibraryTypes', false)
                 }
             });
         } catch (e) {

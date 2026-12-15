@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-13 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** S21, item 144 · **Lanes:** 2
+**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R29, R30, S21 item 144 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -35,6 +35,8 @@ table, marked **Done**, until the next prune.
 | 16 | R11 | Publish to the VS Code Marketplace (and Open VSX) | 0.5 d | ~1 h + your account step | 2026-11-17 | 2026-11-17 | **Done** 2026-12-02: **v0.12.0 on the VS Code Marketplace** (published by the *Publish* workflow with the user's `VSCE_PAT` secret, 13:08 UTC); from now on *Release* on `main` publishes to the Marketplace by itself. Open VSX set aside (user 2026-12-02). Earlier: 0.11.0 uploaded by hand 2026-11-17 |
 | 17 | R16 | MCP server: coding agents work on a TwinCAT project through the toolkit's engine (design approved 2026-12-01, [spec](docs/superpowers/specs/2026-12-01-mcp-server-design.md)) | ~6–8 d (my sizing) | — | 2026-12-02 | 2026-12-10 | **Done**: phase 1b merged (#54); phase 1 slice 1 merged (#55: `src/core/` object and `.plcproj` edits, all-or-nothing, errors shown); slice 2 merged (#56: compile and XAE in the core; paste/rename name rules; duplicate members refused); phase 1 done; phase 2 merged (#57: `src/mcp/` stdio server `tc-toolkit`, 7 read-only tools, guides as resources); phase 3 merged (#58: write tools, unsaved-edit state, pending edits kept as conflicts); phase 4 merged (#59: `compile` and `xae_build`, the latter off by default and Windows-only); phase 5 merged (#60: launcher, `config.json`, **Connect AI Agent…**, Copilot registration, setup tools, shared XAE lock); phase 6 merged (#61: docs). **Done 2026-12-01**; follow-ups from the user's first test merged 2026-12-02 (#62: Connect AI Agent on the Start Page and the PLC Objects title bar; `xae_build` asks with a real one-field form, new setting `tcToolkit.mcp.confirmXaeBuild`); hand checks owed |
 | 18 | R17 | XAE build confirmation asked in the VS Code window (the Claude Code panel declines MCP forms unseen; [spec](docs/superpowers/specs/2026-12-02-xae-confirm-in-vscode-design.md)) | ~1 d (my sizing) | — | 2026-12-02 | 2026-12-03 | **Done** 2026-12-02 — PR #63 (merged into `dev` 12:22 UTC); hand check in real VS Code owed |
+| 19 | R29 | Build Project and the syntax check: TwinCAT's virtual `GLOBAL.` namespace (a false `Undefined type` on correct code — user report 2026-12-15) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Implemented** 2026-12-15 — review + recheck clean; PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) open |
+| 20 | R30 | TwinCAT type-system integration: no false positives for type-system types and namespaces (**B** harvest `.tmc`/virtual/installed names; **D** unverified → Information + opt-in strict; **C** known-head gate — user decision 2026-12-15) | 1.5 d | — | 2026-12-15 | 2026-12-17 | **Implemented** 2026-12-15 — review + recheck clean (one blocker fixed); PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) open |
 | — | R10 | L1 reverse index for Find References | 2 d | ~1.5 h | — | — | **On trigger only:** past ~1000 files or > 200 ms per search (today 29 ms cold) |
 
 **Forecast (2026-11-17):** the toolkit lane is finished — R15 merged on 2026-11-16 (PR #41) and shipped in v0.11.0 the
@@ -266,6 +268,41 @@ a modal dialog, not a notification; request and answer files in the shared folde
 (`workspaceContains`), so every such window can answer. **My calls (approved with the design):** once a window was chosen the server never builds unasked; a window
 acknowledges a request at once so a queued one does not time out; every window in a trusted workspace takes part.
 
+### R30 — TwinCAT type-system integration (user decision 2026-12-15)
+
+**Why.** The type system holds types and namespaces a `.plcproj` never references — the virtual
+`Tc3_GlobalTypes_*` libraries (`_Global` → `GLOBAL`, `_X` → `X`), user data types, and installed
+libraries. R29 fixes `GLOBAL`; this makes the rule general so no correct type is ever flagged.
+
+**Design:** [docs/superpowers/specs/2026-12-15-r30-type-system-design.md](docs/superpowers/specs/2026-12-15-r30-type-system-design.md).
+**User decision (2026-12-15): B + D + C.**
+- **B — harvest what TwinCAT resolves locally:** every top-level DataType in the project's `.tmc`
+  (including unnamespaced ones, which today are skipped) and every `Namespace` attribute in it; the
+  `Tc3_GlobalTypes_*` family from the signature dump, installed stores and archives; the
+  installed/stub libraries (R25 discovery, pack `namespace`/`stNamespace`). Register on demand and
+  through the content-guarded cache — registering all symbols up front once took the diagnostics pass
+  from 1.5 s to 78 s (DEVELOPMENT.md "Indexing cost").
+- **D — unverified is Information, not an error:** a qualified name still unverified after B is a
+  Problems entry with severity Information and "run Update Library Definitions" in its message; the
+  build's error count stays 0. New setting `tcToolkit.compiler.strictLibraryTypes` (default off) makes
+  it an error again. The language server's syntax check follows the same rule.
+- **C — known-head gate:** D's note is emitted only when the qualifier's head is a namespace known on
+  the machine (catalog, dump, `.tmc`, installed/stub libraries). A nonsense head stays an error, so a
+  misspelled namespace is still caught.
+
+**Machines without XAE (user question 2026-12-15).** The check must keep working and stay at zero false
+positives there: `GLOBAL` is built in (R29), the stub packs download with no XAE, and any committed
+`.tmc`/`_Libraries` are used. The policy is **absence of evidence is not evidence of absence**: the
+misspelled-head error (C) needs a complete namespace list (dump, installed store or `.tmc`); with no
+list at all, an unknown head gets the same Information note, never an error. D's message names the
+no-XAE remedy too (the library's stub pack, or Update Library Definitions on a TwinCAT machine), and
+the stub index should carry the virtual `Tc3_GlobalTypes_*` namespaces so a no-XAE machine knows them.
+A no-XAE fixture (no `.tmc`, no dump, no `_Libraries`) is part of the tests.
+
+**Tests.** A synthetic type-system fixture: a known type (silent), a known namespace with an unknown
+tail (Information by default, error in strict), a nonsense head (error). `sample/` stays at 0
+diagnostics; the compile and LSP paths are checked separately.
+
 ### S2 — STruC++ fork: close the gaps the spike found
 
 **Plan:** `docs/s2-strucpp-fork-plan.md` (deleted as finished; in git history at `c021eaa`) — the R3.1 spike, a first S2 design and
@@ -342,6 +379,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
+- **R30 follow-ups (found in its final recheck, 2026-12-15):** a pragma between `:` and the type (`x : {attribute 'x'} GLOBAL.T;`) still anchors the "could not be verified" note on the pragma instead of `GLOBAL`; `expressionHeads` is run-wide, so a bare typo in one file can be softened by a qualified use of the same head in another (scope it by file).
 - **Library tools, follow-up (R24):** once packs carry one-line summaries, PLC Libraries can show them as tooltips.
 - **Installed libraries, follow-ups (R28 review):** a project block and a library block of the same name: `f : Lib.FB_X; f.LibOnly()` is wrongly reported as "not a member"; an instance of a project block that extends a library block does not offer the inherited members; the enum values and constants of a library installed only as `.compiled-library-v3` are not known without their type.
 - **Stub packs, follow-ups (R27 review):** the agents' `run_tests` leaves out the notes of a test run (stub versions, failed downloads) that the Test Explorer output shows; a malformed `dependencies` entry in the stub index can stop the library tools. A pack that is not used (its format, or a pack it needs) is said in the Test Explorer output only: not to agents, the PLC Libraries view or the library tools. A pack whose dependency is absent from the index gets no note. `__SYSTEM.TYPE_CLASS` and `PVOID` show under the compiler's names.

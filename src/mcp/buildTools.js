@@ -54,7 +54,7 @@ const PANE_OUT = { decl: 'declaration', impl: 'implementation' };
 const EXTENSION_ROOT = path.join(__dirname, '..', '..');
 
 /** The settings each tool names in its result. */
-const COMPILE_KEYS = ['tcToolkit.compiler.path', 'tcToolkit.compiler.nodePath'];
+const COMPILE_KEYS = ['tcToolkit.compiler.path', 'tcToolkit.compiler.nodePath', 'tcToolkit.compiler.strictLibraryTypes'];
 const XAE_KEYS = [ALLOW_XAE_BUILD, CONFIRM_XAE_BUILD, 'tcToolkit.xaeBuild.configuration', 'tcToolkit.xaeBuild.platform', 'tcToolkit.xaeBuild.showWindow',
     'tcToolkit.xaeBuild.timeoutMinutes', 'tcToolkit.xaeBuild.stallMinutes', 'tcToolkit.adsDll.nativeDllFolder'];
 
@@ -313,6 +313,8 @@ function createBuildTools(env) {
             project: compileProjectOf(p),
             projectName: p.name,
             settings: { compilerPath: String(settings.get('tcToolkit.compiler.path')), nodePath: String(settings.get('tcToolkit.compiler.nodePath')) },
+            // R30 D: off by default; the compile tool reports the setting's source in its result.
+            strictLibraryTypes: settings.get('tcToolkit.compiler.strictLibraryTypes') === true,
             extensionRoot,
             roots: [root],
             readText: async (f) => readTextFile(f).text,

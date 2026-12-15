@@ -40,6 +40,8 @@ const log = require('./log');
  * @property {Array<Object>} types Registry-ready type records (libsymbols.js LibraryType shape), with
  *           `namespace` still holding the library TITLE the dump names — the merge translates it.
  * @property {string[]} symbols Bare symbol names (var-list names and their constants).
+ * @property {string[]} libraries Every library TITLE the dump declares, whatever it holds — so a
+ *           `Tc3_GlobalTypes_*` with only functions or FBs still registers its virtual namespace.
  */
 
 /**
@@ -99,7 +101,10 @@ function parseSignatureRecords(xml) {
         functionBlocks += lib.functionBlocks.length;
     }
     const regTypes = toRegistryTypes(parsed);
-    return { functions, functionBlocks, types: regTypes.types, symbols: regTypes.symbols };
+    return {
+        functions, functionBlocks, types: regTypes.types, symbols: regTypes.symbols,
+        libraries: parsed.libraries.map((lib) => String(lib.name || '')).filter(Boolean)
+    };
 }
 
 /**
@@ -139,8 +144,9 @@ function signatureRecordsFor(filePath) {
         functions: template.functions,
         functionBlocks: template.functionBlocks,
         types: template.types.map(record => ({ ...record })),
-        // Strings: nothing can mutate them, so the array is shared like `members`.
-        symbols: template.symbols
+        // Strings: nothing can mutate them, so the arrays are shared like `members`.
+        symbols: template.symbols,
+        libraries: template.libraries
     };
 }
 

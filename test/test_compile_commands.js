@@ -207,6 +207,8 @@ let gppVersionAnswer = (_p) => null;
 let gppReadyGate = Promise.resolve();
 let gppReadyCalls = 0;
 const compile = registerCompileCommands(context, { provider, getProjectMap: projectMap, onSettingsChanged: () => { settingsChanged++; }, spawn: fake.spawn,
+    // R30 B4: the installed-store pre-gather would read this machine's stores; the test skips it.
+    installedLibraries: async () => null,
     fillGppPath: () => { gppFills++; return Promise.resolve(null); },
     gppReady: () => { gppReadyCalls++; return gppReadyGate; },
     // g++ is looked for only where the test says (the R13 block sets the path setting).

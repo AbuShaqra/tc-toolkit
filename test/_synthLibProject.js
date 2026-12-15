@@ -80,6 +80,28 @@ const SIGNATURES = `<?xml version="1.0"?>
       </TypeSignature>
     </TypeSignatures>
   </Library>
+  <Library>
+    <!-- Models the symbols behind TwinCAT's virtual GLOBAL global-types namespace. The title is
+         synthetic (the GLOBAL qualifier is not derived from a library title), the symbols are
+         invented, and the library is deliberately NOT referenced in PLCPROJ (GLOBAL never is), so
+         its symbols stay known but undeclared — exactly the case libraryDecls.js must blank and
+         filter. -->
+    <LibraryName>Synthetic Global Types Library</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor>
+    <TypeSignatures>
+      <TypeSignature type="Type"><Name>T_SynGlobal</Name></TypeSignature>
+      <TypeSignature type="VarGlobal"><Name>GVL_SynGlobal</Name>
+        <Constants><Constant><Name>cSynGlobal</Name><DataType>DINT</DataType></Constant></Constants>
+      </TypeSignature>
+    </TypeSignatures>
+  </Library>
+  <Library>
+    <!-- R30 B2: the Tc3_GlobalTypes_<X> family. The title is what derives the ST namespace MC;
+         the library is not a .plcproj reference, exactly like TwinCAT's virtual libraries. -->
+    <LibraryName>Tc3_GlobalTypes_MC</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor>
+    <TypeSignatures>
+      <TypeSignature type="Type"><Name>MC_SynThing</Name></TypeSignature>
+    </TypeSignatures>
+  </Library>
 </LibrarySignatures>
 `;
 
@@ -128,6 +150,14 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     `<Properties><Property><Name>TcPlcInterfaceType</Name></Property></Properties></DataType>` +
     `<DataType><Name>FB_UserOwn</Name><SubItem><Name>nCount</Name><Type>INT</Type><BitSize>16</BitSize></SubItem>` +
     `<Properties><Property><Name>PouType</Name><Value>FunctionBlock</Value></Property></Properties></DataType>` +
+    // R30 B1: a type-system-only type with no .TcDUT and no Namespace attribute. It must be a known
+    // and declarable type; the project's own userNames is what stops a source-owned type being
+    // redeclared.
+    `<DataType><Name>ST_SynTypeSystemOnly</Name><BitSize>32</BitSize>` +
+    `<SubItem><Name>nValue</Name><Type>DINT</Type><BitSize>32</BitSize><BitOffs>0</BitOffs></SubItem></DataType>` +
+    // R30 B1: a Namespace attribute the .plcproj never references (SynTmcOnly).
+    `<DataType><Name Namespace="SynTmcOnly">ST_SynTmcOnly</Name><BitSize>16</BitSize>` +
+    `<SubItem><Name>n</Name><Type>INT</Type><BitSize>16</BitSize><BitOffs>0</BitOffs></SubItem></DataType>` +
     `</DataTypes></TcModuleClass>`;
 
 const PLCPROJ = (objects) => `<?xml version="1.0" encoding="utf-8"?>

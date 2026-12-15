@@ -1203,6 +1203,11 @@
             "scope": "machine",
             "markdownDescription": "Full path to a Node.js executable, version 22 or newer, that runs the compiler for **TC Toolkit: Build Project**. Empty = found automatically: `node` on `PATH`, then on Windows the usual install locations (Node.js installer, nvm-windows, Volta, fnm), then VS Code's own runtime when it is Node.js 22 or newer. The version is checked before each run."
           },
+          "tcToolkit.compiler.strictLibraryTypes": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "**Strict library types.** When on, a type name behind a library or type-system namespace that this machine cannot verify (e.g. `GLOBAL.TcEventEntry` without the library's data) is reported as an **error**. Off by default: it is shown as an **Information** note and the build stays error-free, because TwinCAT may resolve the name on a machine where the library is installed. Applies to **TC Toolkit: Build Project** and the editor's syntax check. To verify a name, add the library's stub pack or run **TC Toolkit: Update Library Definitions** on a machine with TwinCAT."
+          },
           "tcToolkit.compiler.generateCpp": {
             "type": "boolean",
             "default": false,

@@ -55,8 +55,10 @@ const MIN_SERVER_NODE_MAJOR = 18;
  *   `tcToolkit.mcp.allowXaeBuild` and the confirmation `tcToolkit.mcp.confirmXaeBuild` always (from the
  *   user settings), every other key only when the user
  *   set it in VS Code (so a key left at its default does not hide the server's environment).
- * @property {{memberAccess: boolean, callArguments: boolean, declarationTypes: boolean, typeCompatibility: boolean}} [diagnostics]
+ * @property {{memberAccess: boolean, callArguments: boolean, declarationTypes: boolean, typeCompatibility: boolean,
+ *   strictLibraryTypes?: boolean}} [diagnostics]
  *   What the extension pushes to its language server (`custom/setDiagnosticsConfig`).
+ *   `strictLibraryTypes` comes from `tcToolkit.compiler.strictLibraryTypes` (R30 D).
  */
 
 /**
