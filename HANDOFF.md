@@ -122,7 +122,8 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   user's call; review + recheck clean)** fixes the two non-blocking edges: a pragma between `:` and the type no longer
   anchors the note on the pragma (the parser's type range starts at the first non-pragma token; a pragma *inside* the
   type keeps its width as spaces), and `expressionHeads` is per input file (only a diagnostic with no `filePath` uses
-  the run-wide union). Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
+  the run-wide union). **PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164)** (branch `fix/r30-followups`,
+  commit `7b799c8`); my clean worktree 170/170 FULL. Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
   the first call, one archive walk. **Real-artifact probe on the committed code (2026-12-15, clean worktree at
   HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
   is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
