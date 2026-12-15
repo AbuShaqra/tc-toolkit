@@ -150,7 +150,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <span>Updated <b>2026-12-15</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
-        <span>Next <b>S21 item 144</b></span>
+        <span>Next <b>R32, S21 item 144</b></span>
         <span>Publish date <b>Nov 17</b></span>
         <span>Lanes <b>2</b> (toolkit · STruC++ fork)</span>
       </div>
@@ -161,7 +161,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     </div>
   </header>
 
-  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R31. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
+  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R31; R32 is in progress. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
 
   <section class="gantt" aria-labelledby="gantt-title">
     <div class="gantt-head">
@@ -1053,6 +1053,18 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       </div>
     </details>
 
+    <details class="card" id="r32">
+      <summary>
+        <div class="card-top"><span>#36</span><span class="id">R32</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-title">Refresh open diagnostics after a definitions update</div>
+        <div class="card-foot"><span>~0.1 d (my sizing)</span><span>Dec 15</span></div>
+      </summary>
+      <div class="body">
+        <div class="block wide"><h4>Scope (your report, Dec 15)</h4><p><i>Update Library Definitions</i> re-indexes the dump, but the open editor panes kept the diagnostics from before it — a type the fresh dump verifies kept its "could not be verified" note until an edit or a window reload. The command now asks the open panes to re-request diagnostics after the reindex. The build summary also names the library symbols it suppressed (<code>… were not shown: TcEventEntry.</code>), so "no errors" beside a count no longer reads like a failure.</p></div>
+        <div class="block wide"><h4>Tests</h4><p>A static wiring assertion in <code>test_index_inputs</code>; the rebuilt VSIX is installed and awaiting your check. The clean suite stays 170/170 FULL.</p></div>
+      </div>
+    </details>
+
     <details class="card" id="s8">
       <summary>
         <div class="card-top"><span>#10</span><span class="id">S8</span><span class="pill wait">On hold until iec-4</span><span class="chev" aria-hidden="true">›</span></div>
@@ -1319,6 +1331,7 @@ var PLAN = [
   { lane: 'TC Toolkit',     num: 33, id: 'R29', card: 'r29', name: 'GLOBAL namespace fix', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T15:28:42Z', actualEnd: '2026-12-15T17:42:15Z' },
   { lane: 'TC Toolkit',     num: 34, id: 'R30', card: 'r30', name: 'TwinCAT type system', est: '~1.5 d (my sizing)', start: '2026-12-16', end: '2026-12-17', status: 'done', actualStart: '2026-12-15T15:47:45Z', actualEnd: '2026-12-15T17:42:15Z' },
   { lane: 'TC Toolkit',     num: 35, id: 'R31', card: 'r31', name: 'R30 follow-ups', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T18:03:17Z', actualEnd: '2026-12-15T19:34:41Z' },
+  { lane: 'TC Toolkit',     num: 36, id: 'R32', card: 'r32', name: 'Refresh after definitions', est: '~0.1 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'progress', actualStart: '2026-12-15T19:44:48Z' },
   { lane: 'STruC++ fork',   num: 1, id: 'S2',   card: 's2',   name: 'Fork compiler gaps',     est: '27.5 d → ~11.2 h', start: '2026-11-09', end: '2026-11-09', status: 'done', actualStart: '2026-11-09T12:04:17Z', actualEnd: '2026-11-09T23:16:55Z' },
   { lane: 'STruC++ fork',   num: 2, id: 'S3a',  card: 's3a',  name: 'False positives',        est: '3 d → ~1 h',  start: '2026-11-09', end: '2026-11-10', days: 0.3, status: 'done', actualStart: '2026-11-09T23:18:00Z', actualEnd: '2026-11-10T00:12:35Z' },
   { lane: 'STruC++ fork',   num: 3, id: 'S3b',  card: 's3b',  name: 'S2 follow-ups',          est: '7 d → ~3.5 h', start: '2026-11-10', end: '2026-11-12', days: 1.2, offset: 0.3, status: 'done', actualStart: '2026-11-10T00:14:00Z', actualEnd: '2026-11-12T00:20:00Z' },

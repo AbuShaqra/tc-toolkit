@@ -522,7 +522,7 @@ function activate(context) {
     // Update Library Definitions writes library-signatures.xml and then re-indexes itself; this gate
     // keeps the watcher below from answering that write with a second full scan.
     const ownIndexWrites = createOwnWriteGate();
-    registerLibraryCommands(context, { libraryProvider, provider, getClient: () => client, ownIndexWrites });
+    registerLibraryCommands(context, { libraryProvider, provider, getClient: () => client, ownIndexWrites, refreshOpenDiagnostics });
     registerLibraryReferenceCommands(context, { libraryProvider, getProjectMap: () => hostProjectMap });
     registerLibraryInstallCommands(context, { libraryProvider, getProjectMap: () => hostProjectMap });
 
