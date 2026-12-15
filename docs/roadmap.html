@@ -1020,7 +1020,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       <div class="body">
         <div class="block wide"><h4>What you get (user report Dec 15)</h4><p>Build Project and the syntax check accept type names qualified with TwinCAT's virtual <code>GLOBAL</code> namespace (<code>GLOBAL.TcEventEntry</code>) — the namespace of the automatically created <code>Tc3_GlobalTypes_Global</code> library, which carries the event-logger and global data types (build 4026+). Correct code no longer draws <i>Undefined type 'GLOBAL.…'</i>.</p></div>
         <div class="block wide"><h4>Why it happened</h4><p>The namespace is not a library reference in the <code>.plcproj</code>, so the check never learned it and handed the qualified name to the compiler, which has no namespace concept. The fix teaches the check and the language server that <code>GLOBAL</code> is a namespace; a locally declared variable spelled <code>global</code> is never mistaken for one. No compiler change.</p></div>
-        <div class="block wide"><h4>State</h4><p>Implemented and verified Dec 15 (independent review + recheck clean; 170/170 FULL). Uncommitted — waiting on the commit/PR decision.</p></div>
+        <div class="block wide"><h4>State</h4><p>Implemented and verified Dec 15 (independent review + recheck clean; 170/170 FULL). PR <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">#163</a> open to <code>dev</code>.</p></div>
       </div>
     </details>
 
@@ -1036,7 +1036,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <div class="block wide"><h4>Machines without XAE</h4><p>The check stays offline and at zero false positives: <code>GLOBAL</code> is built in, stub packs download without XAE, and any committed <code>.tmc</code>/<code>_Libraries</code> are used. The stub index should also carry the virtual <code>Tc3_GlobalTypes_*</code> namespaces so those machines know them.</p></div>
         <div class="block wide"><h4>Tests</h4><p>A synthetic type-system fixture: known type (silent), known namespace with an unknown tail (Information, error in strict), nonsense head with a namespace list (error), and a no-XAE fixture (no <code>.tmc</code>, no dump, no <code>_Libraries</code>) where nothing is red. <code>sample/</code> stays at 0.</p></div>
         <div class="block wide settled"><h4>Amended after review (Dec 15)</h4><p>A <code>.tmc</code> is <b>not</b> complete evidence: it is a build-time export, so a type added after the last XAE build would otherwise become a false error. Only a signature dump or a fully-read installed store proves a head wrong; without one, an unknown head is Information even in strict mode.</p></div>
-        <div class="block wide"><h4>State</h4><p>Implemented and verified Dec 15 (independent review found one blocker and four important defects, all fixed; final recheck clean; 170/170 FULL). Uncommitted — waiting on the commit/PR decision.</p></div>
+        <div class="block wide"><h4>State</h4><p>Implemented and verified Dec 15 (independent review found one blocker and four important defects, all fixed; final recheck clean; 170/170 FULL). PR <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">#163</a> open to <code>dev</code>.</p></div>
       </div>
     </details>
 

@@ -103,9 +103,10 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   only `.plcproj`-referenced libraries. **Accepted 2026-12-15 as roadmap R29** (toolkit fix, no compiler change):
   `GLOBAL` joins the namespace set in `libraryDecls.js` and `libraries.js`, with a guard so a locally declared
   `global` variable is never blanked, plus a filter split for a qualifier the stripper missed. **Implemented, reviewed,
-  rechecked (no blocker):** clean worktree `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL, lint/typecheck 0. Not
-  committed. One contrived nit deferred to R30 (`bareLibraryName` should also skip a head the project names).
-- **R30 TwinCAT type-system integration (user decision 2026-12-15: B + D + C), implemented the same day, uncommitted.**
+  rechecked (no blocker):** clean worktree `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL, lint/typecheck 0. Committed
+  in `23fe998`; **PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** (branch `fix/r29-r30-type-system`).
+  One contrived nit deferred to R30 (`bareLibraryName` should also skip a head the project names).
+- **R30 TwinCAT type-system integration (user decision 2026-12-15: B + D + C), implemented the same day; PR #163.**
   [Design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md). **B:** every `.tmc` DataType name + `Namespace`
   attribute (unnamespaced namespaced types declared when referenced; project-own blocks keep only their top-level name —
   `TcBaseType="true"` blocks stay library-owned), the `Tc3_GlobalTypes_*` family, cached stub packs (sync, namespaces
@@ -122,7 +123,8 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
   is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
   `Nonsense.Typo` are 0 errors / 1 Information each, while the real `.tmc` type `TcDynCollections.ST_ERROR` stays
-  silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete.
+  silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete. **PR
+  [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)**; commit `1088893` records this probe.
 - **R18/R19 implemented 2026-12-04 (merged to `dev` as PR #71):** compiler re-vendored to fork
   `74773259ae98a42d32e8fa478e2e9e531ac6232a` (R18 `--test --json`/`--list-tests`, test-mode internal access;
   `THIRD-PARTY-NOTICES.md`/`SOURCE.md` updated). Designs:
@@ -394,9 +396,10 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   company, but the archive's string table stores each text once: 88 of 193 real titles were wrong. Tests and both reviews
   passed, as the test archive had the same assumption. The truth is `projectinfo` (`src/core/libraryProjectInfo.js`). Check
   a format reader against XAE's real store first (`.claude/memory/reproduce-on-real-artifacts.md`).
-- **`gh` is not installed on the user's laptop (2026-12-11):** PRs are opened and merged through the GitHub
-  REST API with the token from `git credential fill` (GCM, non-interactive), piped into `curl` and never
-  printed; the PR body is built in a temp file and its read-back checked for AI attribution.
+- **`gh` is installed again (2026-12-15, 2.106.1, keyring auth).** The 2026-12-11 "not installed" trap is
+  superseded: use `gh pr create --base dev --body-file <repo-relative file>`. A `/tmp/...` path is not visible to
+  the Windows `gh.exe` (it rewrites it under AppData) — keep the body in `scratch/` or pass an absolute Windows
+  path. The auto-mode classifier refuses materialising the token from `git credential fill` into the shell.
 - **Untracked sample sidecars break two local gates (2026-12-11):** `sample/.../Tests/FB_Station_Cycle.test.st`
   and `Programs.test.st` add two Objects-tree rows and 15 TESTs, failing `test_objects_tree_ids` and
   `test_test_run_panel` (166/168). Move them aside for a clean run and restore; CI never sees them.
