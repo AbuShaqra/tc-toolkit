@@ -503,6 +503,36 @@ function assert(cond, msg) {
                 'R30 D: a qualified expression head with no evidence is Information too');
             fs.rmSync(noXaeRoot, { recursive: true, force: true });
         }
+        // R31: the expression-head set is per file. A `FooHead.bar` in one object must not soften
+        // another object's bare `Undeclared variable 'FooHead'`; with a complete dump both are errors.
+        {
+            const headsRoot = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tc_r31_heads_'));
+            const headsDir = path.join(headsRoot, 'Heads_PLC');
+            fs.mkdirSync(headsDir, { recursive: true });
+            const headAFile = path.join(headsDir, 'P_HeadA.TcPOU');
+            const headBFile = path.join(headsDir, 'P_HeadB.TcPOU');
+            fs.writeFileSync(headAFile, pouXml('P_HeadA',
+                'PROGRAM P_HeadA\r\nVAR\r\n\tnX : DINT;\r\nEND_VAR', 'nX := FooHead.bar;'));
+            fs.writeFileSync(headBFile, pouXml('P_HeadB',
+                'PROGRAM P_HeadB\r\nVAR\r\n\tnY : DINT;\r\nEND_VAR', 'nY := FooHead;'));
+            const both = await checkFiles([headAFile, headBFile], null, { projectDir: headsDir, roots: [headsRoot] });
+            for (const d of [...both.result.diagnostics, ...both.result.general]) console.log(`    ${show(d)}`);
+            const headA = both.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadA.TcPOU' && /FooHead/i.test(d.message));
+            const headB = both.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadB.TcPOU' && /FooHead/i.test(d.message));
+            assert(both.result.status === 'done' && !!headA && headA.severity === 'information' && !!headB && headB.severity === 'error',
+                `R31: without evidence, FooHead.bar is Information in its own file while the bare FooHead in another file stays an error ` +
+                `(A ${headA ? headA.severity : 'none'}, B ${headB ? headB.severity : 'none'})`);
+            fs.writeFileSync(path.join(headsRoot, 'library-signatures.xml'),
+                '<?xml version="1.0"?><LibrarySignatures></LibrarySignatures>');
+            const proved = await checkFiles([headAFile, headBFile], null, { projectDir: headsDir, roots: [headsRoot] });
+            for (const d of [...proved.result.diagnostics, ...proved.result.general]) console.log(`    ${show(d)}`);
+            const provedA = proved.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadA.TcPOU' && /FooHead/i.test(d.message));
+            const provedB = proved.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadB.TcPOU' && /FooHead/i.test(d.message));
+            assert(proved.result.status === 'done' && !!provedA && provedA.severity === 'error' && !!provedB && provedB.severity === 'error',
+                `R31: with a complete dump both the qualified and the bare head stay errors ` +
+                `(A ${provedA ? provedA.severity : 'none'}, B ${provedB ? provedB.severity : 'none'})`);
+            fs.rmSync(headsRoot, { recursive: true, force: true });
+        }
         // A `.tmc` alone is not complete evidence (amended 2026-12-15).
         let tmcOnly = await runSynth({ withDump: false, edit: (name, o) => (name === 'MAIN' ? {
             decl: o.decl.replace('\r\nEND_VAR', '\r\n\tstTmcOnly : Nonsense.Typo;\r\nEND_VAR'), impl: o.impl

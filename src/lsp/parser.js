@@ -613,8 +613,11 @@ function parseVariablesBlock(tokens, startIndex, scopeName) {
 
                 // Parse Type (could be single identifier, ARRAY, POINTER, REFERENCE)
                 let typeStr = '';
-                const typeStart = idx < tokens.length ? tokens[idx].start : 0;
-                let typeEnd = typeStart;
+                // The range starts at the first NON-pragma token: a pragma between `:` and the type
+                // (`x : {attribute 'x'} GLOBAL.T;`) is metadata the type text skips, so anchoring
+                // the range on it put every mapped diagnostic on the `{` (roadmap R31).
+                let typeStart = -1;
+                let typeEnd = -1;
                 const typeTokens = [];
                 let typeConditional = false;
 
@@ -634,9 +637,16 @@ function parseVariablesBlock(tokens, startIndex, scopeName) {
                     // STAYS: decl-site init lists are load-bearing (getInitParams reads them).
                     if (t.type === TokenType.Pragma) {
                         if (t.condDirective) typeConditional = true;
+                        // A pragma is not part of the type, but its WIDTH is: a mid-type pragma
+                        // (`ARRAY [0..3] OF {attribute 'x'} GLOBAL.T`) would otherwise shift every
+                        // offset after it, and the type range maps diagnostics by offset (roadmap
+                        // R31). Placeholder spaces keep the columns exact; a leading pragma becomes
+                        // leading spaces and is trimmed off, like the rest of the leading run.
+                        typeStr += ' '.repeat(Math.max(0, t.end - t.start));
                         idx++;
                         continue;
                     }
+                    if (typeStart < 0 && t.type !== TokenType.Whitespace && t.type !== TokenType.Comment) typeStart = t.start;
                     typeStr += t.value;
                     typeEnd = t.end;
                     typeTokens.push(t);

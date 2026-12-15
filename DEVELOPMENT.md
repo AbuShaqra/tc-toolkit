@@ -3392,8 +3392,12 @@ namespace a `.plcproj` never references follow two rules kept in step by Compile
   evidence is not evidence of absence).
 
 The compile side applies this in `stripQualifiers` (virtual namespaces), the filter's `bareLibraryName`
-split, and a `reclassify` step run after the filter in `compileCheck.runCheck`. The LSP's
-`isLibraryNamespace` reads a second, non-completion namespace registry, and
-`checkLibraryQualifiedTypes` applies the same three-way rule to declaration type positions (it accepts
-initializers and combined `POINTER`/`REFERENCE`/`ARRAY` modifiers, and anchors the note on the
-namespace head). [Design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md).
+split, and a `reclassify` step run after the filter in `compileCheck.runCheck`. `reclassify`'s
+qualified-expression heads are gathered **per input file** (R31), so a `foo.bar` in one object never
+softens another object's bare `Undeclared variable 'foo'`; a diagnostic that names no file keeps the
+run-wide union because it cannot be attributed. The LSP's `isLibraryNamespace` reads a second,
+non-completion namespace registry, and `checkLibraryQualifiedTypes` applies the same three-way rule to
+declaration type positions (it accepts initializers and combined `POINTER`/`REFERENCE`/`ARRAY`
+modifiers; it anchors the note on the namespace head, and a pragma between `:` and the type does not
+move it — the parser's type range starts at the first non-pragma token, R31).
+[Design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md).

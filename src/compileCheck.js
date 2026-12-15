@@ -524,7 +524,7 @@ function parseCheckOutput(stdout, exitCode, stderr = '') {
  * @param {RawDiagnostic[]} diagnostics
  * @param {CheckInput[]} inputs The inputs of the same run.
  * @param {{extraFiles?: ExtraInput[], libraryFilter?: {select: (d: RawDiagnostic[]) => Set<any>},
- *   libraryReclassify?: (d: Array<{severity: string, message: string}>) => any}} [options]
+ *   libraryReclassify?: (d: Array<{severity: string, message: string, filePath?: string}>) => any}} [options]
  *   `libraryReclassify` (R30 D) runs on the diagnostics the filter kept, after it: a kept error that
  *   names an unverified library/type-system type becomes `information`.
  * @returns {{diagnostics: CompileDiagnostic[], general: RawDiagnostic[], filteredPragmaWarnings: number,
@@ -617,7 +617,7 @@ function writeRunDirectory(o) {
  * @param {ExtraInput[]} [o.extraFiles] Generated library declarations: written into the same
  *   temporary directory as the units, and deleted with it.
  * @param {{select: (d: RawDiagnostic[]) => Set<any>}} [o.libraryFilter] The library filter.
- * @param {(d: Array<{severity: string, message: string}>) => any} [o.libraryReclassify] R30 D: applied
+ * @param {(d: Array<{severity: string, message: string, filePath?: string}>) => any} [o.libraryReclassify] R30 D: applied
  *   to the diagnostics the filter kept, so an unverified library/type-system type is Information.
  * @param {string[]} [o.defineArgs] The compiler defines as `--pragma-define` / `--file-define` arguments.
  * @param {number} [o.timeoutMs]

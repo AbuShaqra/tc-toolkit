@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** S21 item 144 · **Lanes:** 2
+**Last updated:** 2026-12-15 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R31, then S21 item 144 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -37,6 +37,7 @@ table, marked **Done**, until the next prune.
 | 18 | R17 | XAE build confirmation asked in the VS Code window (the Claude Code panel declines MCP forms unseen; [spec](docs/superpowers/specs/2026-12-02-xae-confirm-in-vscode-design.md)) | ~1 d (my sizing) | — | 2026-12-02 | 2026-12-03 | **Done** 2026-12-02 — PR #63 (merged into `dev` 12:22 UTC); hand check in real VS Code owed |
 | 19 | R29 | Build Project and the syntax check: TwinCAT's virtual `GLOBAL.` namespace (a false `Undefined type` on correct code — user report 2026-12-15) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) (merge `0ea4c9c`) |
 | 20 | R30 | TwinCAT type-system integration: no false positives for type-system types and namespaces (**B** harvest `.tmc`/virtual/installed names; **D** unverified → Information + opt-in strict; **C** known-head gate — user decision 2026-12-15) | 1.5 d | — | 2026-12-15 | 2026-12-17 | **Done** 2026-12-15 — PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163) (merge `0ea4c9c`) |
+| 21 | R31 | R30 follow-ups: a pragma before a qualified type must anchor the note on the namespace head; `expressionHeads` must be scoped per file (a bare typo in one file must not be softened by a qualified use in another) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Implemented** 2026-12-15 — review + recheck clean; PR pending |
 | — | R10 | L1 reverse index for Find References | 2 d | ~1.5 h | — | — | **On trigger only:** past ~1000 files or > 200 ms per search (today 29 ms cold) |
 
 **Forecast (2026-11-17):** the toolkit lane is finished — R15 merged on 2026-11-16 (PR #41) and shipped in v0.11.0 the
@@ -303,6 +304,20 @@ A no-XAE fixture (no `.tmc`, no dump, no `_Libraries`) is part of the tests.
 tail (Information by default, error in strict), a nonsense head (error). `sample/` stays at 0
 diagnostics; the compile and LSP paths are checked separately.
 
+### R31 — R30 follow-ups (user, 2026-12-15)
+
+Both are toolkit-side; the compiler fork is not involved.
+
+- **Pragma before a qualified type.** `x : {attribute 'x'} GLOBAL.T;` anchors R30's "could not be verified"
+  note on the pragma, not on `GLOBAL`, because the LSP parser starts a variable's type range at the pragma
+  while its type text skips it. Fix the range (or the offset mapping) so the note lands on the namespace head,
+  in both themes of the diagnostic and under `strictLibraryTypes`.
+- **`expressionHeads` is run-wide.** A bare `Undeclared variable 'foo'` in one file can be softened because
+  another file uses `foo.bar` and no complete evidence exists. Scope the set per input file and use
+  `CompileDiagnostic.filePath`; a diagnostic with no file keeps the run-wide fallback.
+
+Tests: a pragma between `:` and the type, single- and multi-line; two units where only one uses `foo.bar`.
+
 ### S2 — STruC++ fork: close the gaps the spike found
 
 **Plan:** `docs/s2-strucpp-fork-plan.md` (deleted as finished; in git history at `c021eaa`) — the R3.1 spike, a first S2 design and
@@ -379,7 +394,6 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
-- **R30 follow-ups (found in its final recheck, 2026-12-15):** a pragma between `:` and the type (`x : {attribute 'x'} GLOBAL.T;`) still anchors the "could not be verified" note on the pragma instead of `GLOBAL`; `expressionHeads` is run-wide, so a bare typo in one file can be softened by a qualified use of the same head in another (scope it by file).
 - **Library tools, follow-up (R24):** once packs carry one-line summaries, PLC Libraries can show them as tooltips.
 - **Installed libraries, follow-ups (R28 review):** a project block and a library block of the same name: `f : Lib.FB_X; f.LibOnly()` is wrongly reported as "not a member"; an instance of a project block that extends a library block does not offer the inherited members; the enum values and constants of a library installed only as `.compiled-library-v3` are not known without their type.
 - **Stub packs, follow-ups (R27 review):** the agents' `run_tests` leaves out the notes of a test run (stub versions, failed downloads) that the Test Explorer output shows; a malformed `dependencies` entry in the stub index can stop the library tools. A pack that is not used (its format, or a pack it needs) is said in the Test Explorer output only: not to agents, the PLC Libraries view or the library tools. A pack whose dependency is absent from the index gets no note. `__SYSTEM.TYPE_CLASS` and `PVOID` show under the compiler's names.

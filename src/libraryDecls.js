@@ -843,6 +843,18 @@ function collectUserNames(inputs) {
 }
 
 /**
+ * The key that identifies one check input's file in a per-file map: the resolved, lower-cased path
+ * (a file may reach a check through a differently cased spelling). '' when the input carries none.
+ * @param {string} filePath
+ * @returns {string}
+ */
+function inputFileKey(filePath) {
+    const p = String(filePath || '').trim();
+    if (!p) return '';
+    try { return path.resolve(p).toLowerCase(); } catch (e) { return p.toLowerCase(); }
+}
+
+/**
  * Replaces comments, pragmas and string literals with spaces (newlines kept), so a scan over the
  * result sees code only and every offset still matches the original.
  * @param {string} text
@@ -1371,7 +1383,7 @@ function attributeUse(knowledge, c, o) {
  *   compiler provides itself (`Tc2_Standard.TON`): its own implementation stands in for the library's.
  * @property {(name: string) => string} libraryOf See LibraryKnowledge.
  * @property {(name: string) => string} spellingOf See LibraryKnowledge.
- * @property {(diagnostics: Array<{severity: string, message: string}>) => Array<{severity: string, message: string}>} reclassify
+ * @property {(diagnostics: Array<{severity: string, message: string, filePath?: string}>) => Array<{severity: string, message: string, filePath?: string}>} reclassify
  *   Roadmap R30 D: a kept error that names a qualified library/type-system name this machine cannot
  *   verify becomes severity `information` with a remedy in its message — unless strict mode is on, or
  *   an unknown namespace head is proved wrong with complete evidence (R30 C). Mutates the given
@@ -1432,12 +1444,20 @@ function prepareLibraryCheck(o) {
     // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
     // in a unit that is neither a local, a project name, a known library name, nor a known namespace.
     // With no complete evidence the compiler's `Undeclared variable/function '<HEAD>'` is Information.
-    // Scoped per unit (its own declared names), so a local in one object never shields another's head.
-    /** @type {Set<string>} Lower-cased. */
-    const expressionHeads = new Set();
+    // Scoped per unit (its own declared names) AND per file (roadmap R31): a `foo.bar` in one object
+    // must not soften a bare `Undeclared variable 'foo'` in another. A diagnostic with no filePath
+    // (`general`) cannot be attributed to one, so `expressionHeadsAll` stays the fallback.
+    /** @type {Map<string, Set<string>>} Lower-cased input path key → that file's heads. */
+    const expressionHeadsByFile = new Map();
+    /** @type {Set<string>} Lower-cased union over the run, for diagnostics no file names. */
+    const expressionHeadsAll = new Set();
+    /** A shared empty set: a diagnostic whose file is not one of the inputs has no heads (R31). */
+    const EMPTY_HEADS = new Set();
     for (const input of inputs) {
         const code = blankCommentsAndStrings(input.unit.stText);
         const declared = declaredNamesIn(code);
+        /** @type {Set<string>} */
+        const heads = new Set();
         const re = /([A-Za-z_]\w*)\s*\.(?!\.)/g;
         let m;
         while ((m = re.exec(code)) !== null) {
@@ -1448,8 +1468,15 @@ function prepareLibraryCheck(o) {
             const key = head.toLowerCase();
             if (filters.namespaces.has(key) || userNames.has(key) || declared.has(key) ||
                 knowledge.knownNames.has(key) || compilerNames.has(head.toUpperCase())) continue;
-            expressionHeads.add(key);
+            heads.add(key);
         }
+        const fileKey = inputFileKey(input.filePath);
+        if (fileKey) {
+            const merged = expressionHeadsByFile.get(fileKey);
+            if (merged) for (const h of heads) merged.add(h);
+            else expressionHeadsByFile.set(fileKey, heads);
+        }
+        for (const h of heads) expressionHeadsAll.add(h);
     }
     // R30 D: an unverified qualified name is Information, not an error. `evidenceComplete` is what
     // lets C prove an unknown head wrong; with no complete list on the machine it is never an error.
@@ -1476,9 +1503,11 @@ function prepareLibraryCheck(o) {
      *   - strict mode → nothing changes.
      * Only a name that was qualified in the source (it appears in `qualifiedUses`, or the message
      * itself spells `Head.Tail`) can be reclassified, so an ordinary undeclared variable or typo is
-     * never softened. Mutates the diagnostics and returns them.
-     * @param {Array<{severity: string, message: string}>} diagnostics
-     * @returns {Array<{severity: string, message: string}>}
+     * never softened. A bare expression head is matched against its OWN file's qualified uses (R31),
+     * so a sibling file's `foo.bar` cannot soften it; a diagnostic with no `filePath` keeps the
+     * run-wide union, since it cannot be attributed. Mutates the diagnostics and returns them.
+     * @param {Array<{severity: string, message: string, filePath?: string}>} diagnostics
+     * @returns {Array<{severity: string, message: string, filePath?: string}>}
      */
     const reclassify = (diagnostics) => {
         /** Lower-cased names this pass softened: a "got X" cascade after one must not stay an error. */
@@ -1496,8 +1525,14 @@ function prepareLibraryCheck(o) {
             const tail = isQualified ? String(c.name).slice(String(c.name).lastIndexOf('.') + 1) : String(c.name || '');
             const key = tail.toLowerCase();
             if (!key || userNames.has(key) || set.declared.has(key)) continue;
-            // A qualified EXPRESSION head (`Nonsense.x`, `Nonsense.F(...)`): the same no-XAE rule.
-            if (!isQualified && expressionHeads.has(key)) {
+            // A qualified EXPRESSION head (`Nonsense.x`, `Nonsense.F(...)`): the same no-XAE rule,
+            // looked up in THIS diagnostic's own file. A diagnostic no file names (`general`) keeps
+            // the run-wide union, because it cannot be attributed to a unit; a named file that is not
+            // an input has no heads at all — never the union (R31).
+            const fileHeads = d.filePath
+                ? (expressionHeadsByFile.get(inputFileKey(d.filePath)) || EMPTY_HEADS)
+                : expressionHeadsAll;
+            if (!isQualified && fileHeads.has(key)) {
                 if (evidenceComplete) continue; // proved wrong by a complete list: the error stands
                 soften(d, key);
                 continue;

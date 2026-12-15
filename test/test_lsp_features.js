@@ -249,6 +249,63 @@ unknownVar.b := TRUE;
     assert(diagsChain.some(d => /unknownVar/.test(d.message) && d.severity === 1),
         `An expression chain rooted at an unknown identifier still reports an error. Found: ${diagsChain.map(d => `${d.severity}:${d.message}`).join('; ')}`);
 }
+// R31: a pragma between `:` and the type is metadata, not the type. The parser's type range starts at
+// the first non-pragma token, so the note lands on the namespace head, never on the `{`.
+{
+    const pragmaContent = `PROGRAM P_PragmaType
+VAR
+\ts : {attribute 'pack_mode'} GLOBAL.SOME_LIB_TYPE;
+END_VAR
+`;
+    const pragmaUri = 'file:///' + path.join(TEST_DIR, 'P_PragmaType.st').replace(/\\/g, '/').replace(/^\//, '');
+    parseAndIndexDocument(pragmaContent, pragmaUri);
+    const diagsPragma = provideDiagnostics(pragmaContent, index, pragmaUri);
+    const pragmaHeadCol = pragmaContent.split('\n')[2].indexOf('GLOBAL');
+    assert(diagsPragma.some(d => d.severity === 3 && /SOME_LIB_TYPE/.test(d.message) &&
+        d.range.start.line === 2 && d.range.start.character === pragmaHeadCol),
+        `A pragma before a single-line type leaves the note on GLOBAL. Found: ${diagsPragma.map(d => `${d.severity}@${d.range.start.line}:${d.range.start.character}`).join('; ')}`);
+    // A pragma before a multi-line ARRAY/POINTER chain — on its own line, where a pre-R31 type range
+    // anchored on the pragma would put the note on the pragma's line instead of the head's. The range
+    // starts at ARRAY, and the offset of GLOBAL is mapped through the newlines.
+    const chainContent = `PROGRAM P_PragmaChain
+VAR
+\tc :
+\t\t{attribute 'pack_mode'}
+\t\tARRAY [0..3] OF
+\t\t\tGLOBAL.SOME_LIB_TYPE;
+END_VAR
+`;
+    const chainUri = 'file:///' + path.join(TEST_DIR, 'P_PragmaChain.st').replace(/\\/g, '/').replace(/^\//, '');
+    parseAndIndexDocument(chainContent, chainUri);
+    const diagsChainPragma = provideDiagnostics(chainContent, index, chainUri);
+    const chainLines = chainContent.split('\n');
+    const chainHeadLine = chainLines.findIndex(l => l.includes('GLOBAL'));
+    const chainHeadCol = chainLines[chainHeadLine].indexOf('GLOBAL');
+    assert(diagsChainPragma.some(d => d.severity === 3 && /SOME_LIB_TYPE/.test(d.message) &&
+        d.range.start.line === chainHeadLine && d.range.start.character === chainHeadCol),
+        `A pragma on its own line before a multi-line ARRAY type leaves the note on GLOBAL. Found: ${diagsChainPragma.map(d => `${d.severity}@${d.range.start.line}:${d.range.start.character}`).join('; ')}`);
+    // A pragma INSIDE the type (between `OF` and the head) is skipped but keeps its width as spaces,
+    // so every offset after it — and the head's column — stays exact.
+    const midContent = `PROGRAM P_PragmaMid
+VAR
+\ta : ARRAY [0..3] OF {attribute 'pack_mode'} GLOBAL.SOME_LIB_TYPE;
+END_VAR
+`;
+    const midUri = 'file:///' + path.join(TEST_DIR, 'P_PragmaMid.st').replace(/\\/g, '/').replace(/^\//, '');
+    parseAndIndexDocument(midContent, midUri);
+    const diagsMid = provideDiagnostics(midContent, index, midUri);
+    const midHeadCol = midContent.split('\n')[2].indexOf('GLOBAL');
+    assert(diagsMid.some(d => d.severity === 3 && /SOME_LIB_TYPE/.test(d.message) &&
+        d.range.start.line === 2 && d.range.start.character === midHeadCol),
+        `A mid-type pragma keeps the note's column exact (expected GLOBAL at 2:${midHeadCol}). Found: ${diagsMid.map(d => `${d.severity}@${d.range.start.line}:${d.range.start.character}`).join('; ')}`);
+    // The same position under strictLibraryTypes, where the known-head note becomes an error.
+    setDiagnosticsConfig({ strictLibraryTypes: true });
+    const diagsChainStrict = provideDiagnostics(chainContent, index, chainUri);
+    setDiagnosticsConfig({ strictLibraryTypes: false });
+    assert(diagsChainStrict.some(d => d.severity === 1 && /SOME_LIB_TYPE/.test(d.message) &&
+        d.range.start.line === chainHeadLine && d.range.start.character === chainHeadCol),
+        `Under strictLibraryTypes the pragma case is an error on GLOBAL. Found: ${diagsChainStrict.map(d => `${d.severity}@${d.range.start.line}:${d.range.start.character}`).join('; ')}`);
+}
 
 
 // ----------------------------------------------------
