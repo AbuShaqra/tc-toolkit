@@ -118,7 +118,11 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   nits — all fixed and the final recheck is clean (all resolved, no source blocker). Two non-blocking edges deferred
   to the Backlog: a pragma between `:` and the type still anchors the note on the pragma, and `expressionHeads` is
   run-wide (a bare typo in one file can be softened by a qualified use in another). Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
-  the first call, one archive walk.
+  the first call, one archive walk. **Real-artifact probe on the committed code (2026-12-15, clean worktree at
+  HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
+  is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
+  `Nonsense.Typo` are 0 errors / 1 Information each, while the real `.tmc` type `TcDynCollections.ST_ERROR` stays
+  silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete.
 - **R18/R19 implemented 2026-12-04 (merged to `dev` as PR #71):** compiler re-vendored to fork
   `74773259ae98a42d32e8fa478e2e9e531ac6232a` (R18 `--test --json`/`--list-tests`, test-mode internal access;
   `THIRD-PARTY-NOTICES.md`/`SOURCE.md` updated). Designs:
