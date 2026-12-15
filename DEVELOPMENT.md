@@ -3369,3 +3369,31 @@ Note the **Beckhoff** archives under `_Libraries/` are git-ignored, so a fresh c
 committed MIT archive. That changes how many external symbols resolve, not the diagnostic count: the
 synthetic sample names no Beckhoff symbol, so every baseline row measures 0. `test/_baseline.js` records
 how each row was measured.
+
+### The TwinCAT type system (R30)
+
+`GLOBAL` (the virtual `Tc3_GlobalTypes_Global` library, build 4026 on) and any other type-system
+namespace a `.plcproj` never references follow two rules kept in step by Compile Project
+(`src/libraryDecls.js`) and the language server (`src/lsp/libraries.js`, `libsymbols.js`):
+
+- **Know what the machine proves.** Names and namespaces come from the project's `.tmc` (every
+  top-level DataType name and every `Namespace` attribute; an unnamespaced project-own type
+  contributes only its type name, while namespaced and `TcBaseType="true"` blocks contribute their
+  members too), the `Tc3_GlobalTypes_*` titles (`_Global` → `GLOBAL`, `_X` → `X`), the cached stub
+  packs (names and namespaces only, never downloaded during a check) and the installed stores (an
+  async pre-gather in `compileProject` and the command; `libraryDecls.js` stays synchronous).
+- **Never flag what cannot be resolved.** A qualified name whose tail is still unknown is
+  **Information** with a remedy, not an error. `tcToolkit.compiler.strictLibraryTypes` (default off)
+  makes a known-head/unknown-tail an error again. A head is called wrong only when a complete
+  namespace list exists here — a signature dump or a fully-read installed store. A `.tmc` is
+  deliberately **not** complete evidence: it is a build-time export, so a type added after the last
+  XAE build would otherwise become a false error. With no evidence, an unknown head — in a declaration
+  type or a qualified expression — is Information even in strict mode (user, 2026-12-15: absence of
+  evidence is not evidence of absence).
+
+The compile side applies this in `stripQualifiers` (virtual namespaces), the filter's `bareLibraryName`
+split, and a `reclassify` step run after the filter in `compileCheck.runCheck`. The LSP's
+`isLibraryNamespace` reads a second, non-completion namespace registry, and
+`checkLibraryQualifiedTypes` applies the same three-way rule to declaration type positions (it accepts
+initializers and combined `POINTER`/`REFERENCE`/`ARRAY` modifiers, and anchors the note on the
+namespace head). [Design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md).

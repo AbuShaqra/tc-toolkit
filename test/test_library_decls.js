@@ -77,7 +77,26 @@ function inputsOf(project) {
         assert(fb.kind === 'fb' && fb.io.length === 6 && fb.io.every(m => m.scope) && fb.methods.map(m => m.name).join() === 'MSynReset' &&
             fb.properties.map(p => `${p.name}:${p.type}:${p.get}:${p.set}`).join() === 'nSynCount:DINT:true:false' && fb.actions.join() === 'ActSynHome',
             'TMC: a function block: parameters (ItemType), a method, a property from its __get accessor, an action; its local is not a parameter');
-        assert(!by.has('FB_UserOwn'), 'TMC: the project\'s own type (no Namespace attribute) is not a library declaration');
+        // R30 B1: every top-level type name is known, unnamespaced ones included, and one that
+        // carries structure is a declaration candidate. buildDeclarations' userNames conflict is what
+        // keeps the project's own sources in charge (a referenced type-system-only type is declared).
+        assert(by.get('ST_SynTypeSystemOnly') && by.get('ST_SynTypeSystemOnly').kind === 'struct' &&
+            by.get('ST_SynTypeSystemOnly').namespace === '' && by.get('ST_SynTypeSystemOnly').topLevel === true,
+            'TMC: an unnamespaced type-system-only type is a declaration candidate (R30 B1)');
+        assert(model.namespaces.includes('SynMotion') && model.namespaces.includes('SynTmcOnly'),
+            'TMC: every Namespace attribute is harvested, including one the .plcproj never references (R30 B1)');
+        assert(model.names.includes('fX') && !model.names.includes('nValue') && !model.names.includes('nCount'),
+            'TMC: a namespaced block keeps its member names; an unnamespaced block contributes only its type name (R30 review)');
+        // A TcBaseType="true" block without a Namespace stays library-owned (the pre-R30 rule).
+        const baseModel = ld.parseTmcDeclarations(
+            '<TcModuleClass><DataTypes><DataType><Name TcBaseType="true">ST_SynBase</Name>'
+            + '<SubItem><Name>nBaseField</Name><Type>INT</Type></SubItem></DataType>'
+            + '<DataType><Name>ST_SynProjectOwn</Name><SubItem><Name>nProjectField</Name><Type>INT</Type></SubItem></DataType>'
+            + '</DataTypes></TcModuleClass>');
+        assert(baseModel.names.includes('ST_SynBase') && baseModel.names.includes('nBaseField'),
+            'TMC: a TcBaseType system base type without a Namespace keeps its member names (library-owned)');
+        assert(baseModel.names.includes('ST_SynProjectOwn') && !baseModel.names.includes('nProjectField'),
+            'TMC: an unnamespaced project-own type still contributes only its top-level name');
         assert(!by.has('I_SynItf') && model.names.includes('I_SynItf'), 'TMC: an interface is not declared, but its name is known');
         assert(!JSON.stringify(model).includes(LEAK_MARKER), 'TMC: no comment or string text is read into the model');
     }
@@ -126,6 +145,13 @@ function inputsOf(project) {
         'GATHER: a dump library the project does not reference is not top-level');
     assert(knowledge.decls.get('fb_synaxis').ioComplete === true && knowledge.decls.get('fb_synaxis').methods.length === 1,
         'GATHER: a function block merges the dump\'s parameters (complete) with the .tmc\'s methods');
+    assert(knowledge.virtualNamespaces.has('global') && !knowledge.namespaces.has('global'),
+        'GATHER: the virtual GLOBAL namespace is known separately, never as a .plcproj namespace (the Update Library Definitions hint must not fire)');
+    assert(knowledge.knownNames.has('st_syntypesystemonly') && knowledge.virtualNamespaces.has('syntmconly'),
+        'GATHER: the .tmc\'s unnamespaced type names and its own Namespace attributes are harvested (R30 B1)');
+    assert(knowledge.virtualNamespaces.has('mc') && knowledge.knownNames.has('mc_synthing'),
+        'GATHER: a Tc3_GlobalTypes_MC title yields the virtual MC namespace and its symbols (R30 B2)');
+    assert(knowledge.evidenceComplete === true, 'GATHER: the signature dump is complete namespace evidence (R30 C; a .tmc is not)');
 
     // Attribution (R13: what the generated C++ does not cover is named by library, as the .plcproj references it).
     assert(knowledge.libraryOf('FB_SynAxis') === 'Synthetic Motion Library' && knowledge.libraryOf('f_synadd') === 'Synthetic Motion Library'
@@ -169,11 +195,13 @@ function inputsOf(project) {
             { message: "Undeclared variable 'TSYNSPAN'" }, { message: "Undeclared function 'F_SYNLONGTIME'" },
             { message: "Function block 'FB_SYNAXIS' has no member 'NSYNCOUNT'" }, { message: "'NINTERNAL' is an internal variable of FUNCTION_BLOCK 'FB_SYNAXIS' and cannot be accessed from outside" },
             { message: "Undeclared variable 'TSYNSPAN'" }, { message: 'CASE selector must be an integer, bit, or enum type, got T_SYNOPAQUE' },
+            { message: "Undefined type 'GLOBAL.T_SynGlobal' in PROGRAM 'P'" },
             { message: "Undeclared variable 'F_NOWHERE'" }]);
         const lib = 'Synthetic Motion Library';
         assert(JSON.stringify(uses) === JSON.stringify([{ name: 'FB_SynAxis.tSynSpan', library: lib }, { name: 'F_SynLongTime', library: lib },
-            { name: 'FB_SynAxis.nSynCount', library: lib }, { name: 'FB_SynAxis.nInternal', library: lib }, { name: 'F_NOWHERE', library: '' }]),
-        `ATTRIB: an undeclared use is named in the library's spelling, a member through its owner (an inherited one found by its name), once, cascades left out (${JSON.stringify(uses)})`);
+            { name: 'FB_SynAxis.nSynCount', library: lib }, { name: 'FB_SynAxis.nInternal', library: lib }, { name: 'T_SynGlobal', library: '' },
+            { name: 'F_NOWHERE', library: '' }]),
+        `ATTRIB: an undeclared use is named in the library's spelling, a member through its owner (an inherited one found by its name), a missed qualifier as its bare symbol, once, cascades left out (${JSON.stringify(uses)})`);
     }
     assert(prep.extraFiles.every(f => /^lib-\d+\.st$/.test(f.name)) && new Set(prep.extraFiles.map(f => f.name)).size === prep.extraFiles.length,
         'DECL: one file per declaration, named so no stem can be a project identifier');
@@ -208,6 +236,13 @@ function inputsOf(project) {
         const shadow = ld.buildDeclarations(knowledge, { texts: ['GVL_SynConst'], userNames: new Set(['csyngain']), compilerNames: new Set() });
         const list = shadow.files.find(f => f.globalListName === 'GVL_SynConst');
         assert(!!list && /cSynMax/.test(list.text) && !/cSynGain/.test(list.text), 'CONFLICT: a global the project declares itself is left out of a library list');
+        // R30 B1: a referenced type-system-only type is declared (no .TcDUT exists for it).
+        const ts = ld.buildDeclarations(knowledge, { texts: ['x : ST_SynTypeSystemOnly;'], userNames: new Set(), compilerNames: new Set() });
+        const tsFile = ts.files.find(f => /TYPE ST_SynTypeSystemOnly/.test(f.text));
+        assert(ts.declared.has('st_syntypesystemonly') && !!tsFile && /nValue : DINT;/.test(tsFile.text),
+            'DECL: a referenced unnamespaced type-system-only type is declared (R30 B1)');
+        const owned = ld.buildDeclarations(knowledge, { texts: ['x : ST_SynTypeSystemOnly;'], userNames: new Set(['st_syntypesystemonly']), compilerNames: new Set() });
+        assert(!owned.declared.has('st_syntypesystemonly'), 'CONFLICT: a type the project\'s sources own is never redeclared from the .tmc');
     }
 
     // Many declarations: grouped so the command line stays short; every one still written.
@@ -243,6 +278,47 @@ function inputsOf(project) {
         assert(main.unit !== orig.unit && orig.unit.stText.includes('SynMotion.FB_SynAxis') && !main.unit.stText.includes('SynMotion.') &&
             main.unit.lines.length === orig.unit.lines.length && main.unit.lines.every((l, i) => l.length === orig.unit.lines[i].length),
             'QUAL: the run gets a blanked copy of the unit (same lines, same lengths); the original is unchanged');
+        // Virtual namespaces (TwinCAT's GLOBAL) are stripped like a .plcproj namespace.
+        const onlyVirtual = new Set(['global']);
+        const gsrc = 'x : GLOBAL.T_SynGlobal; y := GLOBAL.F_Syn(1);';
+        const gout = ld.stripQualifiers(gsrc, new Set(), new Set(), onlyVirtual);
+        assert(gout.text.length === gsrc.length && gout.count === 2 && !gout.text.includes('GLOBAL.') &&
+            gout.text.includes('T_SynGlobal') && gout.text.includes('F_Syn(1)') &&
+            JSON.stringify(gout.uses) === JSON.stringify([{ namespace: 'GLOBAL', name: 'T_SynGlobal' }, { namespace: 'GLOBAL', name: 'F_Syn' }]),
+            `QUAL: a virtual namespace qualifier is blanked, length kept, and reported like a library one (${JSON.stringify(gout.uses)})`);
+        // The guard: a name the unit declares itself is a variable, never a qualifier.
+        const shadowSrc = 'PROGRAM MAIN\r\nVAR\r\n\tglobal : ST_SynPos;\r\nEND_VAR\r\nglobal.fX := 1.0;';
+        const shadow = ld.stripQualifiers(shadowSrc, new Set(), new Set(), onlyVirtual);
+        assert(shadow.count === 0 && shadow.text === shadowSrc,
+            'QUAL: a unit\'s own variable named global is not mistaken for the namespace (no over-strip)');
+        const lowerSrc = 'var global : ST_SynPos;\r\nglobal.fX := 1.0;';
+        const lower = ld.stripQualifiers(lowerSrc, new Set(), new Set(), onlyVirtual);
+        assert(lower.count === 0 && lower.text === lowerSrc,
+            'QUAL: a lowercase `var` keyword with the name on the same line still declares it');
+        const extSrc = 'VAR_EXTERNAL global : ST_SynPos;\r\nglobal.fX := 1.0;';
+        const ext = ld.stripQualifiers(extSrc, new Set(), new Set(), onlyVirtual);
+        assert(ext.count === 0 && ext.text === extSrc,
+            'QUAL: VAR_EXTERNAL declares the name too, so it is not blanked');
+        // A range's second dot is not a member access: the head before `Name` is still a qualifier.
+        const arrSrc = 'aBuf : ARRAY [0..GLOBAL.cSynMax] OF INT;';
+        const arr = ld.stripQualifiers(arrSrc, new Set(), new Set(), onlyVirtual);
+        assert(arr.count === 1 && arr.text.length === arrSrc.length && /ARRAY \[0\.\.\s+cSynMax\]/.test(arr.text),
+            'QUAL: an ARRAY bound\'s `..GLOBAL.cX` is stripped, not read as a member access');
+    }
+
+    // ── The virtual GLOBAL namespace through a whole check ──────────────────────────────────────
+    {
+        const g = buildSynthLibProject({ root: SCRATCH, edit: (name, o) => (name === 'MAIN'
+            ? { decl: o.decl.replace('\r\nEND_VAR', '\r\n\tstGlobal : GLOBAL.T_SynGlobal;\r\nEND_VAR'), impl: o.impl }
+            : o) });
+        const gInputs = inputsOf(g);
+        const gp = ld.prepareLibraryCheck({ projectDir: g.projectDir, roots: [g.ws], inputs: gInputs, compilerPath: BUNDLED });
+        const checked = gp.inputs.find(i => /MAIN/.test(i.filePath));
+        const original = gInputs.find(i => /MAIN/.test(i.filePath));
+        assert(!!checked && !/GLOBAL\./.test(checked.unit.stText) && /\bstGlobal :\s+T_SynGlobal;/.test(checked.unit.stText) &&
+            checked.unit.stText.length === original.unit.stText.length && original.unit.stText.includes('GLOBAL.T_SynGlobal'),
+            'QUAL: prepareLibraryCheck blanks GLOBAL in the checked copy, keeps every column, and leaves the original alone');
+        g.cleanup();
     }
 
     // ── The filter ─────────────────────────────────────────────────────────────────────────────
@@ -280,6 +356,122 @@ function inputsOf(project) {
             'FILTER: a "got X" cascade is dropped only together with the dropped error it follows from');
     }
 
+    // ── The filter's belt-and-braces split for a qualifier the stripper missed ───────────────────
+    {
+        const sf = ld.createLibraryFilter({
+            knownNames: new Set(['t_synglobal', 'csynmax', 'f_synadd']), userNames: new Set(['fb_userownname']),
+            owners: new Set(), globalLists: new Set(), namespaces: new Set(['global', 'synmotion'])
+        });
+        const e = (message) => ({ severity: 'error', message });
+        const split = e("Undefined type 'GLOBAL.T_SynGlobal' in PROGRAM 'P'");
+        const unknownHead = e("Undefined type 'Other.T_SynGlobal' in PROGRAM 'P'");
+        const unknownTail = e("Undefined type 'GLOBAL.Typo' in PROGRAM 'P'");
+        const userOwned = e("Undefined type 'GLOBAL.FB_UserOwnName' in PROGRAM 'P'");
+        const dropped = sf.select([split, unknownHead, unknownTail, userOwned]);
+        assert(dropped.has(split) && !dropped.has(unknownHead) && !dropped.has(unknownTail) && !dropped.has(userOwned),
+            'FILTER: a GLOBAL-qualified name is dropped when its tail is a known library name; an unknown head, an unknown tail and a user name stay');
+        const cascade = e('CASE selector must be an integer, bit, or enum type, got T_SYNGlobal');
+        assert(sf.select([split, cascade]).has(cascade),
+            'FILTER: a cascade after a split undefined-type matches the bare tail');
+        assert(sf.select([e("The bounds of an ARRAY must be integer constants: 'GLOBAL.cSynMax' is not a constant"),
+            e("Undeclared variable 'GLOBAL.cSynMax'")]).size === 2,
+            'FILTER: a qualified known constant is dropped for both message shapes');
+    }
+
+    // ── R30 D/C: unverified is Information, a proved-wrong head is an error ──────────────────────
+    {
+        const dProject = buildSynthLibProject({ root: SCRATCH, edit: (name, o) => (name === 'MAIN' ? {
+            decl: o.decl.replace('\r\nEND_VAR', '\r\n\tstUnknown : GLOBAL.T_SynUnknown;\r\nEND_VAR'), impl: o.impl
+        } : o) });
+        const dInputs = inputsOf(dProject);
+        const dp = ld.prepareLibraryCheck({ projectDir: dProject.projectDir, roots: [dProject.ws], inputs: dInputs, compilerPath: BUNDLED });
+        const info = [{ severity: 'error', message: "Undefined type 'T_SynUnknown' in PROGRAM 'P'" }];
+        dp.reclassify(info);
+        assert(info[0].severity === 'information' && /could not be verified here/.test(info[0].message) &&
+            /stub pack|Update Library Definitions/.test(info[0].message),
+            `D: a known head (GLOBAL) with an unverified type is Information, with the remedy in its message (${info[0].severity})`);
+        const cascadeInfo = [
+            { severity: 'error', message: "Undefined type 'T_SynUnknown' in PROGRAM 'P'" },
+            { severity: 'error', message: 'CASE selector must be an integer, bit, or enum type, got T_SYNUNKNOWN' }
+        ];
+        dp.reclassify(cascadeInfo);
+        assert(cascadeInfo.every(d => d.severity === 'information'),
+            'D: a cascade after a softened type is Information too, not a second error');
+        const strictP = ld.prepareLibraryCheck({
+            projectDir: dProject.projectDir, roots: [dProject.ws], inputs: dInputs, compilerPath: BUNDLED, strictLibraryTypes: true
+        });
+        const strictInfo = [{ severity: 'error', message: "Undefined type 'T_SynUnknown' in PROGRAM 'P'" }];
+        strictP.reclassify(strictInfo);
+        assert(strictInfo[0].severity === 'error', 'D: strictLibraryTypes keeps the same name an error');
+        // C: the signature dump (complete evidence) proves a nonsense head wrong, so it stays an error.
+        const nonsense = [{ severity: 'error', message: "Undefined type 'Nonsense.Typo' in PROGRAM 'P'" }];
+        dp.reclassify(nonsense);
+        assert(nonsense[0].severity === 'error', 'C: a nonsense head with complete evidence stays an error');
+        // An ordinary unqualified typo is never softened, and an expression member access is left alone.
+        const typo = [{ severity: 'error', message: "Undeclared variable 'NSUMM'" }];
+        dp.reclassify(typo);
+        assert(typo[0].severity === 'error' && typo[0].message === "Undeclared variable 'NSUMM'",
+            'D: an unqualified typo is never reclassified');
+        // The no-XAE rule: no dump, no .tmc, no installed store — absence of evidence is not evidence
+        // of absence, so even a nonsense head is Information, never an error.
+        const bareKnowledge = {
+            decls: new Map(), knownNames: new Set(), namespaces: new Set(), virtualNamespaces: new Set(['global']),
+            hasSignatures: false, evidenceComplete: false, libraryOf: () => '', spellingOf: (n) => n,
+            stats: { archives: 0, archiveNames: 0, signatureFiles: 0, tmcFiles: 0, ms: 0 }
+        };
+        const bareInput = {
+            filePath: path.join(SCRATCH, 'NoXae.TcPOU'), name: '1.st',
+            unit: { stText: 'PROGRAM P\r\nVAR\r\n\tstX : Nonsense.Typo;\r\nEND_VAR', lines: ['PROGRAM P', 'VAR', '\tstX : Nonsense.Typo;', 'END_VAR'], rootName: 'P', rootType: 'PROGRAM', globalListName: null },
+            parsed: null
+        };
+        const np = ld.prepareLibraryCheck({ projectDir: SCRATCH, roots: [], inputs: [bareInput], compilerPath: BUNDLED, knowledge: bareKnowledge });
+        const noEvidence = [{ severity: 'error', message: "Undefined type 'Nonsense.Typo' in PROGRAM 'P'" }];
+        np.reclassify(noEvidence);
+        assert(noEvidence[0].severity === 'information', 'D: no complete namespace list (no XAE) makes an unknown head Information, never an error');
+        const strictNoEvidence = ld.prepareLibraryCheck({
+            projectDir: SCRATCH, roots: [], inputs: [bareInput], compilerPath: BUNDLED, knowledge: bareKnowledge, strictLibraryTypes: true
+        });
+        const noEvidenceStrict = [{ severity: 'error', message: "Undefined type 'Nonsense.Typo' in PROGRAM 'P'" }];
+        strictNoEvidence.reclassify(noEvidenceStrict);
+        assert(noEvidenceStrict[0].severity === 'information', 'D: strict mode does not turn absence of evidence into an error either (no-XAE rule)');
+        // A `.tmc` alone is NOT complete evidence (amended 2026-12-15): a type added after the last
+        // XAE build must not become a false error.
+        const tmcOnlyProject = buildSynthLibProject({ root: SCRATCH, withDump: false, edit: (name, o) => (name === 'MAIN' ? {
+            decl: o.decl.replace('\r\nEND_VAR', '\r\n\tstTmcOnly : Nonsense.Typo;\r\nEND_VAR'), impl: o.impl
+        } : o) });
+        const tmcOnly = ld.prepareLibraryCheck({
+            projectDir: tmcOnlyProject.projectDir, roots: [tmcOnlyProject.ws], inputs: inputsOf(tmcOnlyProject), compilerPath: BUNDLED
+        });
+        assert(tmcOnly.hasSignatures === false, 'D: the fixture has a .tmc but no signature dump');
+        const tmcOnlyDiag = [{ severity: 'error', message: "Undefined type 'Nonsense.Typo' in PROGRAM 'P'" }];
+        tmcOnly.reclassify(tmcOnlyDiag);
+        assert(tmcOnlyDiag[0].severity === 'information', 'D: a .tmc alone does not prove an unknown head wrong');
+        tmcOnlyProject.cleanup();
+
+        // R30 review: a qualified EXPRESSION head is subject to the same no-XAE rule.
+        const exprUnit = {
+            filePath: path.join(SCRATCH, 'Expr.TcPOU'), name: '1.st',
+            unit: {
+                stText: 'PROGRAM P\r\nVAR\r\n\tnX : DINT;\r\nEND_VAR\r\nnX := Nonsense.F_Syn(1);',
+                lines: ['PROGRAM P', 'VAR', '\tnX : DINT;', 'END_VAR', 'nX := Nonsense.F_Syn(1);'],
+                rootName: 'P', rootType: 'PROGRAM', globalListName: null
+            },
+            parsed: null
+        };
+        const exprNoEvidence = ld.prepareLibraryCheck({ projectDir: SCRATCH, roots: [], inputs: [exprUnit], compilerPath: BUNDLED, knowledge: bareKnowledge });
+        const exprInfo = [{ severity: 'error', message: "Undeclared function 'Nonsense'" }];
+        exprNoEvidence.reclassify(exprInfo);
+        assert(exprInfo[0].severity === 'information', 'D: a qualified expression head with no evidence is Information');
+        const exprEvidence = ld.prepareLibraryCheck({
+            projectDir: SCRATCH, roots: [], inputs: [exprUnit], compilerPath: BUNDLED,
+            knowledge: { ...bareKnowledge, evidenceComplete: true }
+        });
+        const exprErr = [{ severity: 'error', message: "Undeclared variable 'Nonsense'" }];
+        exprEvidence.reclassify(exprErr);
+        assert(exprErr[0].severity === 'error', 'C: a qualified expression head proved wrong by complete evidence stays an error');
+        dProject.cleanup();
+    }
+
     // ── Temp-dir lifetime: the declarations live only in the run's temporary directory ──────────
     {
         const tmpRoot = fs.mkdtempSync(path.join(SCRATCH, 'tmproot-'));
@@ -306,6 +498,10 @@ function inputsOf(project) {
         assert(!fs.existsSync(seen.dir) && fs.readdirSync(tmpRoot).length === 0, 'TEMP: after the run the directory and everything in it is gone');
         assert(JSON.stringify(listTree(project.ws)) === JSON.stringify(wsBefore) && JSON.stringify(listTree(repoSample)) === JSON.stringify(sampleBefore),
             'TEMP: nothing was written into the project, the workspace or sample/');
+        // R30 review: a project struct field must not enter knownNames, or the filter would hide it.
+        const nvFilter = ld.createLibraryFilter({ knownNames: knowledge.knownNames, userNames: new Set(), owners: new Set(), globalLists: new Set() });
+        assert(nvFilter.select([{ severity: 'error', message: "Undeclared variable 'nValue'" }]).size === 0,
+            'FILTER: an unnamespaced .tmc type\'s member name is not known, so a genuine undeclared variable stays');
         assert(r.filteredLibraryDiagnostics === 1 && r.errors === 0 && r.libraryMessages.length === 1 && r.general.length === 0,
             'TEMP: a filtered error is counted, a message about a generated declaration is kept apart (not an error on the user\'s code)');
         const failing = createFakeSpawn((call) => { seen = { dir: call.options.cwd }; return { error: 'spawn failed' }; });

@@ -450,7 +450,8 @@ function buildCheckArgs(o) {
  * @property {string|null} file
  * @property {number} line
  * @property {number} column
- * @property {'error'|'warning'|'info'} severity
+ * @property {'error'|'warning'|'info'|'information'} severity `information` is R30 D's reclassified
+ *   unverified library name: it counts as neither an error nor a warning.
  * @property {string} message
  * @property {number} [endLine]
  * @property {number} [endColumn]
@@ -513,7 +514,7 @@ function parseCheckOutput(stdout, exitCode, stderr = '') {
  * @property {number} column 1-based.
  * @property {number} endLine
  * @property {number} endColumn
- * @property {'error'|'warning'|'info'} severity
+ * @property {'error'|'warning'|'info'|'information'} severity
  * @property {string} message
  * @property {boolean} exact False when the position is an approximation (see mapUnitPosition).
  */
@@ -522,7 +523,10 @@ function parseCheckOutput(stdout, exitCode, stderr = '') {
  * Places the compiler's diagnostics in the panes.
  * @param {RawDiagnostic[]} diagnostics
  * @param {CheckInput[]} inputs The inputs of the same run.
- * @param {{extraFiles?: ExtraInput[], libraryFilter?: {select: (d: RawDiagnostic[]) => Set<any>}}} [options]
+ * @param {{extraFiles?: ExtraInput[], libraryFilter?: {select: (d: RawDiagnostic[]) => Set<any>},
+ *   libraryReclassify?: (d: Array<{severity: string, message: string}>) => any}} [options]
+ *   `libraryReclassify` (R30 D) runs on the diagnostics the filter kept, after it: a kept error that
+ *   names an unverified library/type-system type becomes `information`.
  * @returns {{diagnostics: CompileDiagnostic[], general: RawDiagnostic[], filteredPragmaWarnings: number,
  *   filteredLibraryDiagnostics: number, filteredLibrary: RawDiagnostic[], libraryMessages: RawDiagnostic[]}}
  *   `general` holds diagnostics that name no input file (they cannot be placed, and are still
@@ -561,6 +565,8 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
             endLine: at.endLine, endColumn: at.endColumn, severity: d.severity, message: d.message, exact: at.exact
         });
     }
+    // R30 D: the kept diagnostics of the user's code, the library filter's decision already made.
+    if (options.libraryReclassify) options.libraryReclassify([...mapped, ...general]);
     return { diagnostics: mapped, general, filteredPragmaWarnings, filteredLibraryDiagnostics, filteredLibrary, libraryMessages };
 }
 
@@ -577,6 +583,7 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
  *   declarations (not the user's code; not counted as errors or warnings).
  * @property {number} errors Errors after mapping (placed + general).
  * @property {number} warnings Warnings after filtering (placed + general).
+ * @property {number} information R30 D's Information notes (never counted as an error or warning).
  * @property {number} durationMs
  */
 
@@ -610,6 +617,8 @@ function writeRunDirectory(o) {
  * @param {ExtraInput[]} [o.extraFiles] Generated library declarations: written into the same
  *   temporary directory as the units, and deleted with it.
  * @param {{select: (d: RawDiagnostic[]) => Set<any>}} [o.libraryFilter] The library filter.
+ * @param {(d: Array<{severity: string, message: string}>) => any} [o.libraryReclassify] R30 D: applied
+ *   to the diagnostics the filter kept, so an unverified library/type-system type is Information.
  * @param {string[]} [o.defineArgs] The compiler defines as `--pragma-define` / `--file-define` arguments.
  * @param {number} [o.timeoutMs]
  * @param {(cancel: () => void) => void} [o.onCancel] Receives the function that stops the run.
@@ -623,7 +632,7 @@ async function runCheck(o) {
     /** @type {(status: CheckResult['status'], message?: string) => CheckResult} */
     const ended = (status, message = '') => ({
         status, message, diagnostics: [], general: [], filteredPragmaWarnings: 0, filteredLibraryDiagnostics: 0,
-        filteredLibrary: [], libraryMessages: [], errors: 0, warnings: 0,
+        filteredLibrary: [], libraryMessages: [], errors: 0, warnings: 0, information: 0,
         durationMs: Date.now() - started
     });
     let dir = '';
@@ -640,7 +649,9 @@ async function runCheck(o) {
         if (run.outcome === 'spawn-error') return ended('failed', `The compiler could not be started: ${run.error}`);
         const parsed = parseCheckOutput(run.stdout, run.code, run.stderr);
         if (parsed.ok === false) return ended('failed', parsed.message);
-        const mapped = mapCheckDiagnostics(parsed.diagnostics, o.inputs, { extraFiles: o.extraFiles, libraryFilter: o.libraryFilter });
+        const mapped = mapCheckDiagnostics(parsed.diagnostics, o.inputs, {
+            extraFiles: o.extraFiles, libraryFilter: o.libraryFilter, libraryReclassify: o.libraryReclassify
+        });
         const all = [...mapped.diagnostics, ...mapped.general];
         return {
             status: 'done', message: '', diagnostics: mapped.diagnostics, general: mapped.general,
@@ -650,6 +661,7 @@ async function runCheck(o) {
             libraryMessages: mapped.libraryMessages,
             errors: all.filter(d => d.severity === 'error').length,
             warnings: all.filter(d => d.severity === 'warning').length,
+            information: all.filter(d => d.severity === 'information').length,
             durationMs: Date.now() - started
         };
     } finally {

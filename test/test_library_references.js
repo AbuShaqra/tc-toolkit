@@ -16,7 +16,8 @@ const os = require('os');
 const path = require('path');
 const {
     metadataFromStrings, libraryMetadata, folderMetadata, detectManagedLibraries,
-    discoverInstalledLibraries, describeStore, isValidNamespace, maskXmlComments, compareVersions,
+    discoverInstalledLibraries, installedLibraryKnowledge, clearInstalledKnowledgeCache,
+    describeStore, isValidNamespace, maskXmlComments, compareVersions,
     referenceBlock, addReferenceToPlcProj, addReferenceToFile, referencedVersion, setReferenceVersion, isReferenced, xaeIsRunning,
     clearMetadataCache, __metadataStats, MAX_ARCHIVE_BYTES
 } = require('../src/core/libraryReferences');
@@ -162,6 +163,20 @@ async function archiveTests() {
         assert(discovered.libraries.some((lib) => lib.title === 'Acme Library')
             && discovered.libraries.some((lib) => lib.title === 'Opaque Library' && lib.opaque === true),
             'discovery keeps both readable and opaque archives');
+
+        // R30 B4: the distilled namespace/title list Compile Project's sync pre-gather consumes.
+        clearInstalledKnowledgeCache();
+        const installedKnowledge = await installedLibraryKnowledge({ repositoryFolders: [root], platform: 'linux' });
+        assert(installedKnowledge.namespaces.includes('AcmeNS') && installedKnowledge.titles.includes('Acme Library')
+            && installedKnowledge.unknown === false && installedKnowledge.partial === false,
+            `the installed-store list carries namespaces and titles (${JSON.stringify(installedKnowledge)})`);
+        const cachedKnowledge = await installedLibraryKnowledge({ repositoryFolders: [root], platform: 'linux' });
+        assert(cachedKnowledge.namespaces.includes('AcmeNS') && cachedKnowledge.titles.includes('Acme Library'),
+            'a second call reads the cached distilled list');
+        const missingKnowledge = await installedLibraryKnowledge({ managedLibrariesPath: path.join(temp, 'missing'), platform: 'linux' });
+        assert(missingKnowledge.unknown === true && missingKnowledge.namespaces.length === 0,
+            'an unreadable store yields an unknown list, never a guess');
+        clearInstalledKnowledgeCache();
 
         // The same archive under two roots is de-duplicated.
         const root2 = path.join(temp, 'store2');

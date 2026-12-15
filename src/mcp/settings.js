@@ -64,6 +64,7 @@ const { describeConfigOrigin } = require('../core/mcpConfig');
 const SETTINGS = Object.freeze({
     'tcToolkit.compiler.path': { type: 'path', default: '' },
     'tcToolkit.compiler.nodePath': { type: 'command', default: '' },
+    'tcToolkit.compiler.strictLibraryTypes': { type: 'boolean', default: false },
     'tcToolkit.compiler.gppPath': { type: 'path', default: '' },
     'tcToolkit.mcp.allowXaeBuild': { type: 'boolean', default: false },
     'tcToolkit.mcp.confirmXaeBuild': { type: 'boolean', default: true },

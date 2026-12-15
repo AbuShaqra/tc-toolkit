@@ -48,6 +48,7 @@ const {
     readBrowserCacheDoc
 } = require('./parseCache');
 const { readLibraryReferences, collectPlcProjFiles } = require('./plcprojRefs');
+const { addKnownLibraryNamespace, clearKnownLibraryNamespaces, globalTypesNamespace } = require('./libraries');
 const log = require('./log');
 const { createArchiveStore } = require('./archiveStore');
 
@@ -129,6 +130,11 @@ function createLibraryRegistry() {
         browserCacheNamespaceMembers: new Map(),
         nestedNamespaceSymbols: new Map(),
         exportedLibraries: new Set(),
+        // Roadmap R30's evidence gate: true once a signature dump was read for this project. A
+        // `.tmc` is NOT evidence (amended 2026-12-15): it exports the types the project used at the
+        // last XAE build, so a type added since would become a false error. Without a dump, an
+        // unknown namespace head is Information, never an error.
+        signatureEvidence: false,
         // The stub packs' layer (libraryStubs.js applyLibraryStubs): {types, namespaces, symbols, enumValues},
         // read only where the maps above have nothing better. Kept apart so the catalog never reports it as local.
         stubs: null
@@ -983,6 +989,11 @@ function indexLibraryTitles(rootDir, index) {
             if (block.include) addLibraryTitle(block.include.split(',')[0], namespace, index);
             // `<DefaultResolution>Recipe Management, * (System)</DefaultResolution>` — likewise.
             if (block.resolution) addLibraryTitle(block.resolution.split(',')[0], namespace, index);
+            // R30 B2: a referenced library's title may still be one of the virtual global-types family.
+            for (const candidate of [namespace, String(block.include || '').split(',')[0], String(block.resolution || '').split(',')[0]]) {
+                const virtual = globalTypesNamespace(candidate);
+                if (virtual) addKnownLibraryNamespace(virtual, index);
+            }
 
             // The same three strings, kept whole this time: the "PLC Libraries" view shows the
             // library → namespace mapping, and this block is where all of it is already parsed.
@@ -1103,10 +1114,12 @@ function collectArchives(dirPath, out) {
  * namespace map is an *addition*, never a filter.
  * @param {string} rootDir Absolute folder path.
  * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @param {string[]} [filesOut] Receives the archive paths this walk found, so a caller that also
+ *   needs the titles (libraryDecls.js) reuses this walk instead of a second one.
  * @returns {{archives: number, failed: number, mapped: number, symbols: number, ms: number}}
  *          Indexing statistics; `mapped` counts the archives attributed to a namespace.
  */
-function indexLibrarySymbols(rootDir, index) {
+function indexLibrarySymbols(rootDir, index, filesOut) {
     const started = Date.now();
     const stats = { archives: 0, failed: 0, mapped: 0, symbols: 0, ms: 0 };
     if (!rootDir || !fs.existsSync(rootDir)) return stats;
@@ -1116,6 +1129,7 @@ function indexLibrarySymbols(rootDir, index) {
 
     const files = [];
     collectArchives(rootDir, files);
+    if (Array.isArray(filesOut)) filesOut.push(...files);
 
     for (const file of files) {
         // The harvest caches stay MODULE GLOBALS, shared across every project's registry — see their
@@ -1128,6 +1142,12 @@ function indexLibrarySymbols(rootDir, index) {
         stats.archives++;
         const namespace = archiveNamespace(file, index);
         if (namespace) stats.mapped++;
+        // R30 B2: a `Tc3_GlobalTypes_MC.compiled-library` under `_Libraries` names its virtual
+        // namespace even though no `.plcproj` references it.
+        for (const title of [path.basename(file).replace(LIBRARY_EXT, ''), path.basename(path.dirname(path.dirname(file)))]) {
+            const virtual = globalTypesNamespace(title);
+            if (virtual) addKnownLibraryNamespace(virtual, index);
+        }
         for (const name of names) {
             const key = name.toLowerCase();
             if (!reg.librarySymbols.has(key)) reg.librarySymbols.set(key, name);
@@ -1411,6 +1431,14 @@ function indexTypeSystem(rootDir, index, listing) {
             continue; // unreadable: contribute nothing rather than guess
         }
         stats.files++;
+        // Every `Namespace="…"` attribute names a namespace the type system proves exists, whether or
+        // not the `.plcproj` references it. Registered in the type-system registry only (never the one
+        // completion reads), so `MC_Type` behind `MC.` is not reported as an undeclared head. A `.tmc`
+        // is NOT complete evidence (R30 amended): it exports only the types used at the last build.
+        const namesAttrXml = xml.replace(/<Comment>[\s\S]*?<\/Comment>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+        let nsAttr;
+        const nsAttrRegex = /\bNamespace\s*=\s*"([^"]*)"/g;
+        while ((nsAttr = nsAttrRegex.exec(namesAttrXml)) !== null) addKnownLibraryNamespace(nsAttr[1], index);
         const blocks = xml.match(/<DataType>[\s\S]*?<\/DataType>/g) || [];
         for (const block of blocks) {
             const type = parseTmcDataType(block, index);
@@ -1525,6 +1553,20 @@ function isTypeSystemEnumValue(name, index) {
     const reg = libRegistryFor(index);
     const key = String(name).toLowerCase();
     return reg.typeSystemEnumValues.has(key) || !!(reg.stubs && reg.stubs.enumValues.has(key));
+}
+
+/**
+ * Whether a complete namespace list was indexed for this project (roadmap R30 C): a signature dump
+ * was read. Only then may the syntax check call an unknown namespace head an error; without it, a
+ * machine without XAE has no proof, and the head is Information (R30 D). A `.tmc` is deliberately
+ * NOT evidence (amended 2026-12-15): it is a build-time export of the types used then, so a type
+ * added after the last XAE build would otherwise become a false error. Stub packs do not count
+ * either: one pack describes one library, not the namespaces of the machine.
+ * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @returns {boolean}
+ */
+function hasLibraryEvidence(index) {
+    return libRegistryFor(index).signatureEvidence === true;
 }
 
 /**
@@ -1739,6 +1781,12 @@ function mergeSignatureRecords(records, index) {
     };
     const reg = ensureLibraryRegistry(index);
 
+    // R30 B2: a `Tc3_GlobalTypes_*` title names a namespace TwinCAT provides virtually. Registered
+    // per LIBRARY, not per type record, so one holding only functions or FBs still registers.
+    for (const title of records.libraries || []) {
+        const virtual = globalTypesNamespace(title);
+        if (virtual) addKnownLibraryNamespace(virtual, index);
+    }
     for (const record of records.types) {
         // toRegistryTypes can only fill `namespace` with the library's TITLE — that is all the XML
         // carries. Translate it to the real ST namespace before anything is attributed, or the types
@@ -1853,6 +1901,8 @@ function indexLibrarySignatures(rootDir, index, listing) {
         const records = signatureRecordsFor(file);
         if (!records) continue; // unreadable dump: contribute nothing rather than guess
         stats.files++;
+        // R30 C: a dump is a complete namespace list, so an unknown head can be proved wrong.
+        ensureLibraryRegistry(index).signatureEvidence = true;
         const one = mergeSignatureRecords(records, index);
         stats.functions += one.functions;
         stats.functionBlocks += one.functionBlocks;
@@ -2291,6 +2341,8 @@ function clearLibrarySymbols(index) {
     reg.typeSystemNamespaces.clear();
     reg.exportedLibraries.clear();
     reg.typeSystemEnumValues.clear();
+    reg.signatureEvidence = false;
+    clearKnownLibraryNamespaces(index);
     reg.browserCacheNamespaceTypes.clear();
     reg.browserCacheNamespaceMembers.clear();
     reg.nestedNamespaceSymbols.clear();
@@ -2351,6 +2403,7 @@ module.exports = {
     namespaceForLibraryTitle,
     getLibraryType,
     isTypeSystemEnumValue,
+    hasLibraryEvidence,
     getTypeSystemNamespaceTypes,
     getStubNamespaceTypes,
     libRegistryFor,

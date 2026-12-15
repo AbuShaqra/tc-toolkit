@@ -65,7 +65,8 @@ const project = (files) => ({ dir: path.join(ROOT, 'PLC'), plcprojPath, objectFi
 const base = (over = {}) => ({
     project: project([fbPath]), projectName: 'PLC', settings: { compilerPath: bundlePath, nodePath: '' }, extensionRoot: REPO,
     roots: [ROOT], readText: (p) => fs.promises.readFile(p, 'utf8'), readPlcproj: () => plcprojText,
-    spawn: fake.spawn, nodeDiscovery, ...over
+    // The installed-store pre-gather (R30 B4) is skipped here: it would read this machine's stores.
+    installedLibraries: null, spawn: fake.spawn, nodeDiscovery, ...over
 });
 const unitLineOf = (xml, text) => buildCheckUnit(parseTwinCatXml(xml)).lines.indexOf(text) + 1;
 

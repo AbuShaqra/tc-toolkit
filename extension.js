@@ -353,11 +353,14 @@ function activate(context) {
     const sendDiagnosticsConfig = () => {
         if (!client) return;
         const cfg = vscode.workspace.getConfiguration('tcToolkit.diagnostics');
+        const compiler = vscode.workspace.getConfiguration('tcToolkit.compiler');
         client.sendRequest('custom/setDiagnosticsConfig', {
             memberAccess: cfg.get('memberAccess', true),
             callArguments: cfg.get('callArguments', true),
             declarationTypes: cfg.get('declarationTypes', false),
-            typeCompatibility: cfg.get('typeCompatibility', true)
+            typeCompatibility: cfg.get('typeCompatibility', true),
+            // R30 D: off by default; an unverified namespace-qualified type is Information.
+            strictLibraryTypes: !!compiler.get('strictLibraryTypes', false)
         }).catch(e => console.error('Failed to set diagnostics config on LSP server:', e));
     };
     const refreshOpenDiagnostics = () => {
@@ -391,7 +394,7 @@ function activate(context) {
     };
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(e => {
-            if (e.affectsConfiguration('tcToolkit.diagnostics')) {
+            if (e.affectsConfiguration('tcToolkit.diagnostics') || e.affectsConfiguration('tcToolkit.compiler.strictLibraryTypes')) {
                 sendDiagnosticsConfig();
                 // Re-run diagnostics in open webviews so the change takes effect immediately.
                 refreshOpenDiagnostics();

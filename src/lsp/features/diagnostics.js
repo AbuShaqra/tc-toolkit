@@ -23,7 +23,7 @@ const { inferType } = require('../exprParser');
 const { blockSelections, suppressionSpans, isSuppressed, outermostGroup, SELECTION_CAP } = require('../conditionals');
 const log = require('../log');
 const { isLibraryNamespace } = require('../libraries');
-const { isTypeSystemEnumValue } = require('../libsymbols');
+const { isTypeSystemEnumValue, hasLibraryEvidence } = require('../libsymbols');
 const {
     prevMeaningful,
     nextMeaningful,
@@ -45,7 +45,11 @@ let diagnosticsConfig = {
     // handful of symbols that stay genuinely unresolvable, which the undeclared-identifier check
     // already reports. Enabling it mostly re-reports those.
     declarationTypes: false,
-    typeCompatibility: true
+    typeCompatibility: true,
+    // Roadmap R30 D: off by default, so a namespace-qualified type this machine cannot verify is an
+    // Information note (never an error). On, it is an error again. Set from
+    // tcToolkit.compiler.strictLibraryTypes (extension.js / the MCP config's diagnostics object).
+    strictLibraryTypes: false
 };
 
 /**
@@ -153,6 +157,118 @@ function checkDeclarationTypes(activePou, symbolIndex, diagnostics) {
     };
     activePou.variables.forEach(checkVar);
     activePou.methods.forEach(m => m.variables.forEach(checkVar));
+}
+
+/**
+ * A declaration type that is exactly one namespace-qualified name, after its initializer and any
+ * combined/repeated modifiers are removed: `GLOBAL.TcEventEntry`, `Ns.T := 5`,
+ * `ARRAY [0..3] OF REFERENCE TO Ns.T`, `POINTER TO ARRAY […] OF Ns.T`. Anything else (an array bound,
+ * a generic, a struct initializer list) is not one, so a constant behind a namespace in an ARRAY
+ * bound is never mistaken for an unverified type.
+ *
+ * The returned line/column is the namespace HEAD's own position, mapped from its offset in the
+ * original type text relative to `typeRange` (so a multi-line ARRAY places it correctly and the
+ * diagnostic never lands on a modifier keyword).
+ * @param {string} typeText The parser's `v.type` (tokens concatenated; an initializer is included).
+ * @param {{startLine: number, startCol: number}} [typeRange] The declaration's type start.
+ * @returns {{head: string, tail: string, line: number, col: number, endLine: number, endCol: number}|null}
+ */
+function qualifiedTypeName(typeText, typeRange) {
+    const text = String(typeText || '');
+    const skipSpace = (from) => { let k = from; while (k < text.length && /\s/.test(text[k])) k++; return k; };
+    let i = skipSpace(0);
+    // Combined and repeated modifiers, in any order (`REFERENCE TO ARRAY […] OF POINTER TO`).
+    for (let changed = true; changed;) {
+        changed = false;
+        const rest = text.slice(i);
+        let m = /^(?:POINTER|REFERENCE)\s+TO\s+/i.exec(rest);
+        if (m) { i += m[0].length; changed = true; continue; }
+        m = /^ARRAY\s*\[[^\]]*\]\s*OF\s+/i.exec(rest);
+        if (m) { i += m[0].length; changed = true; continue; }
+    }
+    // A trailing initializer (`x : Ns.T := 5;`) is not part of the type.
+    const init = text.indexOf(':=', i);
+    const end = init >= 0 ? init : text.length;
+    const j = skipSpace(i);
+    const m = /^([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)/.exec(text.slice(j, end));
+    if (!m) return null;
+    const tailStart = j + m[0].lastIndexOf(m[2]);
+    const tailEnd = tailStart + m[2].length;
+    // Only whitespace may follow the qualified name before the initializer (`Ns.T(…)` is an init list).
+    if (text.slice(tailEnd, end).trim() !== '') return null;
+    const at = typeOffsetPosition(text, j, typeRange);
+    const atEnd = typeOffsetPosition(text, tailEnd, typeRange);
+    return { head: m[1], tail: m[2], line: at.line, col: at.col, endLine: atEnd.line, endCol: atEnd.col };
+}
+
+/**
+ * Maps an offset in the parser's concatenated type text to a 1-based line/column, starting from the
+ * declaration's type range. Falls back to the range's start when there is no range.
+ * @param {string} text The type text.
+ * @param {number} offset
+ * @param {{startLine: number, startCol: number}} [r]
+ * @returns {{line: number, col: number}}
+ */
+function typeOffsetPosition(text, offset, r) {
+    let line = (r && r.startLine) || 1;
+    let col = (r && r.startCol) || 1;
+    const before = text.slice(0, offset);
+    for (let k = 0; k < before.length; k++) {
+        if (before[k] === '\n') { line++; col = 1; } else if (before[k] !== '\r') col++;
+    }
+    return { line, col };
+}
+
+/**
+ * Whether a token position lies inside a declaration's type range.
+ * @param {{startLine: number, startCol: number, endLine: number, endCol: number}} r
+ * @param {number} line 1-based.
+ * @param {number} col 1-based.
+ * @returns {boolean}
+ */
+function withinRange(r, line, col) {
+    if (!r) return false;
+    if (line < r.startLine || line > r.endLine) return false;
+    if (line === r.startLine && col < r.startCol) return false;
+    if (line === r.endLine && col > r.endCol) return false;
+    return true;
+}
+
+/**
+ * Roadmap R30 D/C, the language-server half of the compile rule: a namespace-qualified type in a
+ * DECLARATION type position that this machine cannot verify.
+ *   - a known namespace head with an unknown identifier → Information (an error when
+ *     `strictLibraryTypes` is on);
+ *   - an unknown head → Information when no complete namespace list was indexed (a machine without
+ *     XAE must never see an error for a name it cannot disprove), else an error (C);
+ *   - an expression chain (`unknownVar.x`) is never touched — only the declared type text is read.
+ * A known tail (a registered project or library symbol, or a builtin) is silent.
+ * @param {Object} activePou The active POU node.
+ * @param {Object} symbolIndex Workspace symbol index.
+ * @param {Array<Object>} diagnostics Output diagnostics.
+ */
+function checkLibraryQualifiedTypes(activePou, symbolIndex, diagnostics) {
+    const strict = diagnosticsConfig.strictLibraryTypes === true;
+    const evidence = hasLibraryEvidence(symbolIndex);
+    const check = (v) => {
+        if (!v || !v.type) return;
+        const q = qualifiedTypeName(v.type, v.typeRange || v.range);
+        if (!q) return;
+        if (isBuiltin(q.head) || isBuiltin(q.tail)) return;
+        if (findNode(symbolIndex, q.tail)) return; // a project or registered library type
+        const headKnown = isLibraryNamespace(q.head, symbolIndex);
+        if (headKnown) {
+            diagnostics.push(createDiagnostic(q.line, q.col, q.col + q.head.length,
+                `Type "${q.head}.${q.tail}" could not be verified here; add the library's stub pack or run Update Library Definitions on a machine with TwinCAT.`,
+                strict ? 1 : 3));
+        } else {
+            diagnostics.push(createDiagnostic(q.line, q.col, q.col + q.head.length,
+                `Identifier "${q.head}" is not declared in the current scope.`,
+                evidence ? 1 : 3));
+        }
+    };
+    (activePou.variables || []).forEach(check);
+    for (const method of activePou.methods || []) (method.variables || []).forEach(check);
 }
 
 /**
@@ -512,6 +628,18 @@ function provideDiagnostics(code, symbolIndex, fileUri) {
             if (a.nameRange) fileDeclRanges.push(a.nameRange);
         });
 
+        // Declaration types that are exactly one namespace-qualified name (R30 D). The heads inside
+        // are checked by checkLibraryQualifiedTypes, which decides Information vs error; the general
+        // undeclared check must not pre-empt it with an error.
+        const qualifiedTypeRanges = [];
+        const collectQualifiedTypeRange = (v) => {
+            if (!v || !v.type) return;
+            const q = qualifiedTypeName(v.type, v.typeRange || v.range);
+            if (q) qualifiedTypeRanges.push({ startLine: q.line, startCol: q.col, endLine: q.endLine, endCol: q.endCol });
+        };
+        activePou.variables.forEach(collectQualifiedTypeRange);
+        activePou.methods.forEach(m => m.variables.forEach(collectQualifiedTypeRange));
+
         // Add method variables context when parsing method blocks
         tokens.forEach((tok, tokIdx) => {
             if (tok.type !== TokenType.Identifier) return;
@@ -533,10 +661,15 @@ function provideDiagnostics(code, symbolIndex, fileUri) {
             if (isTypeSystemEnumValue(tok.value, symbolIndex)) return;
 
             // If the identifier is a declaration itself, skip
-            const isDecl = fileDeclRanges.some(r => 
+            const isDecl = fileDeclRanges.some(r =>
                 r && tok.line === r.startLine && tok.col === r.startCol
             );
             if (isDecl) return;
+
+            // The head of a namespace-qualified declaration type: checkLibraryQualifiedTypes decides
+            // whether it is Information (the default) or an error, so it is never an undeclared error
+            // from here. The tail is a member access and is skipped below anyway.
+            if (qualifiedTypeRanges.some(r => withinRange(r, tok.line, tok.col))) return;
 
             // If preceded by a '.' (member access), skip
             let isMemberAccess = false;
@@ -626,6 +759,10 @@ function provideDiagnostics(code, symbolIndex, fileUri) {
         if (diagnosticsConfig.callArguments) {
             checkCallArguments(tokens, symbolIndex, fileUri, diagnostics);
         }
+
+        // R30 D/C — a namespace-qualified declaration type this machine cannot verify. Always on:
+        // this is the syntax check's half of the compile rule, not an opt-in semantic check.
+        checkLibraryQualifiedTypes(activePou, symbolIndex, diagnostics);
 
         // Phase C — declaration type validation (opt-in).
         if (diagnosticsConfig.declarationTypes) {

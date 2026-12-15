@@ -41,8 +41,9 @@
 const fs = require('fs');
 const path = require('path');
 const libsymbols = require('./lsp/libsymbols');
-const { indexLibraryNamespaces, getLibraryNamespaces } = require('./lsp/libraries');
+const { indexLibraryNamespaces, getLibraryNamespaces, VIRTUAL_NAMESPACES, globalTypesNamespace } = require('./lsp/libraries');
 const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
+const { defaultCacheDir, packFolder } = require('./core/stubPacks');
 const { blockCommentEnd } = require('./stComments');
 
 /** An IEC identifier. */
@@ -294,39 +295,62 @@ const TMC_BASE_TYPE = /<BaseType([^>]*)>([^<]*)<\/BaseType>((?:\s*<ArrayInfo>[\s
 const TMC_ACTION = /<Action>\s*<Name[^>]*>([^<]+)<\/Name>/g;
 
 /**
- * Reads the library-owned `<DataType>`s of one `.tmc` into declarations. A type is library-owned
- * when its `<Name>` carries a `Namespace` attribute or `TcBaseType="true"`; the project's own
- * types (no such attribute) are skipped — the project's sources declare those, and a stale `.tmc`
- * must not bring back a type the user removed. Interfaces (`TcPlcInterfaceType`) are skipped: their
- * member lists are not complete enough to check an IMPLEMENTS against. `<Comment>` is never read.
+ * Reads the `<DataType>`s of one `.tmc` into declarations. Every top-level type name is returned,
+ * namespaced or not (roadmap R30): a type-system-only type has no `.TcDUT`, so skipping it is a
+ * false positive waiting to happen. A declaration is built for a type that carries structure; an
+ * unnamespaced one is a candidate like any other, and the project's own `userNames` (see
+ * buildDeclarations) is what stops it from redeclaring a type the sources own — a stale `.tmc` never
+ * overrides the sources. Interfaces (`TcPlcInterfaceType`) are skipped: their member lists are not
+ * complete enough to check an IMPLEMENTS against. `<Comment>` is never read.
+ *
+ * An **unnamespaced** block contributes only its top-level type name: its members are the project's
+ * own (or a type-system-only type's), not library symbols, so adding a struct field like `nValue` to
+ * `knownNames` would make the filter silently drop a genuine `Undeclared variable 'nValue'`. A
+ * namespaced (library-owned) block keeps every member, method, action and enumeration-value name.
  * @param {string} xml
- * @returns {{decls: RawDecl[], names: string[]}} `names`: every library-owned name the file holds
- *   (types, members, methods, properties, actions, enumeration values), for the filter.
+ * @returns {{decls: RawDecl[], names: string[], namespaces: string[]}} `names`: every top-level type
+ *   name plus the library-owned names (members, methods, properties, actions, enumeration values);
+ *   `namespaces`: every `Namespace="…"` attribute in the file, for the known-namespace sets.
  */
 function parseTmcDeclarations(xml) {
     /** @type {RawDecl[]} */
     const decls = [];
     /** @type {string[]} */
     const names = [];
-    const blocks = String(xml || '').match(/<DataType>[\s\S]*?<\/DataType>/g) || [];
+    /** @type {string[]} */
+    const namespaces = [];
+    const text = String(xml || '');
+    // A `Namespace` attribute names a namespace the type system proves exists (R30 B). Comments are
+    // cut first so documentation text can never contribute one.
+    const noComments = text.replace(/<Comment>[\s\S]*?<\/Comment>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+    for (const m of noComments.matchAll(/\bNamespace\s*=\s*"([^"]+)"/g)) {
+        const value = m[1].trim();
+        if (value) namespaces.push(value);
+    }
+    const blocks = text.match(/<DataType>[\s\S]*?<\/DataType>/g) || [];
     for (const rawBlock of blocks) {
         // Documentation text never enters the model: comments are cut before anything is read.
-        const block = rawBlock.replace(/<Comment>[\s\S]*?<\/Comment>/g, '');
+        const block = rawBlock.replace(/<Comment>[\s\S]*?<\/Comment>/g, '').replace(/<!--[\s\S]*?-->/g, '');
         const head = /<Name([^>]*)>([^<]+)<\/Name>/.exec(block);
         if (!head) continue;
         const name = head[2].trim();
         if (!IDENT.test(name)) continue;
         const nsAttr = /\bNamespace\s*=\s*"([^"]+)"/.exec(head[1]);
-        if (!nsAttr && !/\bTcBaseType\s*=\s*"true"/i.test(head[1])) continue;
         const namespace = nsAttr ? nsAttr[1].trim() : '';
+        // A library-owned block (a Namespace attribute, or a TcBaseType system base type) contributes
+        // its members to the filter's names; an unnamespaced project-own type contributes only its
+        // top-level name (R30 review).
+        const libraryOwned = !!nsAttr || /\bTcBaseType\s*=\s*"true"/i.test(head[1]);
         names.push(name);
         const props = new Set([...block.matchAll(/<Property>\s*<Name>([^<]+)<\/Name>/g)].map(m => m[1].trim()));
         if (props.has('TcPlcInterfaceType') || props.has('TcComInterface')) continue;
 
         const parsed = libsymbols.parseTmcDataType(block);
         if (!parsed) continue;
-        for (const member of parsed.members || []) names.push(member.name);
-        for (const method of parsed.methods || []) names.push(method.name.replace(/^__(get|set)/i, ''));
+        if (libraryOwned) {
+            for (const member of parsed.members || []) names.push(member.name);
+            for (const method of parsed.methods || []) names.push(method.name.replace(/^__(get|set)/i, ''));
+        }
 
         /** @type {RawMember[]} */
         const statics = [];
@@ -340,12 +364,12 @@ function parseTmcDeclarations(xml) {
             const type = libsymbols.tmcMemberType(sub[3], sub[4], sub[5]);
             const valueMatch = /^\s*(?:<BitSize>\d+<\/BitSize>\s*)?(?:<BitOffs>\d+<\/BitOffs>\s*)?<Default>\s*<(Value|Bool)>([^<]*)<\/\1>\s*<\/Default>/.exec(sub[6] || '');
             const member = { name: memberName, type, value: valueMatch ? literalValue(valueMatch[2]) : '' };
-            if (/\bStatic\s*=\s*"true"/i.test(sub[1])) { statics.push(member); names.push(memberName); } else plain.push(member);
+            if (/\bStatic\s*=\s*"true"/i.test(sub[1])) { statics.push(member); if (libraryOwned) names.push(memberName); } else plain.push(member);
         }
         const enumValues = [...block.matchAll(TMC_ENUM_PAIR)].map(m => ({ name: m[1].trim(), value: literalValue(m[2]) })).filter(v => IDENT.test(v.name));
-        for (const v of enumValues) names.push(v.name);
+        if (libraryOwned) for (const v of enumValues) names.push(v.name);
         const actions = [...block.matchAll(TMC_ACTION)].map(m => m[1].trim()).filter(a => IDENT.test(a));
-        for (const a of actions) names.push(a);
+        if (libraryOwned) for (const a of actions) names.push(a);
         // The base, with or without a Namespace attribute (parseTmcDataType reads only the bare tag).
         const ext = /<ExtendsType[^>]*>([^<]+)<\/ExtendsType>/.exec(block);
         const extendsType = ext ? ext[1].trim() : (parsed.extendsType || '');
@@ -393,7 +417,121 @@ function parseTmcDeclarations(xml) {
             decls.push({ kind: 'alias', name, origin: 'tmc', topLevel: true, namespace, baseType });
         }
     }
-    return { decls, names };
+    return { decls, names, namespaces };
+}
+
+// ── Type-system knowledge (R30 B) ──────────────────────────────────────────────────────────────
+
+/**
+ * A `Namespace` value's head: the only part a user can type before the `.` of a qualified name.
+ * @param {string} value
+ * @returns {string} '' for a value that is not identifier-shaped.
+ */
+function namespaceHead(value) {
+    const head = String(value || '').trim().split('.')[0].trim();
+    return IDENT.test(head) ? head : '';
+}
+
+/** Stub-pack knowledge cache: pack file → its `(size, mtime)` identity and the names/namespaces read. */
+const stubKnowledgeCache = new Map();
+/** How many packs one gather may read: the project's referenced libraries, not the whole cache. */
+const MAX_STUB_PACKS = 200;
+/** A pack over this size is not parsed for names: a `.stlib` this large is not one library's interface. */
+const MAX_STUB_PACK_BYTES = 32 * 1024 * 1024;
+
+/**
+ * What the cached stub packs of a project's referenced libraries say, WITHOUT any network access
+ * (roadmap R30 B3). Only a pack already downloaded by a test run or the Libraries view is read;
+ * a check never fetches one. Names and namespaces only — no declaration comes from a stub here, so
+ * a pack that omits a member cannot hide a real error; it can only make a name known.
+ * @param {Set<string>} referenced Upper-cased library names (Include head, title or namespace).
+ * @returns {{names: Set<string>, namespaces: Set<string>, titles: string[], packs: number, parsed: number}}
+ *   Names lower-cased; the namespace values as written (their heads are added by the caller).
+ *   `packs`: how many cached packs were used; `parsed`: how many had to be read this call (the
+ *   others came from the `(path, size, mtime)` cache).
+ */
+function cachedStubKnowledge(referenced) {
+    /** @type {Set<string>} */
+    const names = new Set();
+    /** @type {Set<string>} */
+    const namespaces = new Set();
+    /** @type {string[]} */
+    const titles = [];
+    let packs = 0;
+    let parsed = 0;
+    if (!referenced || referenced.size === 0) return { names, namespaces, titles, packs, parsed };
+    const cacheDir = defaultCacheDir();
+    let cachedIndex;
+    try {
+        cachedIndex = JSON.parse(fs.readFileSync(path.join(cacheDir, 'index.json'), 'utf8'));
+    } catch (e) {
+        return { names, namespaces, titles, packs, parsed };
+    }
+    const index = cachedIndex && cachedIndex.index;
+    if (!index || !index.libraries || typeof index.libraries !== 'object') return { names, namespaces, titles, packs, parsed };
+    const byUpper = new Map(Object.keys(index.libraries).map(n => [n.toUpperCase(), n]));
+    let read = 0;
+    for (const ref of referenced) {
+        if (read >= MAX_STUB_PACKS) break;
+        const name = byUpper.get(String(ref).toUpperCase());
+        if (!name) continue;
+        let file;
+        try { file = path.join(packFolder(index, name, cacheDir), `${name}.stlib`); } catch (e) { continue; }
+        let stat;
+        try { stat = fs.statSync(file); } catch (e) { continue; }
+        if (!stat.isFile() || stat.size > MAX_STUB_PACK_BYTES) continue;
+        const identity = `${stat.size}:${stat.mtimeMs}`;
+        let packed = stubKnowledgeCache.get(file);
+        if (!packed || packed.identity !== identity) {
+            packed = { identity, content: readStubPack(file) };
+            stubKnowledgeCache.set(file, packed);
+            parsed++;
+        }
+        if (!packed.content) continue;
+        read++;
+        titles.push(name);
+        for (const n of packed.content.names) names.add(n.toLowerCase());
+        for (const n of packed.content.namespaces) namespaces.add(n);
+    }
+    packs = read;
+    return { names, namespaces, titles, packs, parsed };
+}
+
+/**
+ * The names and namespaces of one cached `.stlib`. The pack's manifest upper-cases every name; the
+ * comparison is case-insensitive throughout, so no spelling is needed.
+ * @param {string} file
+ * @returns {{names: string[], namespaces: string[]}|null} null when the file is unreadable.
+ */
+function readStubPack(file) {
+    /** @type {string[]} */
+    const names = [];
+    /** @type {string[]} */
+    const namespaces = [];
+    let stlib;
+    try { stlib = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return null; }
+    const manifest = (stlib && stlib.manifest) || {};
+    for (const key of ['namespace', 'stNamespace']) {
+        const value = String(manifest[key] || '').trim();
+        if (value) namespaces.push(value);
+    }
+    for (const fn of Array.isArray(manifest.functions) ? manifest.functions : []) if (fn && fn.name) names.push(String(fn.name));
+    for (const t of Array.isArray(manifest.types) ? manifest.types : []) {
+        if (!t || !t.name) continue;
+        names.push(String(t.name));
+        // An enumeration's values are nameable without their type prefix.
+        if (t.kind === 'enum') for (const v of Array.isArray(t.members) ? t.members : []) if (v && v.name) names.push(String(v.name));
+    }
+    for (const g of Array.isArray(manifest.globals) ? manifest.globals : []) if (g && g.name) names.push(String(g.name));
+    for (const list of ['functionBlocks', 'interfaces']) {
+        for (const item of Array.isArray(manifest[list]) ? manifest[list] : []) {
+            if (!item || !item.name) continue;
+            names.push(String(item.name));
+            for (const m of Array.isArray(item.methods) ? item.methods : []) if (m && m.name) names.push(String(m.name));
+            for (const p of Array.isArray(item.properties) ? item.properties : []) if (p && p.name) names.push(String(p.name));
+        }
+    }
+    return { names, namespaces };
 }
 
 // ── Gathering ──────────────────────────────────────────────────────────────────────────────────
@@ -403,19 +541,32 @@ function parseTmcDeclarations(xml) {
  * @property {Map<string, RawDecl>} decls Lower-cased name → the merged declaration.
  * @property {Set<string>} knownNames Lower-cased library names (archives, dump, `.tmc`, namespaces).
  * @property {Set<string>} namespaces Lower-cased library namespaces of the project's `.plcproj`.
+ * @property {Set<string>} virtualNamespaces Lower-cased namespaces TwinCAT always provides without a
+ *   `.plcproj` reference (`GLOBAL`, from src/lsp/libraries.js). Deliberately separate from
+ *   `namespaces`: that set being non-empty drives the "Update Library Definitions" hint, and `GLOBAL`
+ *   has nothing to export.
  * @property {boolean} hasSignatures A `library-signatures.xml` dump was found.
+ * @property {boolean} evidenceComplete A complete namespace list exists on this machine (a signature
+ *   dump or a fully-read installed store; a `.tmc` is deliberately NOT one — see the gather comment).
+ *   Only then can an unknown namespace head be proved wrong (roadmap R30 C); without it the name is
+ *   Information, never an error.
  * @property {(name: string) => string} libraryOf The library a name belongs to, as the `.plcproj`
  *   references it (`Tc2_Standard`), else the dump's library title or the namespace; '' when unknown.
  * @property {(name: string) => string} spellingOf The library's own spelling of a name.
- * @property {{archives: number, archiveNames: number, signatureFiles: number, tmcFiles: number, ms: number}} stats
+ * @property {{archives: number, archiveNames: number, signatureFiles: number, tmcFiles: number,
+ *   stubPacks: number, stubReads: number, ms: number}} stats `stubPacks`: cached stub packs used;
+ *   `stubReads`: those parsed this call (the rest came from the `(path, size, mtime)` cache).
  */
 
 /**
  * Reads every local source of library knowledge for one PLC project. Reads only; writes nothing.
  * A fresh symbol index is used so the language server's registries are not touched; the archive
  * and dump parses are shared through the existing content-guarded caches.
- * @param {{projectDir: string, roots?: string[]}} o `roots`: the workspace folders — the dump is
+ * @param {{projectDir: string, roots?: string[], installedLibraries?: {namespaces?: string[], titles?: string[],
+ *   unknown?: boolean, partial?: boolean}|null}} o `roots`: the workspace folders — the dump is
  *   written at a workspace root, above the project directory (see server.js indexLibraries).
+ *   `installedLibraries`: the installed stores' namespace/title list, pre-gathered by the async
+ *   caller (R25 discovery; roadmap R30 B4); null/undefined skips it.
  * @returns {LibraryKnowledge}
  */
 function gatherLibraryKnowledge(o) {
@@ -423,10 +574,32 @@ function gatherLibraryKnowledge(o) {
     const projectDir = o.projectDir;
     /** @type {any} */
     const index = {};
-    const archiveStats = libsymbols.indexLibrarySymbols(projectDir, index);
+    /** @type {string[]} The archive paths indexLibrarySymbols already walked; reused below for titles. */
+    const archiveFiles = [];
+    const archiveStats = libsymbols.indexLibrarySymbols(projectDir, index, archiveFiles);
     indexLibraryNamespaces(projectDir, index);
     const namespaces = new Set(getLibraryNamespaces(index).map(n => n.toLowerCase()));
     for (const n of libsymbols.getLibraryNamespaceNames(index)) namespaces.add(n.toLowerCase());
+    const virtualNamespaces = new Set([...VIRTUAL_NAMESPACES].map(n => n.toLowerCase()));
+
+    /** Records a library title's virtual namespace (`Tc3_GlobalTypes_MC` → `MC`). */
+    const addTitleNamespace = (/** @type {string} */ title) => {
+        const ns = globalTypesNamespace(title);
+        if (ns) virtualNamespaces.add(ns.toLowerCase());
+    };
+    // Every title the machine can name the family by: the `.plcproj`'s own references (and their
+    // resolved titles), the installed stores' list, and later the dump, the archives and stub packs.
+    for (const entry of libsymbols.getLibraryCatalog(index)) {
+        addTitleNamespace(entry.title);
+        addTitleNamespace(String(entry.include || '').split(',')[0]);
+        addTitleNamespace(entry.namespace);
+    }
+    const installed = o.installedLibraries;
+    for (const ns of (installed && installed.namespaces) || []) {
+        const head = namespaceHead(ns);
+        if (head) virtualNamespaces.add(head.toLowerCase());
+    }
+    for (const title of (installed && installed.titles) || []) addTitleNamespace(title);
 
     const knownNames = new Set(namespaces);
     for (const n of libsymbols.getLibrarySymbols(index)) if (IDENT.test(n)) knownNames.add(n.toLowerCase());
@@ -443,6 +616,12 @@ function gatherLibraryKnowledge(o) {
         const model = readOnlyParse('tmc-declarations', file, parseTmcDeclarations);
         if (!model) continue;
         for (const n of model.names) knownNames.add(n.toLowerCase());
+        // Every namespace the type system names is a head TwinCAT resolves (R30 B1), even when the
+        // `.plcproj` references no library by it (`MC`, a type-system-only namespace).
+        for (const ns of model.namespaces || []) {
+            const head = namespaceHead(ns);
+            if (head) virtualNamespaces.add(head.toLowerCase());
+        }
         for (const d of model.decls) {
             const key = d.name.toLowerCase();
             // A private copy: the cached model is shared and frozen, and the merge below edits.
@@ -465,13 +644,50 @@ function gatherLibraryKnowledge(o) {
     for (const file of sigFiles) {
         const parsed = signatureLibrariesFor(file);
         if (!parsed) continue;
-        for (const lib of parsed.libraries) mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index));
+        for (const lib of parsed.libraries) {
+            addTitleNamespace(lib.name);
+            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index));
+        }
     }
 
+    // The vendored archives' titles: a `Tc3_GlobalTypes_MC.compiled-library` under `_Libraries`
+    // names its namespace even when the `.plcproj` never references it. The walk is the one
+    // indexLibrarySymbols already made (filesOut), not a second one.
+    for (const file of archiveFiles) {
+        addTitleNamespace(path.basename(file).replace(/\.(?:compiled-library-ge33|compiled-library|library)$/i, ''));
+        addTitleNamespace(path.basename(path.dirname(path.dirname(file))));
+    }
+
+    // The cached stub packs of the referenced libraries (R30 B3): names and namespaces only, never
+    // downloaded here. Their names make a library symbol known, so the filter can drop its message.
+    const referenced = new Set();
+    for (const entry of libsymbols.getLibraryCatalog(index)) {
+        for (const name of [entry.title, String(entry.include || '').split(',')[0], entry.namespace]) {
+            const trimmed = String(name || '').trim();
+            if (trimmed) referenced.add(trimmed.toUpperCase());
+        }
+    }
+    const stubs = cachedStubKnowledge(referenced);
+    for (const n of stubs.names) knownNames.add(n);
+    for (const ns of stubs.namespaces) {
+        const head = namespaceHead(ns);
+        if (head) virtualNamespaces.add(head.toLowerCase());
+    }
+    for (const title of stubs.titles) addTitleNamespace(title);
+
+    // A complete namespace list on this machine is what lets C prove an unknown head wrong. Only a
+    // signature dump or a fully-read installed store is complete evidence: the `.tmc` is a build-time
+    // export of the types the project used then, so a type added after the last XAE build would
+    // otherwise become a false error (amended 2026-12-15 after the R30 review).
+    const installedComplete = !!installed && !installed.unknown && !installed.partial &&
+        ((installed.namespaces || []).length > 0 || (installed.titles || []).length > 0);
+    const evidenceComplete = sigFiles.length > 0 || installedComplete;
+
     return {
-        decls, knownNames, namespaces, hasSignatures: sigFiles.length > 0,
+        decls, knownNames, namespaces, virtualNamespaces, hasSignatures: sigFiles.length > 0, evidenceComplete,
         ...libraryAttribution(index, decls),
-        stats: { archives: archiveStats.archives, archiveNames, signatureFiles: sigFiles.length, tmcFiles: tmcFiles.length, ms: Date.now() - started }
+        stats: { archives: archiveStats.archives, archiveNames, signatureFiles: sigFiles.length, tmcFiles: tmcFiles.length,
+            stubPacks: stubs.packs, stubReads: stubs.parsed, ms: Date.now() - started }
     };
 }
 
@@ -658,32 +874,63 @@ function blankCommentsAndStrings(text) {
 // ── Qualifiers ─────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * The names a unit declares itself, at the head of a declaration list (`global : ST_SynPos;`,
+ * `a, b : INT;`, `x AT %IX0.0 : BOOL;`). A name here is a local variable, never a namespace head.
+ * The block keywords are case-insensitive, as the compiler's lexer is.
+ *
+ * Deliberately conservative, and unit-wide: a name found declared ANYWHERE in the unit disables
+ * stripping of that head for the WHOLE unit — including a CASE/GOTO label or a TYPE/STRUCT head
+ * this over-matches. Leaving a real qualifier in place costs a filtered false positive (the filter's
+ * `bareLibraryName` split catches a known tail); stripping a declared variable's head would corrupt
+ * the check unit. A qualified name whose tail is unknown locally still false-positives (R30).
+ * @param {string} code The unit's text with comments and strings blanked.
+ * @returns {Set<string>} Lower-cased.
+ */
+function declaredNamesIn(code) {
+    const names = new Set();
+    const re = /(?:\bVAR(?:_INPUT|_OUTPUT|_IN_OUT|_GLOBAL|_TEMP|_STAT|_INST|_EXTERNAL|_CONFIG)?\b|^|[;\r\n])\s*(?:(?:CONSTANT|RETAIN|PERSISTENT)\s+)*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?:AT\s+%\S+\s*)?:(?!=)/gim;
+    let m;
+    while ((m = re.exec(code)) !== null) {
+        for (const n of m[1].split(',')) names.add(n.trim().toLowerCase());
+    }
+    return names;
+}
+
+/**
  * Blanks every library namespace qualifier in a unit's text: `Tc2_Standard.TON` → `             TON`.
  * The compiler cannot parse a qualified type and would read `Ns.F()` as a member of an undeclared
  * variable. The qualifier is replaced by as many spaces, so every column the compiler reports is
- * still the column in the pane. A head that the project itself declares (a user name), or that
- * follows a `.` (a member, not a qualifier), is left alone; so are comments and strings.
+ * still the column in the pane. A head that the project itself declares (a user name), that the
+ * unit itself declares as a variable (`global.fX := 1.0;` with a local `global`), or that follows
+ * a `.` (a member, not a qualifier), is left alone; so are comments and strings.
  * @param {string} text
- * @param {Set<string>} namespaces Lower-cased.
+ * @param {Set<string>} namespaces Lower-cased .plcproj namespaces.
  * @param {Set<string>} userNames Lower-cased.
+ * @param {Set<string>} [virtualNamespaces] Lower-cased virtual namespaces (`GLOBAL`), treated like
+ *   `namespaces` but never reported as a library the project references.
  * @returns {{text: string, count: number, uses: Array<{namespace: string, name: string}>}} `uses`: each
  *   qualifier stripped, with the name it qualified (as written).
  */
-function stripQualifiers(text, namespaces, userNames) {
+function stripQualifiers(text, namespaces, userNames, virtualNamespaces) {
     /** @type {Array<{namespace: string, name: string}>} */
     const uses = [];
-    if (!namespaces || namespaces.size === 0) return { text, count: 0, uses };
+    const registry = namespaces || new Set();
+    const virtual = virtualNamespaces || new Set();
+    if (registry.size === 0 && virtual.size === 0) return { text, count: 0, uses };
     const code = blankCommentsAndStrings(text);
+    const declared = declaredNamesIn(code);
     const chars = text.split('');
     let count = 0;
     const re = /[A-Za-z_]\w*/g;
     let m;
     while ((m = re.exec(code)) !== null) {
         const lower = m[0].toLowerCase();
-        if (!namespaces.has(lower) || userNames.has(lower)) continue;
+        if ((!registry.has(lower) && !virtual.has(lower)) || userNames.has(lower) || declared.has(lower)) continue;
         let k = m.index - 1;
         while (k >= 0 && (code[k] === ' ' || code[k] === '\t')) k--;
-        if (k >= 0 && code[k] === '.') continue;
+        // A single `.` is a member access; the second dot of a range (`0..GLOBAL.cMax`) is not, so
+        // the head there is a qualifier and is stripped.
+        if (k >= 0 && code[k] === '.' && code[k - 1] !== '.') continue;
         let j = m.index + m[0].length;
         while (j < code.length && (code[j] === ' ' || code[j] === '\t')) j++;
         if (code[j] !== '.' || code[j + 1] === '.') continue;
@@ -759,7 +1006,9 @@ function libraryConstants(knowledge, userNames) {
  * @returns {DeclarationSet}
  */
 function buildDeclarations(knowledge, o) {
-    const ns = knowledge.namespaces;
+    // A library declaration's own type may be spelled with a virtual qualifier (`GLOBAL.X`), so the
+    // type reader must know the virtual set as well as the `.plcproj`'s.
+    const ns = new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]);
     const constants = libraryConstants(knowledge, o.userNames);
     const rt = (/** @type {string} */ t) => readType(t, ns, constants);
     const referenced = new Set();
@@ -995,6 +1244,30 @@ function classifyMessage(message) {
 }
 
 /**
+ * The bare library symbol behind a qualified name the stripper missed: `Ns.Name` → `Name` when `Ns`
+ * is a .plcproj or virtual namespace and `Name` is a library name the project does not declare; the
+ * name unchanged otherwise. The unit-wide declaration guard (declaredNamesIn) can leave a genuine
+ * `GLOBAL.X` in place next to a local `global`, and an unusual position can escape the stripper;
+ * the filter and the run's summary use this so such a name is still not flagged and is named as the
+ * library symbol it is.
+ * @param {string} name A classifyMessage name.
+ * @param {{knownNames: Set<string>, userNames: Set<string>, namespaces?: Set<string>}} o Lower-cased
+ *   sets; `namespaces` holds both the `.plcproj` and the virtual namespaces.
+ * @returns {string}
+ */
+function bareLibraryName(name, o) {
+    const parts = String(name || '').split('.');
+    if (parts.length !== 2 || !parts.every(p => IDENT.test(p))) return name;
+    const head = parts[0].toLowerCase();
+    // A head the project itself declares is a variable, never a library namespace (R30's recheck nit,
+    // symmetric with the stripper's declared-name guard).
+    if (!o.namespaces || !o.namespaces.has(head) || o.userNames.has(head)) return name;
+    const tail = parts[1];
+    const key = tail.toLowerCase();
+    return o.knownNames.has(key) && !o.userNames.has(key) ? tail : name;
+}
+
+/**
  * @typedef {Object} LibraryFilter
  * @property {(diagnostics: Array<{severity: string, message: string}>) => Set<any>} select
  *   The diagnostics of one run to drop (all of them are looked at together: a cascade is dropped
@@ -1009,7 +1282,9 @@ function classifyMessage(message) {
  * parameter list came from the `.tmc` alone; a "got X" cascade only when X's own "undefined type"
  * error was dropped. Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>,
- *   partialIo?: Set<string>}} o Lower-cased sets.
+ *   partialIo?: Set<string>, namespaces?: Set<string>}} o Lower-cased sets. `namespaces`: the
+ *   .plcproj and virtual namespaces, so a qualified name the stripper missed is dropped when its
+ *   tail is a known library name (see bareLibraryName).
  * @returns {LibraryFilter}
  */
 function createLibraryFilter(o) {
@@ -1028,14 +1303,15 @@ function createLibraryFilter(o) {
                 if (!c) continue;
                 if (c.kind === 'cascade') { later.push({ d, c }); continue; }
                 let drop = false;
-                if (c.kind === 'undeclared' || c.kind === 'undefined-type') drop = library(c.name);
+                if (c.kind === 'undeclared' || c.kind === 'undefined-type') {
+                    const bare = bareLibraryName(c.name, o);
+                    drop = bare !== c.name || library(c.name);
+                    if (drop && c.kind === 'undefined-type') droppedTypes.add(bare.toLowerCase());
+                }
                 else if (c.kind === 'member' || c.kind === 'internal') drop = o.owners.has(String(c.owner).toLowerCase()) && library(c.name);
                 else if (c.kind === 'io') drop = !!o.partialIo && o.partialIo.has(String(c.owner).toLowerCase()) && library(c.name);
                 else if (c.kind === 'global') drop = o.globalLists.has(String(c.owner).toLowerCase()) && library(c.name);
-                if (drop) {
-                    dropped.add(d);
-                    if (c.kind === 'undefined-type') droppedTypes.add(c.name.toLowerCase());
-                }
+                if (drop) dropped.add(d);
             }
             for (const { d, c } of later) if (droppedTypes.has(c.name.toLowerCase())) dropped.add(d);
             return dropped;
@@ -1095,6 +1371,11 @@ function attributeUse(knowledge, c, o) {
  *   compiler provides itself (`Tc2_Standard.TON`): its own implementation stands in for the library's.
  * @property {(name: string) => string} libraryOf See LibraryKnowledge.
  * @property {(name: string) => string} spellingOf See LibraryKnowledge.
+ * @property {(diagnostics: Array<{severity: string, message: string}>) => Array<{severity: string, message: string}>} reclassify
+ *   Roadmap R30 D: a kept error that names a qualified library/type-system name this machine cannot
+ *   verify becomes severity `information` with a remedy in its message — unless strict mode is on, or
+ *   an unknown namespace head is proved wrong with complete evidence (R30 C). Mutates the given
+ *   diagnostics and returns them; an information entry is counted as neither error nor warning.
  * @property {(diagnostics: Array<{message: string}>) => Array<{name: string, library: string}>} undeclaredUses
  *   The library symbols behind the errors the filter dropped (cascades left out), in the library's
  *   own spelling, with their library. A member is named through its owner (`FB_X.nVar`), and
@@ -1106,19 +1387,22 @@ function attributeUse(knowledge, c, o) {
 
 /**
  * Prepares the library side of one check. Reads the local sources, writes nothing.
- * @param {{projectDir: string, roots?: string[], inputs: any[], compilerPath: string, knowledge?: LibraryKnowledge}} o
- *   `knowledge` replaces the gathering (tests).
+ * @param {{projectDir: string, roots?: string[], inputs: any[], compilerPath: string, knowledge?: LibraryKnowledge,
+ *   installedLibraries?: {namespaces?: string[], titles?: string[], unknown?: boolean, partial?: boolean}|null,
+ *   strictLibraryTypes?: boolean}} o `knowledge` replaces the gathering (tests); `installedLibraries`
+ *   is the pre-gathered installed-store list (R30 B4); `strictLibraryTypes` keeps an unverified name
+ *   an error (R30 D).
  * @returns {LibraryCheck}
  */
 function prepareLibraryCheck(o) {
     const started = Date.now();
-    const knowledge = o.knowledge || gatherLibraryKnowledge({ projectDir: o.projectDir, roots: o.roots });
+    const knowledge = o.knowledge || gatherLibraryKnowledge({ projectDir: o.projectDir, roots: o.roots, installedLibraries: o.installedLibraries });
     const userNames = collectUserNames(o.inputs);
     let qualifiers = 0;
     /** @type {Array<{namespace: string, name: string}>} */
     const qualified = [];
     const inputs = (o.inputs || []).map((input) => {
-        const stripped = stripQualifiers(input.unit.stText, knowledge.namespaces, userNames);
+        const stripped = stripQualifiers(input.unit.stText, knowledge.namespaces, userNames, knowledge.virtualNamespaces);
         if (stripped.count === 0) return input;
         qualifiers += stripped.count;
         qualified.push(...stripped.uses);
@@ -1142,13 +1426,122 @@ function prepareLibraryCheck(o) {
         if (!compilerNames.has(upper) && !isConversionName(upper)) continue;
         if (!substitutes.has(upper)) substitutes.set(upper, { name: q.name, library: libraryOf(q.namespace) });
     }
-    const filter = createLibraryFilter({ knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo });
+    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo,
+        namespaces: new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]) };
+    const filter = createLibraryFilter(filters);
+    // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
+    // in a unit that is neither a local, a project name, a known library name, nor a known namespace.
+    // With no complete evidence the compiler's `Undeclared variable/function '<HEAD>'` is Information.
+    // Scoped per unit (its own declared names), so a local in one object never shields another's head.
+    /** @type {Set<string>} Lower-cased. */
+    const expressionHeads = new Set();
+    for (const input of inputs) {
+        const code = blankCommentsAndStrings(input.unit.stText);
+        const declared = declaredNamesIn(code);
+        const re = /([A-Za-z_]\w*)\s*\.(?!\.)/g;
+        let m;
+        while ((m = re.exec(code)) !== null) {
+            let k = m.index - 1;
+            while (k >= 0 && (code[k] === ' ' || code[k] === '\t')) k--;
+            if (k >= 0 && code[k] === '.') continue; // a member, not a chain head
+            const head = m[1];
+            const key = head.toLowerCase();
+            if (filters.namespaces.has(key) || userNames.has(key) || declared.has(key) ||
+                knowledge.knownNames.has(key) || compilerNames.has(head.toUpperCase())) continue;
+            expressionHeads.add(key);
+        }
+    }
+    // R30 D: an unverified qualified name is Information, not an error. `evidenceComplete` is what
+    // lets C prove an unknown head wrong; with no complete list on the machine it is never an error.
+    const strictLibraryTypes = o.strictLibraryTypes === true;
+    const evidenceComplete = knowledge.evidenceComplete !== undefined
+        ? knowledge.evidenceComplete === true
+        : knowledge.hasSignatures === true;
+    /**
+     * Tail → whether its qualifier is a known namespace; only names the project does not own.
+     * Run-wide, like the library filter it complements: the same tail in two units names the same
+     * library symbol, and the filter's `library()` decision is run-wide too.
+     */
+    const qualifiedUses = new Map();
+    for (const q of qualified) {
+        const key = String(q.name || '').toLowerCase();
+        if (!key || userNames.has(key) || set.declared.has(key) || qualifiedUses.has(key)) continue;
+        qualifiedUses.set(key, filters.namespaces.has(String(q.namespace || '').toLowerCase()));
+    }
+    const UNVERIFIED_SUFFIX = ' — the name could not be verified here; add the library\'s stub pack or run Update Library Definitions on a machine with TwinCAT.';
+    /**
+     * R30 D/C: reclassifies the library-related errors of one run. The three-way rule:
+     *   - a known head (or no complete evidence on this machine) → `information`;
+     *   - an unknown head that complete evidence proves wrong → stays an `error`;
+     *   - strict mode → nothing changes.
+     * Only a name that was qualified in the source (it appears in `qualifiedUses`, or the message
+     * itself spells `Head.Tail`) can be reclassified, so an ordinary undeclared variable or typo is
+     * never softened. Mutates the diagnostics and returns them.
+     * @param {Array<{severity: string, message: string}>} diagnostics
+     * @returns {Array<{severity: string, message: string}>}
+     */
+    const reclassify = (diagnostics) => {
+        /** Lower-cased names this pass softened: a "got X" cascade after one must not stay an error. */
+        const softened = new Set();
+        const soften = (d, key) => {
+            d.severity = 'information';
+            if (!d.message.includes('the name could not be verified here')) d.message += UNVERIFIED_SUFFIX;
+            softened.add(key);
+        };
+        for (const d of diagnostics || []) {
+            if (!d || d.severity !== 'error') continue;
+            const c = classifyMessage(d.message);
+            if (!c || (c.kind !== 'undeclared' && c.kind !== 'undefined-type')) continue;
+            const isQualified = String(c.name || '').includes('.');
+            const tail = isQualified ? String(c.name).slice(String(c.name).lastIndexOf('.') + 1) : String(c.name || '');
+            const key = tail.toLowerCase();
+            if (!key || userNames.has(key) || set.declared.has(key)) continue;
+            // A qualified EXPRESSION head (`Nonsense.x`, `Nonsense.F(...)`): the same no-XAE rule.
+            if (!isQualified && expressionHeads.has(key)) {
+                if (evidenceComplete) continue; // proved wrong by a complete list: the error stands
+                soften(d, key);
+                continue;
+            }
+            // A bare name is reclassified only when the source itself qualified it (the qualifier was
+            // blanked before the compiler saw it); an unqualified typo is never softened.
+            const fromUse = !isQualified ? qualifiedUses.get(key) : undefined;
+            if (!isQualified && fromUse === undefined) continue;
+            const headKnown = isQualified ? filters.namespaces.has(String(c.name).split('.')[0].toLowerCase()) : fromUse === true;
+            const tailKnown = knowledge.knownNames.has(key);
+            // The filter owns a known tail behind a known head.
+            if (headKnown && tailKnown) continue;
+            if (!headKnown) {
+                // C: complete evidence proves the head wrong, so the error stands. With no complete
+                // list (no XAE) absence of evidence is not evidence of absence — never an error,
+                // strict or not.
+                if (evidenceComplete) continue;
+                soften(d, key);
+                continue;
+            }
+            // A known head with an unverified tail: D's note, an error again under strict mode.
+            if (strictLibraryTypes) continue;
+            soften(d, key);
+        }
+        // A cascade ("CASE selector … got T_X") after a softened type is the same unverifiable
+        // name, not a second error on the user's correct code.
+        if (softened.size > 0) {
+            for (const d of diagnostics || []) {
+                if (!d || d.severity !== 'error') continue;
+                const c = classifyMessage(d.message);
+                if (c && c.kind === 'cascade' && softened.has(String(c.name || '').toLowerCase())) soften(d, String(c.name).toLowerCase());
+            }
+        }
+        return diagnostics;
+    };
     const undeclaredUses = (/** @type {Array<{message: string}>} */ diagnostics) => {
         /** @type {Map<string, {name: string, library: string}>} */
         const out = new Map();
         for (const d of diagnostics || []) {
-            const c = classifyMessage(d && d.message);
+            let c = classifyMessage(d && d.message);
             if (!c || c.kind === 'cascade') continue;
+            // The summary names the bare library symbol, as the filter does (a qualifier the stripper missed).
+            const bare = bareLibraryName(c.name, filters);
+            if (bare !== c.name) c = { ...c, name: bare };
             const use = attributeUse(knowledge, c, { libraryOf, spellingOf, declared: set.declared });
             const key = use.name.toLowerCase();
             if (!out.has(key)) out.set(key, use);
@@ -1156,7 +1549,7 @@ function prepareLibraryCheck(o) {
         return [...out.values()];
     };
     return {
-        inputs, extraFiles: set.files, filter, hasSignatures: knowledge.hasSignatures,
+        inputs, extraFiles: set.files, filter, reclassify, hasSignatures: knowledge.hasSignatures,
         referencesLibraries: knowledge.namespaces.size > 0,
         declaredSymbols, compilerSubstitutes: [...substitutes.values()], libraryOf, spellingOf, undeclaredUses,
         stats: { declared: set.declared.size, ...set.counts, qualifiers, knownNames: knowledge.knownNames.size,
@@ -1175,6 +1568,7 @@ module.exports = {
     gatherLibraryKnowledge,
     collectUserNames,
     blankCommentsAndStrings,
+    declaredNamesIn,
     stripQualifiers,
     buildDeclarations,
     renderDeclaration,
