@@ -9,6 +9,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
 - **Repository renamed `TC_PLC_Toolkit` → `AbuShaqra/tc-toolkit` (user, 2026-12-08; PR #125).** Every link in the repo now names
   `tc-toolkit` (GitHub redirects the old one); `docs/handoff-findings.md` history and the `C:\work\TC_PLC_Toolkit` paths in
   `test/fixtures/xae/` are left as recorded. A local clone's folder may still be called `TC_PLC_Toolkit`.
+- **Library autocomplete after adding a library (2026-12-16)**: `onDidSaveTextDocument` in `extension.js` now sends a `.plcproj` editor save through `refreshProjectStructureFor` (the debounced `custom/reindex` + `sendLibraryStubs` path) instead of relying on the generic file watcher alone; a library saved with the project open is re-indexed and its entries reach completion without first using one of its symbols. Tests: typecheck 0, lint 0.
 - **R24 library tools: Done 2026-12-11 (PR #138, merged `03a3b1b`).** Stub pack release v0.4.0 ships 93
   `<Lib>.docs.json` files beside the packs (index `docs: {file, sha256}`; index categories are `{id, label, phase}`).
   `src/core/stubLibrary.js` + `src/mcp/libraryTools.js` add `list_libraries`, `find_library_symbol`, `get_library`,
