@@ -21,7 +21,7 @@
 const path = require('path');
 const vscode = require('vscode');
 const {
-    discoverInstalledLibraries, describeStore, addReferenceToPlcProj, referencedVersion, setReferenceVersion, isReferenced, isValidNamespace,
+    discoverInstalledLibraries, describeStore, addReferenceToPlcProj, removeReferenceFromPlcProj, referencedVersion, setReferenceVersion, isReferenced, isValidNamespace,
     maskXmlComments, xaeIsRunning, compareVersions
 } = require('../core/libraryReferences');
 const { parseLibraryReferences } = require('../lsp/plcprojRefs');
@@ -35,6 +35,8 @@ const COMMAND = 'tcToolkit.libraries.addReference';
 const SUGGEST_UPDATE_SETTING = 'suggestUpdateDefinitions';
 /** The context-menu command that re-pins a referenced library. */
 const CHANGE_VERSION_COMMAND = 'tcToolkit.libraries.changeVersion';
+/** The context-menu command that removes a referenced library. */
+const REMOVE_REFERENCE_COMMAND = 'tcToolkit.libraries.removeReference';
 
 /** @param {Object|null} map @returns {Array<Object>} */
 function projectList(map) {
@@ -423,21 +425,88 @@ async function addLibraryReference(deps = {}) {
 }
 
 /**
+ * Removes a library reference from the project that holds it (the reverse of *Add Library Reference…*).
+ * The library row in the PLC Libraries view names the reference; a modal confirmation names the project and
+ * what is removed before the `.plcproj` is edited.
+ * @param {{libraryProvider?: {activeFsPath?: string, refresh?: () => void}, getProjectMap?: () => Object|null}} deps
+ * @param {{kind?: string, entry?: {kind: 'placeholder'|'reference', include: string, title: string, company: string, version: string}}} [node]
+ * @returns {Promise<void>}
+ */
+async function removeLibraryReference(deps = {}, node) {
+    const entry = node && node.kind === 'library' ? node.entry : null;
+    if (!entry) {
+        vscode.window.showInformationMessage('Right-click a library in the PLC Libraries view to remove its reference.');
+        return;
+    }
+    const map = deps.getProjectMap ? deps.getProjectMap() : null;
+    const active = activeProject(map, (deps.libraryProvider && deps.libraryProvider.activeFsPath) || '');
+    const holders = [];
+    for (const candidate of active ? [active] : projectList(map)) {
+        try {
+            const document = await vscode.workspace.openTextDocument(vscode.Uri.file(candidate.plcprojPath));
+            const blocks = parseLibraryReferences(maskXmlComments(document.getText()));
+            if (blocks.some((block) => block.kind === entry.kind && block.include.trim() === entry.include)) holders.push({ project: candidate, document });
+        } catch {
+            // an unreadable project cannot be changed; the others still can
+        }
+    }
+    if (holders.length === 0) {
+        vscode.window.showWarningMessage(`No open PLC project references "${entry.title}".`);
+        return;
+    }
+    let holder = holders[0];
+    if (holders.length > 1) {
+        const picked = await vscode.window.showQuickPick(holders.map((candidate) => ({
+            label: projectLabel(candidate.project), description: candidate.project.plcprojPath, holder: candidate
+        })), { placeHolder: `PLC project to remove ${entry.title} from` });
+        if (!picked) return;
+        holder = picked.holder;
+    }
+    const { project, document } = holder;
+    const kindText = entry.kind === 'reference' ? 'the pinned LibraryReference' : 'the PlaceholderReference';
+    const running = await xaeIsRunning();
+    const message = `Remove ${entry.title} from ${project.name}? This removes ${kindText} "${entry.include}", any matching PlaceholderResolution override, and an ItemGroup left empty.`
+        + (running ? ' TwinCAT XAE is running: reload the project there before editing it in XAE.' : '');
+    const answer = await vscode.window.showWarningMessage(message, { modal: true }, 'Remove');
+    if (answer !== 'Remove') return;
+    let removed;
+    try {
+        const text = document.getText();
+        const result = removeReferenceFromPlcProj(text, { kind: entry.kind, include: entry.include });
+        removed = result.removed;
+        await writeDocumentText(document.uri, result.text);
+    } catch (e) {
+        vscode.window.showErrorMessage(`The reference was not removed: ${e instanceof Error ? e.message : String(e)}`);
+        return;
+    }
+    if (deps.libraryProvider && typeof deps.libraryProvider.refresh === 'function') deps.libraryProvider.refresh();
+    const parts = [`Removed ${entry.title} from ${project.name}`];
+    if (removed.overrides > 0) parts.push(`(${removed.overrides} matching override${removed.overrides === 1 ? '' : 's'})`);
+    if (removed.groups > 0) parts.push(`and ${removed.groups} empty ItemGroup${removed.groups === 1 ? '' : 's'}`);
+    const done = `${parts.join(' ')}.${running ? ' TwinCAT XAE is running: reload the project there before editing it in XAE.' : ''}`;
+    if (running) vscode.window.showWarningMessage(done);
+    else vscode.window.showInformationMessage(done);
+}
+
+/**
  * Registers the commands.
  * @param {import('vscode').ExtensionContext} context
  * @param {{libraryProvider?: Object, getProjectMap?: () => Object|null}} deps
  */
 function registerLibraryReferenceCommands(context, deps) {
     context.subscriptions.push(vscode.commands.registerCommand(COMMAND, () => addLibraryReference(deps)),
-        vscode.commands.registerCommand(CHANGE_VERSION_COMMAND, (node) => changeLibraryVersion(deps, node)));
+        vscode.commands.registerCommand(CHANGE_VERSION_COMMAND, (node) => changeLibraryVersion(deps, node)),
+        vscode.commands.registerCommand(REMOVE_REFERENCE_COMMAND, (node) => removeLibraryReference(deps, node)));
 }
 
 module.exports = {
     COMMAND,
     CHANGE_VERSION_COMMAND,
+    REMOVE_REFERENCE_COMMAND,
     registerLibraryReferenceCommands,
     addLibraryReference,
     changeLibraryVersion,
+    removeLibraryReference,
     reportReferenceWritten,
     groupInstalledLibraries,
     libraryPickItems,

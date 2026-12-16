@@ -230,6 +230,10 @@ Right-click a row for:
 - **Copy Namespace** / **Copy Qualified Name**.
 - **Change Library Version…** (on a library) — use another installed version, or `*` for the latest one. Only the
   version in the project's `.plcproj` changes (a pinned library's `*` is written `newest`, as XAE does), also where the project overrides a placeholder's version. Reload the project in XAE if it is open there.
+- **Remove Library Reference…** (on a library) — the reverse of *Add Library Reference…*: after a modal confirmation
+  naming the project and reference, removes its `PlaceholderReference`/`LibraryReference` block, a matching
+  `PlaceholderResolution` override and an `ItemGroup` left empty from the `.plcproj`, byte-preserving elsewhere.
+  Reload the project in XAE if it is open there.
 
 After a library is added or its version changed, the message offers **Update Library Definitions**, since the
 definitions on this machine may no longer match. *Don't show again* turns the offer off; the setting
@@ -280,7 +284,7 @@ it; an archive without one (copied into a folder of your own) may show less. If 
 new reference. Adding a reference never installs a library.
 
 The same operation is available to an AI agent as `add_library_reference` (see
-[Library tools](#library-tools)).
+[Library tools](#library-tools)); `remove_library_reference` removes a reference the same way.
 
 ### Install a library
 
@@ -800,6 +804,7 @@ Structured Text, and the answer says descriptions and links are not available.
 | `get_library_symbol` | One symbol's full declaration (inputs, outputs, types and defaults), the library version it describes where the stub pack says, and a link to the vendor's public documentation. |
 | `suggest_libraries` | Libraries ranked for a task such as "read a drive parameter over SoE", each marked as already referenced by your `.plcproj`, installed and still to add in XAE's Library Manager, or not installed (the installed state is unknown where the store cannot be read). A not-installed library's line also carries the `tcpkg install` command (or the `tcpkg list` term when its package is unknown) when `tcpkg` is located; otherwise a note says to set `tcToolkit.libraries.tcpkgPath`. |
 | `add_library_reference` | Adds an installed library to a project's `.plcproj` — an unpinned reference, or one pinned to an installed version — with the namespace. Installed libraries only; it never installs anything and never runs `tcpkg`. |
+| `remove_library_reference` | Removes a library reference from a project's `.plcproj` (its Include, title, placeholder or namespace): the reference block, a matching `PlaceholderResolution` override and an `ItemGroup` left empty. |
 
 Every answer about a library's contents says it comes from a stub: the declaration only, with no behaviour.
 
@@ -814,8 +819,8 @@ The stub-pack tools follow the same settings as unit tests: `tcToolkit.tests.lib
 `tcToolkit.libraries.managedLibrariesPath` and `tcToolkit.libraries.repositoryFolders`.
 `suggest_libraries` also reads `tcToolkit.libraries.tcpkgPath` and `tcToolkit.libraries.tcpkgInstallArgs`
 for the install command it prints (it never runs it). The stub-pack tools are
-read-only, and the only file they write is the pack cache; `add_library_reference` writes the `.plcproj` reference
-and refuses while that file has unsaved edits in the editor. Offline, the cached index and packs are used with a note.
+read-only, and the only file they write is the pack cache; `add_library_reference` and `remove_library_reference`
+write the `.plcproj` reference and refuse while that file has unsaved edits in the editor. Offline, the cached index and packs are used with a note.
 
 ### Safety
 
