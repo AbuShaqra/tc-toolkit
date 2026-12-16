@@ -58,6 +58,9 @@ const fakeRecords = {
     globals: []
 };
 const fakeDocs = local.docsForLocalStub('DemoLib', fakeStlib, 'x.library', fakeRecords);
+assert(fakeDocs.notice === local.LOCAL_STUB_NOTICE && /Generated locally by TC Toolkit/.test(local.LOCAL_STUB_NOTICE)
+    && /No license is granted/.test(local.LOCAL_STUB_NOTICE) && /Not affiliated with or endorsed by Beckhoff/.test(local.LOCAL_STUB_NOTICE),
+    'the local stub docs file carries the provenance/local-use notice');
 const fakeFb = fakeDocs.symbols.find((x) => x.name === 'FB_Demo');
 const fakeMethod = fakeDocs.symbols.find((x) => x.owner === 'FB_Demo' && x.name === 'Do');
 assert(fakeFb && fakeFb.summary === 'Demo doc.' && fakeMethod && fakeMethod.summary === 'Does it.',
@@ -88,6 +91,20 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         const off = await stubPacksFor(new Set(['DEMOLIB']), { cacheDir, indexUrl, mode: 'off', now: Date.now() });
         assert(off.files.size === 0, 'mode off uses no local pack');
 
+        // A local pack generated before the notice existed is stale even when its source is unchanged.
+        const staleSource = path.join(cacheDir, 'Stale.library');
+        fs.writeFileSync(staleSource, 'x');
+        const staleStat = fs.statSync(staleSource);
+        const staleDir = path.join(local.localStubsDir(cacheDir), 'StaleLib');
+        fs.mkdirSync(staleDir, { recursive: true });
+        fs.writeFileSync(path.join(staleDir, 'StaleLib.stlib'), JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [] }));
+        const staleMeta = path.join(staleDir, 'StaleLib.local.json');
+        const staleIdentity = { library: 'StaleLib', source: staleSource, identity: `${staleStat.size}:${staleStat.mtimeMs}`, generatedAt: 1 };
+        fs.writeFileSync(staleMeta, JSON.stringify(staleIdentity));
+        assert(local.localStubStale('StaleLib', cacheDir) === true, 'a local pack whose sidecar has no notice is stale');
+        fs.writeFileSync(staleMeta, JSON.stringify({ ...staleIdentity, notice: local.LOCAL_STUB_NOTICE }));
+        assert(local.localStubStale('StaleLib', cacheDir) === false, 'a local pack with the notice and current source is not stale');
+
         const store = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
         const speech = path.join(store, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');
         const compiler = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
@@ -101,11 +118,14 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
             if (res.ok) {
                 const pack = JSON.parse(fs.readFileSync(res.file, 'utf8'));
                 assert(pack.manifest.name === 'Tc3_Speech' && Array.isArray(pack.sources), 'the local pack is a .stlib with its manifest and source');
+                const meta = JSON.parse(fs.readFileSync(path.join(path.dirname(res.file), 'Tc3_Speech.local.json'), 'utf8'));
+                assert(meta.notice === local.LOCAL_STUB_NOTICE, 'the local pack sidecar carries the local-stub notice');
                 const docsFile = path.join(path.dirname(res.file), 'Tc3_Speech.docs.json');
                 assert(fs.existsSync(docsFile), 'the local pack also writes its <Lib>.docs.json beside the .stlib');
                 if (fs.existsSync(docsFile)) {
                     const docs = JSON.parse(fs.readFileSync(docsFile, 'utf8'));
                     const fb = docs.symbols.find((x) => x.name === 'FB_TextToSpeech');
+                    assert(docs.notice === local.LOCAL_STUB_NOTICE, 'the local pack docs file carries the local-stub notice');
                     assert(docs.formatVersion === 1 && docs.library === 'Tc3_Speech' && fb && fb.summary === 'Text to speech function block.',
                         'the local docs file carries the archive comment as the symbol summary');
                     assert(fb && String(fb.declaration).includes('FUNCTION_BLOCK FB_TextToSpeech'), 'the docs symbol carries its ST declaration');
@@ -116,11 +136,19 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                     const gotFb = got.docs && got.docs.symbols.find((x) => x.name === 'FB_TextToSpeech');
                     assert(gotFb && gotFb.summary === 'Text to speech function block.', 'the MCP catalog reads the local docs summaries');
                 }
-                const again = await local.ensureLocalStub('Tc3_Speech', {
+                const genOptions = {
                     cacheDir: outDir, libraryFile: speech, compilerPath: compiler, nodeCommand: process.execPath,
                     extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
-                });
+                };
+                const again = await local.ensureLocalStub('Tc3_Speech', genOptions);
                 assert(again.ok && !again.generated, 'a second call reuses the current local pack');
+                const metaFile = local.localMetaFile('Tc3_Speech', outDir);
+                const oldMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+                delete oldMeta.notice;
+                fs.writeFileSync(metaFile, JSON.stringify(oldMeta, null, 2));
+                const forced = await local.ensureLocalStub('Tc3_Speech', genOptions);
+                assert(forced.ok && forced.generated, 'a local pack whose sidecar lacks the notice is regenerated');
+                assert(JSON.parse(fs.readFileSync(metaFile, 'utf8')).notice === local.LOCAL_STUB_NOTICE, 'the regenerated sidecar carries the notice');
             }
             fs.rmSync(outDir, { recursive: true, force: true });
         } else {

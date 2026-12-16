@@ -1059,8 +1059,11 @@ How a test run uses them:
   kept in the local stubs library (`~/.tc-toolkit/library-stubs/local/<Library>/`). It is regenerated when the
   installed archive changes and is used like any pack by the view, completion, diagnostics and test runs.
   The archive's documentation comments are extracted too and written beside the pack as `<Library>.docs.json`,
-  so the MCP library tools show each symbol's summary. Libraries installed only as compiled archives are not
-  read this way.
+  so the MCP library tools show each symbol's summary. The pack's `<Library>.local.json` sidecar and its
+  `.docs.json` carry a notice that it was generated locally from the installed library, holds declarations only,
+  is not affiliated with or endorsed by Beckhoff Automation, grants no license to the underlying declarations,
+  and is for local compilation and unit tests on a PC only (not for a real controller or redistribution without
+  checking the vendor library's terms). Libraries installed only as compiled archives are not read this way.
 - The **TC Toolkit Tests** output names the packs a run used, and the ones that describe another version of the
   library than the project pins.
 
