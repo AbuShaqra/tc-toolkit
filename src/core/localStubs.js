@@ -10,7 +10,8 @@
  *
  * The declarations are emitted with empty bodies; no vendor comment text is copied. The bundled compiler
  * (a separate process) compiles the emitted ST to the `.stlib`. A `.local.json` sidecar beside the pack
- * records the source archive's identity so it is regenerated when the installed library changes.
+ * records the source archive's identity so it is regenerated when the installed library changes, and both
+ * the sidecar and the `.docs.json` carry the local-stub notice (provenance and local-use disclaimer).
  *
  * vscode-free: `stubPacks.js`, the extension and the tests all drive it under plain Node.
  */
@@ -35,6 +36,13 @@ const KEYWORDS = new Set([
     'GET', 'SET', 'PUBLIC', 'PRIVATE', 'PROTECTED', 'INTERNAL', 'ABSTRACT', 'FINAL', 'CONSTANT', 'RETAIN',
     'PERSISTENT', 'AT', 'REFERENCE', 'POINTER', 'STRING', 'WSTRING', 'REF', 'THIS', 'SUPER', 'OVERRIDE', 'IMPLEMENTS', 'TASK', 'CONFIGURATION', 'ACTION', 'TRANSITION', 'STEP', 'FROM', 'WITH', 'PROGRAM', 'VAR_INPUT', 'VAR_OUTPUT', 'VAR_IN_OUT', 'VAR_INST', 'VAR_TEMP', 'VAR_STAT', 'VAR_GLOBAL', 'VAR_EXTERNAL', 'END_VAR', 'END_TYPE', 'END_STRUCT', 'END_UNION', 'END_FUNCTION', 'END_FUNCTION_BLOCK', 'END_PROGRAM', 'END_INTERFACE', 'END_METHOD', 'END_PROPERTY', 'THEN', 'ELSE', 'ELSIF', 'FOR', 'IF', 'CASE', 'WHILE', 'REPEAT', 'UNTIL', 'RETURN', 'EXIT', 'CONTINUE'
 ]);
+/** The notice written into every generated local stub pack: provenance and a local-use disclaimer, not a license. */
+const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file installed on this machine. '
+    + 'Declarations only (names, types, parameters, default values); every function block, function and method has an empty body. '
+    + 'No license is granted to the underlying library declarations; the TC Toolkit license covers TC Toolkit itself, not this generated file. '
+    + 'Not affiliated with or endorsed by Beckhoff Automation. TwinCAT is a trademark of Beckhoff Automation GmbH & Co. KG. '
+    + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
+
 const memberName = (name) => (KEYWORDS.has(String(name).toUpperCase()) ? `${name}_` : String(name));
 const fieldType = (type) => (String(type || '').trim().toUpperCase() === 'BIT' ? 'BOOL' : String(type || '').trim());
 
@@ -228,7 +236,7 @@ function stubSource(library, records) {
  * @param {any} stlib The parsed `.stlib`.
  * @param {string} source The installed `.library` archive.
  * @param {{entries: Map<string, any>, globals: any[]}} records As `libraryFormat.recordsLibrary` returns with docs.
- * @returns {{formatVersion: number, library: string, description: string, symbols: Array<Object>}}
+ * @returns {{formatVersion: number, library: string, description: string, notice: string, symbols: Array<Object>}}
  */
 function docsForLocalStub(library, stlib, source, records) {
     const { stlibSymbols } = require('./stubLibrary');
@@ -260,7 +268,7 @@ function docsForLocalStub(library, stlib, source, records) {
         const summary = summaryOf(symbol);
         return { ...symbol, ...(summary ? { summary } : {}) };
     });
-    return { formatVersion: 1, library: String(library), description: '', symbols };
+    return { formatVersion: 1, library: String(library), description: '', notice: LOCAL_STUB_NOTICE, symbols };
 }
 
 /** Find the installed `.library` archive matching a referenced library name, with its title. */
@@ -416,7 +424,7 @@ async function ensureLocalStub(name, options = {}) {
     const identity = `${stat.size}:${stat.mtimeMs}`;
     try {
         const meta = JSON.parse(fs.readFileSync(localMetaFile(packName, cacheDir), 'utf8'));
-        if (fs.existsSync(file) && meta.source === source && meta.identity === identity) {
+        if (fs.existsSync(file) && meta.source === source && meta.identity === identity && meta.notice === LOCAL_STUB_NOTICE) {
             return { ok: true, file, generated: false, note: '' };
         }
     } catch {
@@ -475,7 +483,7 @@ async function ensureLocalStub(name, options = {}) {
                 // The docs file is an enrichment: a pack without it still works from its .stlib.
             }
             fs.writeFileSync(localMetaFile(packName, cacheDir), JSON.stringify({
-                library: packName, source, identity, generatedAt: options.now || Date.now()
+                library: packName, source, identity, generatedAt: options.now || Date.now(), notice: LOCAL_STUB_NOTICE
             }, null, 2));
             return { ok: true, file, generated: true, note: '' };
         } finally {
@@ -490,6 +498,7 @@ async function ensureLocalStub(name, options = {}) {
 function localStubStale(name, cacheDir = defaultCacheDir()) {
     try {
         const meta = JSON.parse(fs.readFileSync(localMetaFile(name, cacheDir), 'utf8'));
+        if (meta.notice !== LOCAL_STUB_NOTICE) return true;
         if (!fs.existsSync(localStubFile(name, cacheDir))) return true;
         const stat = fs.statSync(meta.source);
         return `${stat.size}:${stat.mtimeMs}` !== meta.identity;
@@ -527,6 +536,6 @@ function localDependencies(file) {
 }
 
 module.exports = {
-    stubSource, docsForLocalStub, ensureLocalStub, findInstalledLibrary, findInstalledLibraryInfo, scanLocalStubs, localDependencies,
+    LOCAL_STUB_NOTICE, stubSource, docsForLocalStub, ensureLocalStub, findInstalledLibrary, findInstalledLibraryInfo, scanLocalStubs, localDependencies,
     localStubsDir, localStubDir, localStubFile, localMetaFile, localStubStale, defaultCacheDir
 };
