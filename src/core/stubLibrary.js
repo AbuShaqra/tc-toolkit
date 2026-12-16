@@ -29,6 +29,7 @@ const {
     loadIndex, readCachedIndex, packFolder, ensurePack, ensureDocs,
     defaultCacheDir, DEFAULT_INDEX_URL, readablePack, stubLibraryVersion
 } = require('./stubPacks');
+const { scanLocalStubs, localDependencies } = require('./localStubs');
 
 /** The four folders every library symbol is listed under. */
 const FOLDERS = Object.freeze(['POU', 'DUT', 'GVL', 'ITF']);
@@ -778,6 +779,20 @@ async function loadCatalog(options = {}) {
                     entry
                 });
             }
+        }
+    }
+    if (!folder && mode !== 'off') {
+        for (const [upper, local] of scanLocalStubs(cacheDir)) {
+            if (libraries.some((l) => l.upper === upper)) continue;
+            const docsFile = path.join(local.dir, `${local.name}.docs.json`);
+            libraries.push({
+                name: local.name,
+                upper,
+                dependencies: localDependencies(local.file),
+                docsFile: fs.existsSync(docsFile) ? docsFile : '',
+                stlibFile: local.file,
+                entry: null
+            });
         }
     }
     libraries.sort((a, b) => a.name.localeCompare(b.name));

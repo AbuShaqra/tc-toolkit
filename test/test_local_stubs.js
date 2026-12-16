@@ -1,0 +1,137 @@
+/**
+ * @file test_local_stubs.js
+ * @description Local stub packs generated from installed `.library` archives (src/core/localStubs.js):
+ * the ST emitter, the compilation to a `.stlib` in the local stubs library, the local pack lookup in
+ * `stubPacksFor` and the catalog.
+ */
+
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const local = require('../src/core/localStubs');
+const { stubPacksFor } = require('../src/core/stubPacks');
+const { loadCatalog } = require('../src/core/stubLibrary');
+
+let errors = 0;
+function assert(cond, msg) {
+    if (cond) console.log(`[PASS] ${msg}`);
+    else { errors++; console.error(`[FAIL] ${msg}`); }
+}
+
+const records = {
+    entries: new Map([
+        ['FB_DEMO', {
+            name: 'FB_Demo', category: 'pou', hidden: false, internal: false,
+            record: {
+                name: 'FB_Demo', kind: 'FUNCTION_BLOCK', extends: null, implements: [],
+                inputs: [{ name: 'bGo', type: 'BOOL', default: 'FALSE', constant: false }],
+                outputs: [{ name: 'nCount', type: 'UINT', default: '', constant: false }],
+                in_out: [], returns: '', doc: 'vendor text must not be copied',
+                methods: [{ name: 'On', inputs: [], outputs: [], in_out: [], returns: 'BOOL', doc: 'vendor method text' }],
+                properties: [{ name: 'Count', type: 'UINT', get: true, set: true, doc: 'vendor property text' }]
+            }
+        }],
+        ['E_MODE', {
+            name: 'E_Mode', category: 'type', hidden: false, internal: false,
+            record: { name: 'E_Mode', kind: 'enum', base: 'UINT', extends: null, fields: [], values: [{ name: 'Idle', value: '0' }, { name: 'Run', value: '1' }] }
+        }],
+        ['ST_DEMO', {
+            name: 'ST_Demo', category: 'type', hidden: false, internal: false,
+            record: { name: 'ST_Demo', kind: 'struct', base: '', extends: null, values: [], fields: [{ name: 'x', type: 'LREAL', default: '0.0', constant: false }] }
+        }]
+    ]),
+    globals: [{ name: 'cOne', type: 'INT', value: '1', constant: true, list: 'GVL_Demo' }]
+};
+
+const st = local.stubSource('DemoLib', records);
+assert(st.includes('FUNCTION_BLOCK FB_Demo') && st.includes('END_FUNCTION_BLOCK'), 'emits a function block with an empty body');
+assert(st.includes('METHOD On_ : BOOL'), 'escapes a keyword member name (On_ )');
+assert(st.includes('PROPERTY Count : UINT') && st.includes('GET') && st.includes('SET'), 'emits a property with its accessors');
+assert(st.includes('TYPE E_Mode :') && st.includes('TYPE ST_Demo :') && st.includes('VAR_GLOBAL CONSTANT'), 'emits types and the global list');
+assert(!st.includes('vendor text') && !st.includes('vendor method') && !st.includes('vendor property'), 'copies no vendor comment text');
+
+const fakeStlib = { manifest: {}, sources: [{ source: 'FUNCTION_BLOCK FB_Demo\n    METHOD Do : BOOL\n    END_METHOD\nEND_FUNCTION_BLOCK\n' }] };
+const fakeRecords = {
+    entries: new Map([['FB_DEMO', { record: { doc: 'Demo doc.', methods: [{ name: 'Do', doc: 'Does it.' }], properties: [] } }]]),
+    globals: []
+};
+const fakeDocs = local.docsForLocalStub('DemoLib', fakeStlib, 'x.library', fakeRecords);
+const fakeFb = fakeDocs.symbols.find((x) => x.name === 'FB_Demo');
+const fakeMethod = fakeDocs.symbols.find((x) => x.owner === 'FB_Demo' && x.name === 'Do');
+assert(fakeFb && fakeFb.summary === 'Demo doc.' && fakeMethod && fakeMethod.summary === 'Does it.',
+    'docsForLocalStub maps record and method comments to the symbol summaries');
+
+function writeIndex(cacheDir, indexUrl, libraries = {}) {
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'index.json'), JSON.stringify({
+        indexUrl, fetchedAt: Date.now(), index: { formatVersion: 1, platform: 'twincat3', packVersion: '0.6.0', libraries }
+    }));
+}
+
+(async () => {
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tctk-local-stubs-'));
+    try {
+        const indexUrl = 'https://example.invalid/index.json';
+        writeIndex(cacheDir, indexUrl);
+        const demoDir = path.join(local.localStubsDir(cacheDir), 'DemoLib');
+        fs.mkdirSync(demoDir, { recursive: true });
+        const demoFile = path.join(demoDir, 'DemoLib.stlib');
+        fs.writeFileSync(demoFile, JSON.stringify({ manifest: { name: 'DemoLib', version: '0.1.0' }, dependencies: [] }));
+        const found = await stubPacksFor(new Set(['DEMOLIB']), { cacheDir, indexUrl, now: Date.now() });
+        assert(found.files.get('DEMOLIB') === demoFile && found.dirs.includes(demoDir), 'stubPacksFor uses a local stub pack for a library absent from the public index');
+        assert(found.used.includes('DemoLib') && found.notes.length === 0, 'the local pack is in used, with no note');
+
+        const catalog = await loadCatalog({ cacheDir, indexUrl, now: Date.now() });
+        assert(catalog.libraries.some((l) => l.name === 'DemoLib' && l.stlibFile === demoFile), 'the catalog lists the local stub pack');
+        const off = await stubPacksFor(new Set(['DEMOLIB']), { cacheDir, indexUrl, mode: 'off', now: Date.now() });
+        assert(off.files.size === 0, 'mode off uses no local pack');
+
+        const store = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
+        const speech = path.join(store, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');
+        const compiler = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
+        if (fs.existsSync(speech) && fs.existsSync(compiler)) {
+            const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tctk-local-gen-'));
+            const res = await local.ensureLocalStub('Tc3_Speech', {
+                cacheDir: outDir, libraryFile: speech, compilerPath: compiler, nodeCommand: process.execPath,
+                extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
+            });
+            assert(res.ok && res.generated && fs.existsSync(res.file), `ensureLocalStub compiles an installed .library into a local .stlib${res.ok ? '' : ` (${res.note})`}`);
+            if (res.ok) {
+                const pack = JSON.parse(fs.readFileSync(res.file, 'utf8'));
+                assert(pack.manifest.name === 'Tc3_Speech' && Array.isArray(pack.sources), 'the local pack is a .stlib with its manifest and source');
+                const docsFile = path.join(path.dirname(res.file), 'Tc3_Speech.docs.json');
+                assert(fs.existsSync(docsFile), 'the local pack also writes its <Lib>.docs.json beside the .stlib');
+                if (fs.existsSync(docsFile)) {
+                    const docs = JSON.parse(fs.readFileSync(docsFile, 'utf8'));
+                    const fb = docs.symbols.find((x) => x.name === 'FB_TextToSpeech');
+                    assert(docs.formatVersion === 1 && docs.library === 'Tc3_Speech' && fb && fb.summary === 'Text to speech function block.',
+                        'the local docs file carries the archive comment as the symbol summary');
+                    assert(fb && String(fb.declaration).includes('FUNCTION_BLOCK FB_TextToSpeech'), 'the docs symbol carries its ST declaration');
+                    writeIndex(outDir, 'https://example.invalid/local-index.json');
+                    const cat = await loadCatalog({ cacheDir: outDir, indexUrl: 'https://example.invalid/local-index.json', now: Date.now() });
+                    const localLib = cat.libraries.find((l) => l.name === 'Tc3_Speech');
+                    const got = localLib ? await cat.docsOf(localLib) : { docs: null };
+                    const gotFb = got.docs && got.docs.symbols.find((x) => x.name === 'FB_TextToSpeech');
+                    assert(gotFb && gotFb.summary === 'Text to speech function block.', 'the MCP catalog reads the local docs summaries');
+                }
+                const again = await local.ensureLocalStub('Tc3_Speech', {
+                    cacheDir: outDir, libraryFile: speech, compilerPath: compiler, nodeCommand: process.execPath,
+                    extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
+                });
+                assert(again.ok && !again.generated, 'a second call reuses the current local pack');
+            }
+            fs.rmSync(outDir, { recursive: true, force: true });
+        } else {
+            console.log('[SKIP] no installed Tc3_Speech .library or bundled compiler (generation test)');
+        }
+    } finally {
+        fs.rmSync(cacheDir, { recursive: true, force: true });
+    }
+    if (errors > 0) {
+        console.error(`\n${errors} local-stub assertion(s) failed.`);
+        process.exit(1);
+    }
+    console.log('\nAll local-stub assertions passed.');
+})();
