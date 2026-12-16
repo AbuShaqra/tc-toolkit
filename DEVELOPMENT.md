@@ -628,7 +628,8 @@ src/
                         cross-file updates staged through renameTransaction and written as ONE
                         WorkspaceEdit with the .plcproj entry and the file move, so one undo restores
                         it all) + TC Toolkit: Undo Last Rename (runs `undo` from a text editor)
-    libraryCommands     "PLC Libraries" commands (refresh, insert, copy, Update Library Definitions)
+    libraryCommands     "PLC Libraries" commands (refresh, insert, copy, Update Library Definitions:
+                        installed .library archives first, XAE shell for compiled/other libraries)
     libraryReferenceCommands  R25 phase 1 *Add Library Reference…* (`tcToolkit.libraries.addReference`):
                         installed libraries from core/libraryReferences, the active file's project (else
                         the only one, else a QuickPick), a library (one row each, grouped by vendor:
@@ -1036,6 +1037,10 @@ src/
                         files/directories, moves and removes applied in staging order, undone in reverse
                         on the first failure (verify-before-write, verify-before-restore); removes are
                         not undoable, so they are staged last
+    libraryArchiveSignatures  Update Library Definitions from installed .library archives: records ->
+                        signature XML (functions, FB I/O, interfaces, type names, enums as self-typed
+                        VarGlobal lists, globals), .plcproj reference resolution and archive matching,
+                        merging with an XAE dump when compiled libraries still need XAE
     mcpConfig           R16 phase 5: the shared folder (~/.tc-toolkit/mcp, or TC_TOOLKIT_MCP_DIR), config.json
                         (install path, version, writing window, settings — settingsForConfig: the XAE gate
                         from the user scope only, other keys only when set), the self-contained launcher
