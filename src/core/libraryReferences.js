@@ -942,6 +942,85 @@ function setReferenceVersion(xml, reference, version) {
 }
 
 /**
+ * Removes a library reference from a `.plcproj`'s text: its `<PlaceholderReference>` or
+ * `<LibraryReference>` block, a matching `<PlaceholderResolution>` override, and an `ItemGroup` left empty.
+ * The bytes outside the removed ranges are unchanged; XML comments are never matched (and a group holding
+ * a comment is not considered empty).
+ * @param {string} xml The BOM-less `.plcproj` text.
+ * @param {{kind?: 'placeholder'|'reference', include: string}} reference The reference as the project spells it.
+ * @returns {{text: string, removed: {references: number, overrides: number, groups: number}}}
+ * @throws {CoreError} `not-found` when the project does not reference it, `bad-argument` for an empty include.
+ */
+function removeReferenceFromPlcProj(xml, reference) {
+    const text = String(xml || '');
+    const include = String((reference && reference.include) || '').trim();
+    const kind = reference && reference.kind;
+    if (!include) throw new CoreError('bad-argument', 'A reference to remove is required.');
+    const masked = maskXmlComments(text);
+    /** @type {Array<{start: number, end: number}>} */
+    const ranges = [];
+    const expandLine = (start, end) => {
+        const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+        if (/^[ \t]*$/.test(text.slice(lineStart, start))) {
+            let lineEnd = text.indexOf('\n', end);
+            if (lineEnd < 0) lineEnd = text.length;
+            else lineEnd += 1;
+            if (/^[ \t]*\r?\n?$/.test(text.slice(end, lineEnd))) return { start: lineStart, end: lineEnd };
+        }
+        return { start, end };
+    };
+    let references = 0;
+    let overrides = 0;
+    let groups = 0;
+    const elemRe = /<(PlaceholderReference|LibraryReference)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/g;
+    for (const m of masked.matchAll(elemRe)) {
+        const k = m[1] === 'PlaceholderReference' ? 'placeholder' : 'reference';
+        const inc = /\bInclude\s*=\s*"([^"]*)"/i.exec(m[2] || '');
+        const spelled = inc ? inc[1] : '';
+        if (spelled.trim() !== include) continue;
+        if (kind && k !== kind) continue;
+        ranges.push(expandLine(m.index, m.index + m[0].length));
+        references++;
+    }
+    const overrideRe = /<PlaceholderResolution\b[^>]*?\bInclude\s*=\s*"([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/PlaceholderResolution>)/g;
+    for (const m of masked.matchAll(overrideRe)) {
+        if (String(m[1]).trim() !== include) continue;
+        ranges.push(expandLine(m.index, m.index + m[0].length));
+        overrides++;
+    }
+    if (references === 0) throw new CoreError('not-found', `The project does not reference "${include}" any more.`);
+    const groupRe = /<ItemGroup\b[^>]*>[\s\S]*?<\/ItemGroup>/g;
+    for (const g of masked.matchAll(groupRe)) {
+        const gs = g.index;
+        const ge = gs + g[0].length;
+        const inside = ranges.filter((r) => r.start >= gs && r.end <= ge).sort((a, b) => a.start - b.start);
+        if (inside.length === 0) continue;
+        let remaining = '';
+        let pos = gs;
+        for (const r of inside) {
+            if (r.start > pos) remaining += text.slice(pos, r.start);
+            pos = Math.max(pos, r.end);
+        }
+        if (pos < ge) remaining += text.slice(pos, ge);
+        const content = remaining.replace(/^<ItemGroup\b[^>]*>/, '').replace(/<\/ItemGroup>\s*$/, '');
+        if (content.trim() === '') {
+            ranges.push(expandLine(gs, ge));
+            groups++;
+        }
+    }
+    ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+    const merged = [];
+    for (const r of ranges) {
+        const last = merged[merged.length - 1];
+        if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
+        else merged.push({ ...r });
+    }
+    let next = text;
+    for (const { start, end } of [...merged].reverse()) next = next.slice(0, start) + next.slice(end);
+    return { text: next, removed: { references, overrides, groups } };
+}
+
+/**
  * Adds a reference to a `.plcproj` file, preserving its BOM and refusing a file that changed while it
  * was being read. Thin wrapper over `fsio.editTextFile`.
  * @param {string} file Absolute `.plcproj` path.
@@ -1008,6 +1087,7 @@ module.exports = {
     addReferenceToFile,
     referencedVersion,
     setReferenceVersion,
+    removeReferenceFromPlcProj,
     isReferenced,
     xaeIsRunning,
     compareVersions,

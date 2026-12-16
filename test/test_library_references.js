@@ -18,7 +18,7 @@ const {
     metadataFromStrings, libraryMetadata, folderMetadata, detectManagedLibraries,
     discoverInstalledLibraries, installedLibraryKnowledge, clearInstalledKnowledgeCache,
     describeStore, isValidNamespace, maskXmlComments, compareVersions,
-    referenceBlock, addReferenceToPlcProj, addReferenceToFile, referencedVersion, setReferenceVersion, isReferenced, xaeIsRunning,
+    referenceBlock, addReferenceToPlcProj, addReferenceToFile, referencedVersion, setReferenceVersion, removeReferenceFromPlcProj, isReferenced, xaeIsRunning,
     clearMetadataCache, __metadataStats, MAX_ARCHIVE_BYTES
 } = require('../src/core/libraryReferences');
 const { parseProjectInfo } = require('../src/core/libraryProjectInfo');
@@ -32,7 +32,7 @@ Module._load = function (request) {
     return realLoad.apply(this, arguments);
 };
 const {
-    addLibraryReference, changeLibraryVersion, reportReferenceWritten, groupInstalledLibraries, libraryPickItems, versionChoices, activeProject, projectList, rootsFromSettings
+    addLibraryReference, changeLibraryVersion, removeLibraryReference, reportReferenceWritten, groupInstalledLibraries, libraryPickItems, versionChoices, activeProject, projectList, rootsFromSettings
 } = require('../src/commands/libraryReferenceCommands');
 
 let errors = 0;
@@ -710,6 +710,36 @@ async function updateOfferTests() {
     assert(running.kind === 'warning' && /^Added X\. TwinCAT XAE is running: reload/.test(running.text) && running.buttons.length === 3, 'an open XAE makes it one warning, with the same buttons');
 }
 
+/** Removing a reference: the block, its override and an ItemGroup left empty, byte-preserving elsewhere. */
+function removalTests() {
+    const refused = (fn, code) => { try { fn(); return false; } catch (e) { return e && e.code === code; } };
+    const empty = plcproj('');
+    const single = plcproj(referenceXml('Existing', 'ExistingNS'));
+    const removed = removeReferenceFromPlcProj(single, { kind: 'placeholder', include: 'Existing' });
+    assert(removed.removed.references === 1 && removed.text === empty, 'a sole PlaceholderReference and its empty ItemGroup are removed, leaving the file as before the add');
+    const withOverride = single.replace('</Project>', '  <ItemGroup>\r\n    <PlaceholderResolution Include="Existing">\r\n      <Resolution>Existing, 1.0.0 (Acme)</Resolution>\r\n    </PlaceholderResolution>\r\n  </ItemGroup>\r\n</Project>');
+    const cleaned = removeReferenceFromPlcProj(withOverride, { kind: 'placeholder', include: 'Existing' });
+    assert(cleaned.removed.references === 1 && cleaned.removed.overrides === 1 && cleaned.removed.groups === 2 && cleaned.text === empty,
+        'a matching PlaceholderResolution override and both emptied ItemGroups are removed too');
+    const two = plcproj(referenceXml('Existing', 'ExistingNS') + pinnedXml('Pinned', '1.2.3', 'Acme', 'PinnedNS'));
+    const kept = removeReferenceFromPlcProj(two, { kind: 'placeholder', include: 'Existing' });
+    assert(kept.text === plcproj(pinnedXml('Pinned', '1.2.3', 'Acme', 'PinnedNS')), 'a group holding another reference keeps it, byte for byte');
+    const unpinned = removeReferenceFromPlcProj(two, { kind: 'reference', include: 'Pinned,1.2.3,Acme' });
+    assert(unpinned.text === single && unpinned.removed.references === 1, 'a pinned LibraryReference is removed by its Include and leaves the other in place');
+    const inline = '<Project><ItemGroup><PlaceholderReference Include="A"><Namespace>A</Namespace></PlaceholderReference></ItemGroup><ItemGroup><Compile Include="x" /></ItemGroup></Project>';
+    assert(removeReferenceFromPlcProj(inline, { kind: 'placeholder', include: 'A' }).text === '<Project><ItemGroup><Compile Include="x" /></ItemGroup></Project>',
+        'an inline group emptied by the removal goes too');
+    const commented = '<Project>\r\n  <!-- <PlaceholderReference Include="A"><Namespace>A</Namespace></PlaceholderReference> -->\r\n</Project>';
+    assert(refused(() => removeReferenceFromPlcProj(commented, { kind: 'placeholder', include: 'A' }), 'not-found')
+        && refused(() => removeReferenceFromPlcProj(single, { kind: 'placeholder', include: 'Gone' }), 'not-found')
+        && refused(() => removeReferenceFromPlcProj(single, { kind: 'placeholder', include: '' }), 'bad-argument'),
+        'a commented-out or absent reference is refused, never removed from a comment');
+    const commentedGroup = single.replace('</Project>', '  <ItemGroup>\r\n    <!-- keep -->\r\n    <PlaceholderResolution Include="Existing"><Resolution>Existing, 1.0.0 (Acme)</Resolution></PlaceholderResolution>\r\n  </ItemGroup>\r\n</Project>');
+    const keptComment = removeReferenceFromPlcProj(commentedGroup, { kind: 'placeholder', include: 'Existing' });
+    assert(keptComment.removed.groups === 1 && keptComment.text.includes('<!-- keep -->') && !keptComment.text.includes('PlaceholderResolution Include="Existing"'),
+        'a group holding a comment keeps the comment (only the emptied reference group goes)');
+}
+
 /** The command itself, with the picks answered: what reaches the `.plcproj`. */
 async function commandTests() {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-librefs-command-'));
@@ -777,6 +807,28 @@ async function commandTests() {
             `a reference that became another library while picking is left alone (${stopped.failure})`);
         assert([pinned, latest, repinned, unpinned, freed].every((result) => result.failure === ''), 'and none of the other runs reported an error');
         assert((await run('nothing', row('placeholder', 'Acme_Holder', '*'), latest.text)).text === latest.text, 'cancelling writes nothing');
+        // Removing a reference through the command: a modal confirmation naming the project and reference.
+        let modal = null;
+        let refreshed = false;
+        Object.assign(vscodeStub, {
+            window: {
+                ...vscodeStub.window,
+                showWarningMessage: async (message, options, action) => { modal = { message, options, action }; return 'Remove'; },
+                showInformationMessage: async () => undefined
+            }
+        });
+        const start = latest.text;
+        const holderDoc = { uri: { fsPath: file }, getText: () => start, lineCount: 1, lineAt: () => ({ range: { end: 0 } }), save: async () => true };
+        let afterRemove = start;
+        Object.assign(vscodeStub.workspace, {
+            openTextDocument: async () => holderDoc,
+            applyEdit: async (edit) => { afterRemove = edit.next; return true; }
+        });
+        await removeLibraryReference({ libraryProvider: { refresh: () => { refreshed = true; } }, getProjectMap: () => ({ projects: new Map([['k', { name: 'Demo', plcprojPath: file }]]), projectFor: () => null, get: () => null }) },
+            row('placeholder', 'Acme_Holder', '*'));
+        assert(modal && modal.options && modal.options.modal === true && modal.action === 'Remove' && /Remove Acme Title from Demo\?/.test(modal.message) && /PlaceholderReference "Acme_Holder"/.test(modal.message),
+            'Remove Library Reference asks in a modal confirmation naming the project and the reference');
+        assert(afterRemove === plcproj('') && refreshed, 'confirming removes the reference and refreshes the view');
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }
@@ -795,6 +847,7 @@ async function commandTests() {
     await xaeTests();
     uiHelpers();
     await updateOfferTests();
+    removalTests();
     await commandTests();
     if (errors > 0) {
         console.error(`\n${errors} failure(s)`);

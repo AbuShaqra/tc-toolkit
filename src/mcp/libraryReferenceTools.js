@@ -19,7 +19,8 @@ const { CoreError } = require('../core/errors');
 const { editTextFile } = require('../core/fsio');
 const { readServerSettings } = require('./settings');
 const { mcpDir, readMcpConfig } = require('../core/mcpConfig');
-const { discoverInstalledLibraries, describeStore, addReferenceToPlcProj, isValidNamespace, compareVersions } = require('../core/libraryReferences');
+const { discoverInstalledLibraries, describeStore, addReferenceToPlcProj, removeReferenceFromPlcProj, maskXmlComments, isValidNamespace, compareVersions } = require('../core/libraryReferences');
+const { parseLibraryReferences } = require('../lsp/plcprojRefs');
 const { selectProjects, displayPath } = require('./scope');
 const { stateDir } = require('../core/unsavedEdits');
 const { refuseUnsaved, refuseLinks } = require('./writeTools');
@@ -204,6 +205,69 @@ function createLibraryReferenceTools(env) {
                     ...(storeReport.length > 0 ? ['', ...storeReport] : [])
                 ];
                 return lines.join('\n');
+            }
+        },
+        {
+            name: 'remove_library_reference',
+            description: 'Removes a library reference from a PLC project\'s .plcproj: its PlaceholderReference or LibraryReference block, a matching PlaceholderResolution override, and an ItemGroup left empty. Everything outside the removed text is preserved; refused while the .plcproj has unsaved edits in the editor.',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    project: { type: 'string', description: 'Project name from list_projects, or its .plcproj path. Required when the root holds several projects.' },
+                    library: { type: 'string', description: 'The referenced library: its Include, title, placeholder or namespace (case-insensitive).' }
+                },
+                required: ['library'],
+                additionalProperties: false
+            },
+            run: async (args, ctx) => {
+                if (ctx.cancelled()) return 'Cancelled.';
+                if (typeof args.library !== 'string' || args.library.trim() === '') throw new CoreError('bad-argument', '`library` is required.');
+                const root = await env.root();
+                const selected = selectProjects(root, (await env.projects()).projects, args.project);
+                if (selected.length === 0) throw new CoreError('no-project', `No PLC project under ${root}.`);
+                if (selected.length > 1) {
+                    throw new CoreError('no-project', `The root holds ${selected.length} PLC projects; pass project (${selected.map((project) => project.name).join(', ')}).`);
+                }
+                const project = selected[0];
+                refuseLinks(root, project.plcprojPath);
+                const unsavedDir = env.unsavedDir ? env.unsavedDir() : stateDir();
+                refuseUnsaved(root, unsavedDir, [{ path: project.plcprojPath }]);
+                if (ctx.cancelled()) return 'Cancelled.';
+                const wanted = args.library.trim().toLowerCase();
+                let removed = null;
+                let reference = null;
+                let changed;
+                try {
+                    const result = editTextFile(project.plcprojPath, (text) => {
+                        const blocks = parseLibraryReferences(maskXmlComments(text));
+                        const matches = blocks.filter((block) => {
+                            const names = [block.include, String(block.include || '').split(',')[0], String(block.resolution || '').split(',')[0],
+                                String(block.override || '').split(',')[0], block.namespace, ...(block.namespaces || [])];
+                            return names.some((name) => String(name || '').trim().toLowerCase() === wanted);
+                        });
+                        const distinct = [...new Map(matches.map((block) => [`${block.kind}:${block.include}`, block])).values()];
+                        if (distinct.length === 0) throw new CoreError('not-found', `The project does not reference "${args.library}".`);
+                        if (distinct.length > 1) {
+                            throw new CoreError('ambiguous-reference', `"${args.library}" matches ${distinct.length} references: ${distinct.map((block) => block.include).join(', ')}; pass the exact Include.`);
+                        }
+                        reference = distinct[0];
+                        const out = removeReferenceFromPlcProj(text, { kind: reference.kind, include: reference.include });
+                        removed = out.removed;
+                        return out.text;
+                    });
+                    changed = result.changed;
+                } catch (error) {
+                    if (error instanceof CoreError) throw error;
+                    throw new CoreError('write-failed', `${displayPath(root, project.plcprojPath)} could not be written (${error instanceof Error ? error.message : String(error)}).`, project.plcprojPath);
+                }
+                const tag = reference.kind === 'reference' ? 'LibraryReference' : 'PlaceholderReference';
+                return [
+                    `${changed ? 'Removed' : 'Already up to date:'} ${reference.include} from ${displayPath(root, project.plcprojPath)}.`,
+                    `Reference: <${tag} Include="${reference.include}">.`,
+                    `Removed: ${removed ? removed.references : 0} reference(s), ${removed ? removed.overrides : 0} matching override(s), ${removed ? removed.groups : 0} empty ItemGroup(s).`,
+                    '',
+                    'Reload the project in XAE if it is open.'
+                ].join('\n');
             }
         }
     ];

@@ -99,6 +99,7 @@
     "onCommand:tcToolkit.tests.open",
     "onCommand:tcToolkit.libraries.addReference",
     "onCommand:tcToolkit.libraries.changeVersion",
+    "onCommand:tcToolkit.libraries.removeReference",
     "onCommand:tcToolkit.libraries.installLibrary"
   ],
   "contributes": {
@@ -584,6 +585,11 @@
         "category": "TC Toolkit"
       },
       {
+        "command": "tcToolkit.libraries.removeReference",
+        "title": "Remove Library Reference…",
+        "category": "TC Toolkit"
+      },
+      {
         "command": "tcToolkit.libraries.installLibrary",
         "title": "Install Library…",
         "category": "TC Toolkit",
@@ -752,6 +758,10 @@
           "when": "false"
         },
         {
+          "command": "tcToolkit.libraries.removeReference",
+          "when": "false"
+        },
+        {
           "command": "twincat.addGetAccessor",
           "when": "false"
         },
@@ -811,6 +821,11 @@
           "command": "tcToolkit.libraries.changeVersion",
           "when": "view == twincatLibraries && viewItem == 'twincatLibrary'",
           "group": "twincat_3_reference@1"
+        },
+        {
+          "command": "tcToolkit.libraries.removeReference",
+          "when": "view == twincatLibraries && viewItem == 'twincatLibrary'",
+          "group": "twincat_3_reference@2"
         },
         {
           "command": "twincat.copyLibraryNamespace",

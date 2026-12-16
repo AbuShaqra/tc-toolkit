@@ -633,7 +633,10 @@ src/
                         installed libraries from core/libraryReferences, the active file's project (else
                         the only one, else a QuickPick), a library (one row each, grouped by vendor:
                         libraryPickItems) / version / namespace pick; *Change Library Version…*
-                        (`tcToolkit.libraries.changeVersion`, on a library's row) re-pins a referenced one
+                        (`tcToolkit.libraries.changeVersion`, on a library's row) re-pins a referenced one;
+                        *Remove Library Reference…* (`tcToolkit.libraries.removeReference`, on a library's
+                        row) removes its block, matching PlaceholderResolution and emptied ItemGroup
+                        through core's removeReferenceFromPlcProj after a modal confirmation;
                         through core's referencedVersion (an override in <PlaceholderResolution>
                         decides; a form it does not read is refused) and setReferenceVersion, which
                         changes only the version text. Both end in reportReferenceWritten, whose message
