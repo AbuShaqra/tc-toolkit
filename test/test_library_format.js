@@ -43,9 +43,16 @@ const lib = {
         object: { fields: { Interface: { fields: { TextDocument: { fields: { TextBlobForSerialisation: 'TYPE E_A : ( A := 0, B ) UINT; END_TYPE' } } } } } }
     }]])
 };
+lib.nodes.set('t2', {
+    guid: 't2',
+    meta: { Guid: 't2', ParentGuid: '00000000-0000-0000-0000-000000000000', TypeGuid: '2db5746d-d284-4425-9f7f-2663a34b0ebc', Name: 'ST_HiddenField' },
+    object: { fields: { Interface: { fields: { TextDocument: { fields: { TextBlobForSerialisation: "TYPE ST_HiddenField :\nSTRUCT\n  a : INT;\n  {attribute 'hide'}\n  _reserved : UINT;\nEND_STRUCT\nEND_TYPE" } } } } } }
+});
 const rec = lf.recordsLibrary(lib);
 assert(rec.entries.get('E_A').record.values.length === 2 && rec.entries.get('E_A').record.values[1].value === '1',
     'builds records for an enum with implicit values');
+assert(rec.entries.get('ST_HIDDENFIELD').record.fields.length === 1 && rec.entries.get('ST_HIDDENFIELD').record.fields[0].name === 'a',
+    'leaves out a field marked hide');
 
 const STORE = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
 const speech = path.join(STORE, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');

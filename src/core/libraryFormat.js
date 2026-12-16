@@ -777,7 +777,7 @@ class StDeclarationParser {
         if (this.toks[this.i] && this.toks[this.i].value === ';') this.eat();
         const trailing = this.takeTrailing();
         const doc = stDoc((lead.comments || []).length ? lead.comments : trailing);
-        return names.map((name) => ({ name, type, default: def, constant: Boolean(constant), doc }));
+        return names.map((name) => ({ name, type, default: def, constant: Boolean(constant), doc, pragmas: lead.pragmas || [] }));
     }
 
     /** The VAR…END_VAR sections that follow a POU/method header. */
@@ -1119,6 +1119,9 @@ function recordsLibrary(lib, options = {}) {
         if (docs) row.doc = r.doc || '';
         return row;
     };
+    // A field, parameter or global marked {attribute 'hide'} is not in XAE's public signature: leave it out.
+    const visible = (r) => !stPragmaAttrs(r.pragmas || []).has('hide');
+    const rowsOut = (rows) => (rows || []).filter(visible).map(rowOut);
     const memberOf = (node) => {
         const p = parsed.get(node);
         if (!p || !p.decl) return null;
@@ -1130,9 +1133,9 @@ function recordsLibrary(lib, options = {}) {
             if (!IDENT.test(d.name) || !OPEN_METHOD({ name: d.name })) return null;
             const m = {
                 name: d.name,
-                inputs: d.sections.inputs.map(rowOut),
-                outputs: d.sections.outputs.map(rowOut),
-                in_out: d.sections.in_out.map(rowOut),
+                inputs: rowsOut(d.sections.inputs),
+                outputs: rowsOut(d.sections.outputs),
+                in_out: rowsOut(d.sections.in_out),
                 returns: d.returns || '',
             };
             if (docs) m.doc = d.doc || '';
@@ -1182,9 +1185,9 @@ function recordsLibrary(lib, options = {}) {
                 kind: decl.kind,
                 extends: decl.extends || null,
                 implements: decl.implements || [],
-                inputs: decl.sections.inputs.map(rowOut),
-                outputs: decl.sections.outputs.map(rowOut),
-                in_out: decl.sections.in_out.map(rowOut),
+                inputs: rowsOut(decl.sections.inputs),
+                outputs: rowsOut(decl.sections.outputs),
+                in_out: rowsOut(decl.sections.in_out),
                 returns: decl.kind === 'FUNCTION' ? (decl.returns || '') : '',
                 methods: members.methods.filter(OPEN_METHOD),
                 properties: members.properties.filter((pr) => IDENT.test(pr.name)),
@@ -1203,7 +1206,7 @@ function recordsLibrary(lib, options = {}) {
             } else if (decl.shape === 'struct' || decl.shape === 'union') {
                 record = {
                     name: decl.name, kind: decl.shape, base: '', extends: decl.extends || null,
-                    fields: decl.fields.map(rowOut), values: [],
+                    fields: rowsOut(decl.fields), values: [],
                 };
             } else {
                 record = { name: decl.name, kind: 'alias', base: decl.base, extends: null, fields: [], values: [] };
@@ -1219,7 +1222,7 @@ function recordsLibrary(lib, options = {}) {
             if (flags.hidden) continue;
             const listDoc = docs ? decl.doc || '' : '';
             for (const v of decl.vars) {
-                if (!IDENT.test(v.name)) continue;
+                if (!IDENT.test(v.name) || !visible(v)) continue;
                 const row = { name: v.name, type: v.type, value: v.default || '', constant: Boolean(v.constant), list: name, list_is_page_title: false };
                 if (docs) { row.doc = v.doc || ''; row.listDoc = listDoc; }
                 globals.push(row);
