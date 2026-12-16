@@ -554,6 +554,15 @@ function activate(context) {
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument(async e => {
             const extName = path.extname(e.fileName).toLowerCase();
+            if (extName === '.plcproj') {
+                // A .plcproj saved in the editor (Add Library Reference…, a manual edit, or XAE writing
+                // through the open document) changes the project's libraries: re-read them here rather
+                // than relying on the generic file watcher's event for an editor save. Until the
+                // reindex and the matching setLibraryStubs run, a newly added library's namespace and
+                // symbols are missing from completion.
+                refreshProjectStructureFor(e.uri);
+                return;
+            }
             if (TWINCAT_WATCH_EXTS.has(extName)) {
                 treeProvider.refresh();
                 await indexFileOnLsp(e.uri);
