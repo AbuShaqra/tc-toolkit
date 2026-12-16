@@ -41,9 +41,9 @@ this way, **fully restart VS Code**.
 - **VS Code** `^1.67.0` — nothing else for editing, the explorers and the language support.
 - **Node.js 22 or newer** for *Build Project* — found by itself (VS Code's own runtime is enough when
   it is Node.js 22+); otherwise install it or set `tcToolkit.compiler.nodePath`.
-- **Windows with TwinCAT XAE** (and Windows PowerShell) for *Update Library Definitions* and *Build
-  and Activate through XAE*; **TwinCAT XAE or XAR** on this PC for online monitoring (or direct mode
-  without TwinCAT).
+- **TwinCAT XAE** for *Update Library Definitions* when a referenced library is not installed as a
+  `.library` archive (Windows and Windows PowerShell), and for *Build and Activate through XAE*;
+  **TwinCAT XAE or XAR** on this PC for online monitoring (or direct mode without TwinCAT).
 - Optional: **g++ 7 or later** for *Build with g++*, and Microsoft's **C/C++** extension for
   IntelliSense on the generated C++.
 
@@ -67,7 +67,7 @@ Each heading links to its section of the user guide.
 - **[PLC Libraries explorer](docs/user-guide.md#plc-libraries-explorer)** — every referenced library
   by its ST namespace, its types, members and methods, with *Insert Definition at Cursor*.
   **[Update Library Definitions](docs/user-guide.md#update-library-definitions)** exports library
-  signatures from XAE once.
+  signatures from installed `.library` archives, or from XAE for compiled libraries.
 - **[Structured Text language support](docs/user-guide.md#structured-text-language-support)** —
   context-aware completion, conservative diagnostics, Go to Definition, Find References (the **PLC
   References** panel), pragma support and hover, structural folding.

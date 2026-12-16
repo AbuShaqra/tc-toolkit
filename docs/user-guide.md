@@ -250,9 +250,10 @@ They are declarations without any code, and may leave out an input or output who
 **A library known only in part** (the `.tmc` from a build lists just the types your project uses) gets what is
 missing from its stub pack: its row says **part stub**, each added type says **stub**, and a type that only gained
 rows says **part stub**, with **stub** on each added row. A stub never replaces a definition that is known. After
-[Update Library Definitions](#update-library-definitions), the types and parameters are XAE's own, and the stub adds
-only what XAE's export leaves out: struct fields, enum values, methods and properties. Your local definitions show at
-once; the stubs follow when they are downloaded.
+[Update Library Definitions](#update-library-definitions), the types and parameters come from the signatures
+dump (XAE's export, or the installed `.library` archive's declarations), and the stub adds only what it leaves out:
+struct fields, enum values, methods and properties. Your local definitions show at once; the stubs follow when they
+are downloaded.
 
 The view re-indexes itself when the `.plcproj` changes, so a library added in TwinCAT appears without
 a reload.
@@ -314,23 +315,31 @@ changes nothing.
 
 ## Update Library Definitions
 
-> ### ⚠️ Requires a TwinCAT XAE installation
+> ### ⚠️ TwinCAT XAE is needed only when a library is not an installed `.library` archive
 >
-> It drives your installed TwinCAT once to export data that exists nowhere else on disk. On a
-> machine without TwinCAT the command says so and changes nothing — the editor, the explorers, the
-> language support and *Build Project* keep working offline.
+> Libraries installed as `.library` archives are read directly by the toolkit: a project that
+> references only those updates its definitions offline, with no TwinCAT. For any referenced library
+> installed as a compiled archive (or not installed as a `.library` archive), the command drives your
+> installed TwinCAT once to export what only it holds. On a machine without TwinCAT it says so and
+> changes nothing — the editor, the explorers, the language support and *Build Project* keep working
+> offline.
 
 The toolbar button at the top of the Libraries view enriches what the toolkit knows about your
 libraries: **function parameter and return signatures, the inputs/outputs of function blocks your
-project has not used yet, and global constants** — none of which can be read from the library files
-themselves. Only TwinCAT can export them, so this one command drives your installed TwinCAT once to
-dump them into a `library-signatures.xml` in the workspace, which the extension then indexes offline.
+project has not used yet, and global constants**. For libraries installed as `.library` archives the
+declarations are ST text in the archive itself, so the command reads them directly (functions, function
+blocks, interfaces, type names and global lists, including enumerations); for the others — compiled
+archives such as `.compiled-library-ge33` — only TwinCAT can export them, so the command drives your
+installed TwinCAT once to dump them into a `library-signatures.xml` in the workspace, which the
+extension then indexes offline. If every referenced library is an installed `.library` archive, no shell
+is started and no shell prompt appears.
 
-It asks **which XAE Shell to use, 32-bit or 64-bit**, every time. That is not a formality: a library's
-signatures can differ between the two — visualisation libraries especially — so pick the one your
-project is built with. If you always use the same one, set `tcToolkit.libraryDefinitions.shell` and the
-prompt goes away. If a shell is installed somewhere unusual, put its path in `tcToolkit.xaeShell.path4026`
-(64-bit) or `tcToolkit.xaeShell.path4024` (32-bit): a configured path that exists is the one that is driven.
+When TwinCAT is needed it asks **which XAE Shell to use, 32-bit or 64-bit**, every time. That is not a
+formality: a library's signatures can differ between the two — visualisation libraries especially — so
+pick the one your project is built with. If you always use the same one, set
+`tcToolkit.libraryDefinitions.shell` and the prompt goes away. If a shell is installed somewhere unusual,
+put its path in `tcToolkit.xaeShell.path4026` (64-bit) or `tcToolkit.xaeShell.path4024` (32-bit): a
+configured path that exists is the one that is driven.
 
 ![The Settings editor filtered to xaeShell.path: the XAE Shell paths for TwinCAT 3.1.4024 (32-bit) and 3.1.4026 (64-bit), with example values](images/settings-xae.png)
 
@@ -1127,7 +1136,7 @@ old entry is removed from your `settings.json`.
 | `tcToolkit.diagnostics.callArguments` | `true` | Flag named call arguments that aren't parameters of the callee. |
 | `tcToolkit.diagnostics.declarationTypes` | `false` | Flag declarations with an unknown type. Off by default — types from unreadable `.compiled-library-v3` archives are invisible to the indexer, so this can report false positives in projects that use them. |
 | `tcToolkit.diagnostics.typeCompatibility` | `true` | Flag assignments whose value type is clearly incompatible with the target. |
-| `tcToolkit.libraryDefinitions.shell` | `ask` | Which XAE Shell **Update Library Definitions** drives: `ask`, `x64` or `x86`. Signatures can differ between the two, so it asks by default. |
+| `tcToolkit.libraryDefinitions.shell` | `ask` | Which XAE Shell **Update Library Definitions** drives when a referenced library needs XAE (not an installed `.library` archive): `ask`, `x64` or `x86`. Signatures can differ between the two, so it asks by default. |
 | `tcToolkit.startPage.recentProjectsShown` | `2` | How many recent TwinCAT solutions the start page lists (1 to 10). When more are remembered, a **Show all** tile expands the list. |
 | `tcToolkit.xaeShell.path4024` | *(detected)* | Full path to `TcXaeShell.exe` of the XAE Shell for TwinCAT 3.1.4024 (the 32-bit shell). Empty = not found. |
 | `tcToolkit.xaeShell.path4026` | *(detected)* | Full path to `TcXaeShell.exe` of the XAE Shell for TwinCAT 3.1.4026 (the 64-bit shell). Empty = not found. |

@@ -3,16 +3,19 @@
     Generates library-signatures.xml for a TwinCAT workspace by driving TwinCAT's Automation Interface.
 
 .DESCRIPTION
-    The extension is fully offline and cannot read TwinCAT's library metadata itself: the `.compiled-library`
-    archives give bare symbol NAMES only, and the project's `.tmc` gives structure only for the ~350 types the
-    project already uses. Function signatures, function-block I/O for unused FBs, and global constants exist in
-    neither. TwinCAT itself can produce all of that — `ITcPlcLibraryManager2.ProduceAllLibrarySignatures()`
-    returns a per-library XML dump — but only on a machine that HAS TwinCAT.
+    The extension reads libraries installed as `.library` archives directly (core/libraryFormat.js and
+    core/libraryArchiveSignatures.js). This script is for the referenced libraries whose declarations still need
+    TwinCAT: compiled-library archives give bare symbol NAMES only, and the project's `.tmc` gives structure only
+    for the ~350 types the project already uses. Function signatures, function-block I/O for unused FBs, and
+    global constants exist in neither; TwinCAT itself can produce all of that —
+    `ITcPlcLibraryManager2.ProduceAllLibrarySignatures()` returns a per-library XML dump — but only on a machine
+    that HAS TwinCAT.
 
-    So this script is the (user-invoked) bridge: it runs the IDE once, dumps the signatures of every library the
-    workspace's `.plcproj` references, and writes `<workspace>\library-signatures.xml`. The extension then indexes
-    that file offline (src/lsp/libsymbols.js `indexLibrarySignatures`). Nothing else in the extension touches
-    TwinCAT, and the generated file is just data.
+    So this script is the (user-invoked) bridge for those libraries: it runs the IDE once, dumps the signatures of
+    every library the workspace's `.plcproj` references, and writes `<workspace>\library-signatures.xml`. The
+    extension then indexes that file offline (src/lsp/libsymbols.js `indexLibrarySignatures`), replacing the
+    `.library` archive-derived blocks with the archive ones. Nothing else in the extension touches TwinCAT, and
+    the generated file is just data.
 
     HOW IT DRIVES THE IDE (every step here was established empirically -- do not "simplify" them away):
       * Windows PowerShell 5.1 in **-STA** mode. COM interop into the DTE needs a single-threaded apartment.
