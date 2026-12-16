@@ -26,6 +26,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { parseLibraryReferences } = require('../lsp/plcprojRefs');
 const { maskXmlComments, referencedVersion } = require('./libraryReferences');
+const { ensureLocalStub, scanLocalStubs, localDependencies, localStubStale } = require('./localStubs');
 
 /** Where the packs are published (a public repository's latest release). */
 const DEFAULT_INDEX_URL = 'https://github.com/AbuShaqra/tc-toolkit-stubs/releases/latest/download/index.json';
@@ -305,7 +306,7 @@ function readCachedIndex(cacheDir, indexUrl) {
  * The stub packs for a set of library names: each name that has a pack, plus that pack's dependencies.
  * @param {Set<string>} names Upper-cased library names (Include, resolution head or namespace).
  * @param {{mode?: string, folder?: string, cacheDir?: string, indexUrl?: string, fetchImpl?: typeof fetch,
- *   now?: number, complete?: boolean}} [options] `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
+ *   now?: number, complete?: boolean, localStubs?: Object}} [options] `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
  *   instead of downloading (all of them are passed).
  * @returns {Promise<{dirs: string[], used: string[], notes: string[], files: Map<string, string>, versions: Map<string, string>}>}
  *   `dirs` for `-L`; `used` the pack names, in dependency order; `files` upper-cased pack name → its `.stlib`
@@ -330,16 +331,20 @@ async function stubPacksFor(names, options = {}) {
     const cacheDir = options.cacheDir || defaultCacheDir();
     const indexUrl = options.indexUrl || DEFAULT_INDEX_URL;
     const fetchImpl = options.fetchImpl || globalThis.fetch;
-    const { index, note } = await loadIndex(cacheDir, indexUrl, fetchImpl, options.now ?? Date.now());
+    const { index: liveIndex, note } = await loadIndex(cacheDir, indexUrl, fetchImpl, options.now ?? Date.now());
     if (note) notes.push(note);
-    if (!index) return { dirs: [], used: [], notes, files, versions };
+    const index = liveIndex || { formatVersion: 1, libraries: {} };
     /** @type {Map<string, string>} upper-cased name → the index's spelling */
     const byUpper = new Map(Object.keys(index.libraries).map((name) => [name.toUpperCase(), name]));
     const wanted = [];
     const seen = new Set(); // marked before recursing, so a dependency cycle in the index cannot loop
     /** @type {(name: string) => string[]} the index's spelling of each library `name` needs */
-    const needs = (name) => (Array.isArray(index.libraries[name].dependencies) ? index.libraries[name].dependencies : [])
-        .map((dep) => byUpper.get(String(dep).toUpperCase()) || '').filter(Boolean);
+    const needs = (name) => {
+        const entry = index.libraries[name];
+        return entry && Array.isArray(entry.dependencies)
+            ? entry.dependencies.map((dep) => byUpper.get(String(dep).toUpperCase()) || '').filter(Boolean)
+            : [];
+    };
     const add = (name) => {
         if (seen.has(name)) return;
         seen.add(name);
@@ -352,34 +357,97 @@ async function stubPacksFor(names, options = {}) {
         for (const dep of needs(name)) add(dep);
         wanted.push(name);
     };
-    // The virtual family first: its packs have no dependencies today, so `complete` has nothing to prune,
-    // and their folders keep a stable `-L` order ahead of the referenced ones. They are passed regardless of
-    // what the project references — a `.plcproj` never names one.
+    // The virtual family first, so their folders keep a stable `-L` order ahead of the referenced ones. They
+    // are passed regardless of what the project references — a `.plcproj` never names one. Their declarations
+    // name types of ordinary libraries (Tc2_System, …), so their dependency packs come with them, and a run
+    // that cannot get one leaves the virtual pack out too (`complete` below).
     for (const name of Object.keys(index.libraries)) {
         if (VIRTUAL_PACK.test(name)) add(name);
     }
     for (const ref of names) {
-        const name = byUpper.get(ref);
+        const name = byUpper.get(String(ref).toUpperCase());
         if (name) add(name);
     }
     const dirs = [];
     const used = [];
-    for (const name of wanted) {
-        try {
-            const dir = await ensurePack(index, name, index.libraries[name], cacheDir, indexUrl, fetchImpl);
-            dirs.push(dir);
-            used.push(name);
-            files.set(name.toUpperCase(), path.join(dir, `${name}.stlib`));
-            const version = stubLibraryVersion(index.libraries[name]);
-            if (version) versions.set(name.toUpperCase(), version);
-        } catch (e) {
-            notes.push(`Library stubs: ${name} is not available (${e instanceof Error ? e.message : String(e)}).`);
+    const fetched = new Set();
+    const fetchWanted = async () => {
+        for (const name of wanted) {
+            if (fetched.has(name)) continue;
+            fetched.add(name);
+            try {
+                const dir = await ensurePack(index, name, index.libraries[name], cacheDir, indexUrl, fetchImpl);
+                dirs.push(dir);
+                used.push(name);
+                files.set(name.toUpperCase(), path.join(dir, `${name}.stlib`));
+                const version = stubLibraryVersion(index.libraries[name]);
+                if (version) versions.set(name.toUpperCase(), version);
+            } catch (e) {
+                notes.push(`Library stubs: ${name} is not available (${e instanceof Error ? e.message : String(e)}).`);
+            }
+        }
+    };
+    await fetchWanted();
+    // Referenced libraries that the public index does not carry: a local pack generated from the installed
+    // `.library` archive (the local stubs library, `<cacheDir>/local/<name>/`) is used, or made first when the
+    // caller supplied the `localStubs` options (compiler, library store settings).
+    const localNames = scanLocalStubs(cacheDir);
+    const locals = new Map(); // upper-cased name → {name, dir, file}
+    const localQueue = [...names].map(String);
+    for (let qi = 0; qi < localQueue.length; qi++) {
+        const ref = localQueue[qi];
+        const upper = String(ref).toUpperCase();
+        if (byUpper.has(upper) || locals.has(upper)) continue;
+        let local = localNames.get(upper);
+        if (local && options.localStubs && typeof options.localStubs === 'object' && localStubStale(local.name, cacheDir)) {
+            const res = await ensureLocalStub(local.name, {
+                cacheDir,
+                ...options.localStubs,
+                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])]
+            });
+            if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
+        }
+        if (!local && options.localStubs && typeof options.localStubs === 'object') {
+            const res = await ensureLocalStub(ref, {
+                cacheDir,
+                ...options.localStubs,
+                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])]
+            });
+            if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
+            else if (res.note) notes.push(`Library stubs: local stub for ${ref} was not created (${res.note}).`);
+        }
+        if (!local) continue;
+        locals.set(local.name.toUpperCase(), local);
+        for (const dep of localDependencies(local.file)) {
+            const depUpper = dep.toUpperCase();
+            if (byUpper.has(depUpper)) add(byUpper.get(depUpper));
+            else if (localNames.has(depUpper) && !locals.has(depUpper)) localQueue.push(localNames.get(depUpper).name);
+            else if (!locals.has(depUpper) && depUpper !== local.name.toUpperCase()) localQueue.push(dep);
         }
     }
+    await fetchWanted();
+    for (const local of locals.values()) {
+        if (used.includes(local.name)) continue;
+        dirs.push(local.dir);
+        used.push(local.name);
+        files.set(local.name.toUpperCase(), local.file);
+    }
+    const localByName = new Map([...locals.values()].map((l) => [l.name, l]));
+    const needsFor = (name) => {
+        if (index.libraries[name]) return needs(name);
+        const local = localByName.get(name);
+        if (!local) return [];
+        return localDependencies(local.file).map((dep) => {
+            const up = dep.toUpperCase();
+            if (byUpper.has(up)) return byUpper.get(up);
+            const dl = [...locals.values()].find((l) => l.name.toUpperCase() === up);
+            return dl ? dl.name : '';
+        }).filter(Boolean);
+    };
     // In a test run, a library without a pack it needs would fail the compile: it is left out too, and so is what needs it.
     for (let i = 0; options.complete && i < used.length; i++) {
         const name = used[i];
-        const missing = needs(name).find((dep) => !used.includes(dep));
+        const missing = needsFor(name).find((dep) => !used.includes(dep));
         if (!missing) continue;
         notes.push(`Library stubs: ${name} is not used, because it needs ${missing}.`);
         used.splice(i, 1);
@@ -390,7 +458,6 @@ async function stubPacksFor(names, options = {}) {
     }
     return { dirs, used, notes, files, versions };
 }
-
 /**
  * The library stub folders for one project's test run (see stubPacksFor for `options`).
  * @param {string} plcprojPath

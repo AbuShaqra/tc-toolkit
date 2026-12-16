@@ -44,6 +44,7 @@ const libsymbols = require('./lsp/libsymbols');
 const { indexLibraryNamespaces, getLibraryNamespaces, VIRTUAL_NAMESPACES, globalTypesNamespace } = require('./lsp/libraries');
 const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
 const { defaultCacheDir, packFolder } = require('./core/stubPacks');
+const { scanLocalStubs } = require('./core/localStubs');
 const { blockCommentEnd } = require('./stComments');
 
 /** An IEC identifier. */
@@ -461,15 +462,15 @@ function cachedStubKnowledge(referenced) {
     let parsed = 0;
     if (!referenced || referenced.size === 0) return { names, namespaces, titles, packs, parsed };
     const cacheDir = defaultCacheDir();
-    let cachedIndex;
+    let index;
     try {
-        cachedIndex = JSON.parse(fs.readFileSync(path.join(cacheDir, 'index.json'), 'utf8'));
+        const cachedIndex = JSON.parse(fs.readFileSync(path.join(cacheDir, 'index.json'), 'utf8'));
+        index = cachedIndex && cachedIndex.index;
     } catch (e) {
-        return { names, namespaces, titles, packs, parsed };
+        // No cached pack index: local stub packs are still read below.
     }
-    const index = cachedIndex && cachedIndex.index;
-    if (!index || !index.libraries || typeof index.libraries !== 'object') return { names, namespaces, titles, packs, parsed };
-    const byUpper = new Map(Object.keys(index.libraries).map(n => [n.toUpperCase(), n]));
+    const indexed = index && index.libraries && typeof index.libraries === 'object' ? index.libraries : null;
+    const byUpper = new Map(Object.keys(indexed || {}).map(n => [n.toUpperCase(), n]));
     let read = 0;
     for (const ref of referenced) {
         if (read >= MAX_STUB_PACKS) break;
@@ -490,6 +491,25 @@ function cachedStubKnowledge(referenced) {
         if (!packed.content) continue;
         read++;
         titles.push(name);
+        for (const n of packed.content.names) names.add(n.toLowerCase());
+        for (const n of packed.content.namespaces) namespaces.add(n);
+    }
+    // Local stub packs generated from installed .library archives (the local stubs library).
+    for (const [upper, local] of scanLocalStubs(cacheDir)) {
+        if (!referenced.has(upper) || titles.includes(local.name) || read >= MAX_STUB_PACKS) continue;
+        let stat;
+        try { stat = fs.statSync(local.file); } catch (e) { continue; }
+        if (!stat.isFile() || stat.size > MAX_STUB_PACK_BYTES) continue;
+        const identity = `${stat.size}:${stat.mtimeMs}`;
+        let packed = stubKnowledgeCache.get(local.file);
+        if (!packed || packed.identity !== identity) {
+            packed = { identity, content: readStubPack(local.file) };
+            stubKnowledgeCache.set(local.file, packed);
+            parsed++;
+        }
+        if (!packed.content) continue;
+        read++;
+        titles.push(local.name);
         for (const n of packed.content.names) names.add(n.toLowerCase());
         for (const n of packed.content.namespaces) namespaces.add(n);
     }
