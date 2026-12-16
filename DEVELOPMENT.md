@@ -1096,7 +1096,9 @@ src/
                         public tc-toolkit-stubs latest release; cached in ~/.tc-toolkit/library-stubs,
                         refreshed at most daily, the cached one kept when a refresh fails), downloads the
                         referenced packs and their dependencies once (SHA-256 from the index, atomic
-                        writes) and returns one folder per pack — only referenced packs, because the
+                        writes) and returns one folder per pack — the referenced packs plus every
+                        `Tc3_GlobalTypes_*` entry the index has (XAE's virtual type-system libraries: every
+                        project has them, while a `.plcproj` never references one; R33), because the
                         compiler builds every `.stlib` on `-L` into each test. `mode: 'off'`; `folder`
                         passes a user's own folder as it is. Never used by Compile Project.
                         stubPacksFor(names) is the same for a set of names and maps each pack to its file
@@ -1326,7 +1328,13 @@ src/
                         run through the stage table. Moved out of server.js so the harnesses and
                         scripts/measure-indexing.js drive the code the server runs, not a copy.
     libraryStubs.js     The registry's lowest layer (`applyLibraryStubs`): the stub packs of the libraries in
-                        the project's own .plcproj, for completion and the syntax check. The host finds the
+                        the project's own .plcproj, plus the virtual `Tc3_GlobalTypes_*` family (R33: a
+                        `.plcproj` never references one; its namespace is derived from the pack name and added
+                        to the known registry and the stub layer, never the browsable catalog — the
+                        browsable namespace list, `getLibraryNamespaces` and
+                        the Libraries view stay unchanged, while `GLOBAL.`/`MC.` member completion is served
+                        by the packs), for completion and the syntax
+                        check. The host finds the
                         packs (core/stubPacks.js, by `custom/libraryNames`) and sends their paths with `custom/setLibraryStubs` after an
                         index; they are applied in place and by every later scan. Held in `registry.stubs`,
                         apart from local data, so `custom/libraries` never reports a stub as local; nodes

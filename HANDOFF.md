@@ -141,6 +141,19 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165)** into `dev` (merge `424509f`; commit `47124cd`; CI green
   on Node 16, Node 20 and build). The installed VSIX was built from `199d22c`, whose runtime code is identical to
   `47124cd` (the later commit changed only the test and the roadmap line); the user's check is pending.
+- **R33 Tc3_GlobalTypes_* stub packs (user, 2026-12-15):** eight declaration-only packs
+  (`Tc3_GlobalTypes_Global`, `_VN`, `_IO`, `_Safety`, `_AX5000`, `_MC`, `_TcLine`, `_BACnet`) are generated in the pack
+  tooling (outside this repo) from the installed type-system export: 302 types and 140 interfaces not already declared by a
+  richer pack (`TcEventEntry` stays in `Tc3_EventLogger`, `GUID`/`HRESULT` in the system packs); two names (`ENUM`, `XWORD`)
+  are skipped because g++ maps them in its runtime; global-list constants are left out (no values in the export). The toolkit
+  consumer is in progress: always include an index library named `Tc3_GlobalTypes_*` even with no references, apply it under
+  the derived namespace (`GLOBAL`, `MC`, …) to the language server and test runs; the browsable namespace list and the
+  Libraries view stay unchanged while `GLOBAL.`/`MC.` member completion is served by the packs (intended); a virtual
+  placeholder never shadows a real `.tmc`/project type and a project type never answers under a namespace; Build
+  Project stays stub-free. Against the 0.6.0 index no virtual pack is selected (one bounded index read per day is the
+  only change). The packs must be built with
+  `--lib-st-namespace GLOBAL`/`MC`/… (the compiler needs it to resolve `GLOBAL.T` in test units). The public pack release
+  is pending.
 - **R18/R19 implemented 2026-12-04 (merged to `dev` as PR #71):** compiler re-vendored to fork
   `74773259ae98a42d32e8fa478e2e9e531ac6232a` (R18 `--test --json`/`--list-tests`, test-mode internal access;
   `THIRD-PARTY-NOTICES.md`/`SOURCE.md` updated). Designs:

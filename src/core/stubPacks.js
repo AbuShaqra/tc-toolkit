@@ -7,8 +7,9 @@
  * `.plcproj` references, downloads the matching packs once into a cache (`~/.tc-toolkit/library-stubs`), and
  * returns one folder per pack for the compiler's `-L`.
  *
- * Only the packs a project references are passed: the compiler builds every `.stlib` on `-L` into each test
- * run, used or not. A pack's own dependencies come with it (Tc2_MC2 needs Tc2_System's types).
+ * Only the packs a project references, plus TwinCAT's virtual `Tc3_GlobalTypes_*` libraries (every project has
+ * them and a `.plcproj` never references one), are passed: the compiler builds every `.stlib` on `-L` into each
+ * test run, used or not. A pack's own dependencies come with it (Tc2_MC2 needs Tc2_System's types).
  *
  * The index (`index.json`) is fetched at most once a day; when it cannot be fetched (offline, blocked), the cached
  * index and packs are used, and a run without packs still runs (its POUs that use library blocks fail to compile,
@@ -37,6 +38,12 @@ const STLIB_FORMATS = [1, 2, 3];
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15000;
 const PACK_NAME = /^[A-Za-z0-9_]+$/;
+/**
+ * TwinCAT's virtual type-system libraries (`Tc3_GlobalTypes_Global`, `_MC`, …): XAE creates them in every
+ * project and a `.plcproj` never references them, so a project's reference list can never name one. They are
+ * taken from the index whenever it has them (R33).
+ */
+const VIRTUAL_PACK = /^Tc3_GlobalTypes_/i;
 /** A concrete library version as XAE writes it (`3.3.75.0`). */
 const LIBRARY_VERSION = /^\d{1,9}(?:\.\d{1,9}){0,3}$/;
 /** A pack file's name (`<Lib>.stlib`, `<Lib>.docs.json`): one path component, never `.` or `..`. */
@@ -320,7 +327,6 @@ async function stubPacksFor(names, options = {}) {
         for (const name of used) files.set(name.toUpperCase(), path.join(folder, `${name}.stlib`));
         return { dirs: [folder], used, notes, files, versions };
     }
-    if (names.size === 0) return { dirs: [], used: [], notes, files, versions };
     const cacheDir = options.cacheDir || defaultCacheDir();
     const indexUrl = options.indexUrl || DEFAULT_INDEX_URL;
     const fetchImpl = options.fetchImpl || globalThis.fetch;
@@ -346,6 +352,12 @@ async function stubPacksFor(names, options = {}) {
         for (const dep of needs(name)) add(dep);
         wanted.push(name);
     };
+    // The virtual family first: its packs have no dependencies today, so `complete` has nothing to prune,
+    // and their folders keep a stable `-L` order ahead of the referenced ones. They are passed regardless of
+    // what the project references — a `.plcproj` never names one.
+    for (const name of Object.keys(index.libraries)) {
+        if (VIRTUAL_PACK.test(name)) add(name);
+    }
     for (const ref of names) {
         const name = byUpper.get(ref);
         if (name) add(name);
