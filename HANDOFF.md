@@ -9,6 +9,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
 - **Repository renamed `TC_PLC_Toolkit` → `AbuShaqra/tc-toolkit` (user, 2026-12-08; PR #125).** Every link in the repo now names
   `tc-toolkit` (GitHub redirects the old one); `docs/handoff-findings.md` history and the `C:\work\TC_PLC_Toolkit` paths in
   `test/fixtures/xae/` are left as recorded. A local clone's folder may still be called `TC_PLC_Toolkit`.
+- **Remove Library Reference (2026-12-16)**: `tcToolkit.libraries.removeReference` on a library in the PLC Libraries view (modal confirmation naming the project, reference, override and empty ItemGroup; XAE-running warning; refresh) calls `removeReferenceFromPlcProj` in `src/core/libraryReferences.js`, removing the PlaceholderReference/LibraryReference, a matching PlaceholderResolution and an ItemGroup left empty with the rest byte-preserving; MCP `remove_library_reference` in `src/mcp/libraryReferenceTools.js`; package.json command/menu, resources hint, user-guide and DEVELOPMENT updated. Tests in `test_library_references.js` and `test_mcp_library_reference.js` pass; typecheck 0, lint 0.
 - **R24 library tools: Done 2026-12-11 (PR #138, merged `03a3b1b`).** Stub pack release v0.4.0 ships 93
   `<Lib>.docs.json` files beside the packs (index `docs: {file, sha256}`; index categories are `{id, label, phase}`).
   `src/core/stubLibrary.js` + `src/mcp/libraryTools.js` add `list_libraries`, `find_library_symbol`, `get_library`,

@@ -44,6 +44,11 @@ async function call(tools, args) {
     return tool.run(args, { cancelled: () => false, onCancelled: () => undefined });
 }
 
+async function callRemove(tools, args) {
+    const tool = tools.find((entry) => entry.name === 'remove_library_reference');
+    return tool.run(args, { cancelled: () => false, onCancelled: () => undefined });
+}
+
 async function expectError(fn, pattern) {
     try {
         await fn();
@@ -207,6 +212,20 @@ async function main() {
             'a named installed version writes a pinned LibraryReference');
         assert(fs.readFileSync(otherProj, 'utf8').includes('<LibraryReference Include="Acme Library,1.4.2,Acme">'),
             'the pinned reference is in the file');
+
+        // Removing a reference: by namespace or Include, the block and an emptied group go; a second removal is refused.
+        fs.writeFileSync(otherProj, PLC);
+        await call(tools, { library: 'Acme Library', version: '1.4.2', project: 'Other' });
+        const removedPinned = await callRemove(tools, { library: 'Acme Library', project: 'Other' });
+        assert(/Removed Acme Library,1\.4\.2,Acme from Other\/Other\.plcproj/.test(removedPinned) && /LibraryReference/.test(removedPinned)
+            && fs.readFileSync(otherProj, 'utf8') === PLC, 'a pinned reference is removed by its title and the file returns to its original text');
+        assert(await expectError(() => callRemove(tools, { library: 'Acme Library', project: 'Other' }), /does not reference/),
+            'removing a reference the project no longer has is refused');
+        const removedPlaceholder = await callRemove(tools, { library: 'AcmeNS', project: 'Demo' });
+        assert(/Removed Acme Library/.test(removedPlaceholder) && !fs.readFileSync(demoProj, 'utf8').includes('Include="Acme Library"'),
+            'an unpinned reference is removed by its namespace');
+        assert(await expectError(() => callRemove(tools, { library: '' , project: 'Demo' }), /library.*required/), 'an empty library argument is refused');
+        await call(tools, { library: 'AcmeNS', project: 'Other' });
 
         // Settings: a config.json's repositoryFolders array is read too.
         const configDir = path.join(root, 'mcp-config');
