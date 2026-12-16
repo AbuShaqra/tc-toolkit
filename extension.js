@@ -34,6 +34,7 @@ const { TwinCatReferencesProvider } = require('./src/referencesProvider');
 const { TwinCatLibraryTreeDataProvider } = require('./src/libraryTreeProvider');
 const { stubPacksFor } = require('./src/core/stubPacks');
 const { withStubTypes, catalogLibraryNames } = require('./src/core/stubCatalog');
+const { checkSetup } = require('./src/compileCheck');
 // Lives under media/ because the webview loads it with a <script> tag; it is written to require()
 // cleanly as well so both editors fold ST identically from one copy of the algorithm.
 const stFolding = require('./media/stFolding');
@@ -368,13 +369,36 @@ function activate(context) {
     };
 
     // The stub packs of the libraries the open projects reference (R23), by the same two settings as the unit
-    // tests and the Libraries view.
-    const stubPacksForCatalog = (catalog) => {
+    // tests and the Libraries view. A referenced library with no entry in the public stub index whose installed
+    // file is a `.library` archive gets a local stub pack made from its declarations (core/localStubs.js) in the
+    // local stubs library, so its definitions load like any pack.
+    const stubPacksForCatalog = async (catalog) => {
         const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
-        return stubPacksFor(catalogLibraryNames(catalog), {
+        const options = {
             mode: String(testConfig.get('libraryStubs', 'download') || 'download'),
             folder: String(testConfig.get('libraryStubsFolder', '') || '')
-        });
+        };
+        try {
+            const compilerConfig = vscode.workspace.getConfiguration('tcToolkit.compiler');
+            const librariesConfig = vscode.workspace.getConfiguration('tcToolkit.libraries');
+            const setup = await checkSetup({
+                compilerPath: String(compilerConfig.get('path', '') || ''),
+                nodePath: String(compilerConfig.get('nodePath', '') || '')
+            }, { extensionRoot: context.extensionPath });
+            if (setup.ok) {
+                options.localStubs = {
+                    compilerPath: setup.compilerPath,
+                    nodeCommand: setup.nodeCommand,
+                    nodeEnv: setup.nodeEnv,
+                    extensionRoot: context.extensionPath,
+                    managedLibrariesPath: String(librariesConfig.get('managedLibrariesPath', '') || ''),
+                    repositoryFolders: librariesConfig.get('repositoryFolders', [])
+                };
+            }
+        } catch (e) {
+            // Local stubs stay off; the public packs still work.
+        }
+        return stubPacksFor(catalogLibraryNames(catalog), options);
     };
     // Hand them to the language server, for completion and the syntax check. It keeps them for later scans, so
     // this runs after the first index and whenever the references or the settings may have changed. The packs may
