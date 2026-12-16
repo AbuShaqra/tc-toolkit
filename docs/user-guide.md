@@ -1049,6 +1049,13 @@ How a test run uses them:
   [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs), one compiled `.stlib` per library. They are
   downloaded once into `~/.tc-toolkit/library-stubs`, each file is checked against the release's SHA-256, they
   are refreshed at most once a day, and they are used from the cache when you are offline.
+- A referenced library the public packs do not carry, installed on this machine as a `.library` archive (the
+  library's source file), gets a **local stub pack** generated from its declarations by the bundled compiler and
+  kept in the local stubs library (`~/.tc-toolkit/library-stubs/local/<Library>/`). It is regenerated when the
+  installed archive changes and is used like any pack by the view, completion, diagnostics and test runs.
+  The archive's documentation comments are extracted too and written beside the pack as `<Library>.docs.json`,
+  so the MCP library tools show each symbol's summary. Libraries installed only as compiled archives are not
+  read this way.
 - The **TC Toolkit Tests** output names the packs a run used, and the ones that describe another version of the
   library than the project pins.
 
