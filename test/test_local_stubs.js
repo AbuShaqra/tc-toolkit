@@ -110,11 +110,13 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         const compiler = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
         if (fs.existsSync(speech) && fs.existsSync(compiler)) {
             const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tctk-local-gen-'));
+            const built = [];
             const res = await local.ensureLocalStub('Tc3_Speech', {
                 cacheDir: outDir, libraryFile: speech, compilerPath: compiler, nodeCommand: process.execPath,
-                extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
+                extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: [], onBuild: (name) => built.push(name)
             });
             assert(res.ok && res.generated && fs.existsSync(res.file), `ensureLocalStub compiles an installed .library into a local .stlib${res.ok ? '' : ` (${res.note})`}`);
+            assert(JSON.stringify(built) === '["Tc3_Speech"]', 'onBuild names the pack when it is generated');
             if (res.ok) {
                 const pack = JSON.parse(fs.readFileSync(res.file, 'utf8'));
                 assert(pack.manifest.name === 'Tc3_Speech' && Array.isArray(pack.sources), 'the local pack is a .stlib with its manifest and source');
@@ -140,14 +142,17 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                     cacheDir: outDir, libraryFile: speech, compilerPath: compiler, nodeCommand: process.execPath,
                     extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
                 };
-                const again = await local.ensureLocalStub('Tc3_Speech', genOptions);
+                built.length = 0;
+                const again = await local.ensureLocalStub('Tc3_Speech', { ...genOptions, onBuild: (name) => built.push(name) });
                 assert(again.ok && !again.generated, 'a second call reuses the current local pack');
+                assert(built.length === 0, 'a reused local pack reports no build');
                 const metaFile = local.localMetaFile('Tc3_Speech', outDir);
                 const oldMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
                 delete oldMeta.notice;
                 fs.writeFileSync(metaFile, JSON.stringify(oldMeta, null, 2));
-                const forced = await local.ensureLocalStub('Tc3_Speech', genOptions);
+                const forced = await local.ensureLocalStub('Tc3_Speech', { ...genOptions, onBuild: (name) => built.push(name) });
                 assert(forced.ok && forced.generated, 'a local pack whose sidecar lacks the notice is regenerated');
+                assert(JSON.stringify(built) === '["Tc3_Speech"]', 'a regenerated local pack reports its build');
                 assert(JSON.parse(fs.readFileSync(metaFile, 'utf8')).notice === local.LOCAL_STUB_NOTICE, 'the regenerated sidecar carries the notice');
             }
             fs.rmSync(outDir, { recursive: true, force: true });

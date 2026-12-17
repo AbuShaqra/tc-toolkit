@@ -42,8 +42,10 @@ const { COUNTED, runOutputText, resultLine, summaryLine } = require('../core/tes
 /**
  * Register the test controller, its run/refresh commands and the sidecar watcher.
  * @param {vscode.ExtensionContext} context
- * @param {{getProjectMap?: () => any, onRunFinished?: () => void}} [options] `onRunFinished` after
- *   every run (the start page re-reads the last counts).
+ * @param {{getProjectMap?: () => any, onRunFinished?: () => void,
+ *   stubDownloadStatus?: {scope: () => {progress: (event: any) => void, end: () => void}}}} [options]
+ *   `onRunFinished` after every run (the start page re-reads the last counts). `stubDownloadStatus` shows the
+ *   status-bar indicator while a run downloads library stub packs.
  * @returns {{lastRun: () => ({passed: number, failed: number, errored: number, skipped: number, at: string}|undefined)}}
  */
 function registerTestCommands(context, options = {}) {
@@ -225,7 +227,8 @@ function registerTestCommands(context, options = {}) {
                         libraryStubs: {
                             mode: String(testConfig.get('libraryStubs', 'download') || 'download'),
                             folder: String(testConfig.get('libraryStubsFolder', '') || '')
-                        }
+                        },
+                        ...(options.stubDownloadStatus ? { stubProgressScope: () => options.stubDownloadStatus.scope() } : {})
                     });
                     for (const note of notes) log(note);
                     const report = result.report;

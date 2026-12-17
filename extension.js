@@ -34,6 +34,7 @@ const { TwinCatReferencesProvider } = require('./src/referencesProvider');
 const { TwinCatLibraryTreeDataProvider } = require('./src/libraryTreeProvider');
 const { stubPacksFor } = require('./src/core/stubPacks');
 const { withStubTypes, catalogLibraryNames } = require('./src/core/stubCatalog');
+const { createStubDownloadStatus } = require('./src/stubDownloadStatus');
 const { checkSetup } = require('./src/compileCheck');
 // Lives under media/ because the webview loads it with a <script> tag; it is written to require()
 // cleanly as well so both editors fold ST identically from one copy of the algorithm.
@@ -372,6 +373,7 @@ function activate(context) {
     // tests and the Libraries view. A referenced library with no entry in the public stub index whose installed
     // file is a `.library` archive gets a local stub pack made from its declarations (core/localStubs.js) in the
     // local stubs library, so its definitions load like any pack.
+    const stubDownloadStatus = createStubDownloadStatus(context);
     const stubPacksForCatalog = async (catalog) => {
         const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
         const options = {
@@ -398,7 +400,12 @@ function activate(context) {
         } catch (e) {
             // Local stubs stay off; the public packs still work.
         }
-        return stubPacksFor(catalogLibraryNames(catalog), options);
+        const scope = stubDownloadStatus.scope();
+        try {
+            return await stubPacksFor(catalogLibraryNames(catalog), { ...options, onProgress: scope.progress });
+        } finally {
+            scope.end();
+        }
     };
     // Hand them to the language server, for completion and the syntax check. It keeps them for later scans, so
     // this runs after the first index and whenever the references or the settings may have changed. The packs may
@@ -734,7 +741,8 @@ function activate(context) {
     registerStDiffCommands(context);
     const tests = registerTestCommands(context, {
         getProjectMap: () => hostProjectMap,
-        onRunFinished: () => { if (start) start.startPage.postState(); }
+        onRunFinished: () => { if (start) start.startPage.postState(); },
+        stubDownloadStatus
     });
     // Online monitoring over ADS (R15): Go Online/Offline, inline values, Write value…, PLC Watch.
     // Nothing connects until the user goes online; deactivate() closes whatever is open.

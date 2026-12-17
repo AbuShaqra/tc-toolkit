@@ -408,7 +408,9 @@ const pending = new Map();
  * @param {string} name The library title.
  * @param {{cacheDir?: string, libraryFile?: string, managedLibrariesPath?: string,
  *   repositoryFolders?: string[]|string, compilerPath?: string, nodePath?: string, extensionRoot?: string,
- *   dialectFile?: string, dependencyDirs?: string[], now?: number, nodeCommand?: string, nodeEnv?: Object, libraryTitle?: string}} [options]
+ *   dialectFile?: string, dependencyDirs?: string[], now?: number, nodeCommand?: string, nodeEnv?: Object, libraryTitle?: string,
+ *   onBuild?: (name: string) => void}} [options] `onBuild` is called with the pack name only when this call
+ *   actually builds (not when an installed pack is already current or no archive matches).
  * @returns {Promise<{ok: boolean, file: string, generated: boolean, note: string}>}
  */
 async function ensureLocalStub(name, options = {}) {
@@ -432,6 +434,13 @@ async function ensureLocalStub(name, options = {}) {
     }
     const key = `${file}\u0000${source}\u0000${identity}`;
     if (pending.has(key)) return pending.get(key);
+    if (typeof options.onBuild === 'function') {
+        try {
+            options.onBuild(packName);
+        } catch {
+            // A progress listener is cosmetic: its failure must never fail the build.
+        }
+    }
     const work = (async () => {
         let records;
         try {

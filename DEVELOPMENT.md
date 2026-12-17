@@ -188,6 +188,7 @@ node test/test_test_runner.js # R18: sidecar discovery, project export as compil
 node test/test_test_runner_real.js    # R18 end to end through the compiler and g++, incl. every assertion, ADVANCE_TIME and the mocks
 node test/test_test_runner_timeout.js # R18: a timeout kills the compiler's own children (skipped on Windows)
 node test/test_stub_packs.js  # R23: library stub packs (index cache, SHA-256, dependencies, off/folder) and a stub run end to end (needs g++ for that part)
+node test/test_stub_download_status.js # the status-bar indicator while stub packs download (texts, show/hide, concurrent runs)
 node test/test_stub_library.js # R24: a pack's declarations from docs, or the .stlib manifest + source; folder/cache/off modes; docs-only fetch
 node test/test_mcp_library_tools.js # R24: the five MCP library tools over a temporary cache and a fake fetch
 node test/test_library_references.js # R25: installed-library discovery, metadata, .plcproj insertion, BOM, pick helpers
@@ -1117,6 +1118,14 @@ src/
                         An index entry's optional `libraryVersion` is the library version its pack describes: shown
                         by the Libraries view and the MCP library tools, and noted in a test run when the project
                         pins another one (stubVersionRelation compares concrete versions only).
+                        `onProgress` reports the index fetch when the cached copy is stale, each pack that
+                        actually needs fetching (its step counted among the packs fetched in that batch), and a
+                        local stub when `ensureLocalStub` is about to build one (never for a cached or
+                        non-matching archive); a listener's error is swallowed so a cosmetic indicator cannot
+                        fail a download. extension.js wraps `stubPacksFor` for the Libraries view and the
+                        background LSP stub load; Test Explorer passes the same scope factory through
+                        `runProjectTests` for the stub-resolution step alone, via src/stubDownloadStatus.js
+                        (below).
     stubCatalog         The "PLC Libraries" view's stub definitions: stlibTypes turns a `.stlib` manifest
                         into the view's type list (spelling from the pack's shipped ST source, since the
                         manifest upper-cases names); withStubTypes fills what is missing: all of an
@@ -1614,6 +1623,11 @@ and routed at startup (and on `custom/reindex`), not one flat index for the whol
   OTHER project's `.TcVIS`/`.TcTLO`/`.TcTTO` files, since two projects can share object names and those
   formats name a PLC symbol by bare name — quietly breaking a neighbour's XAE build in a file the user
   never opened.
+- **`src/stubDownloadStatus.js`** shows a status-bar spinner while library stub packs are downloaded
+  (`TC Toolkit: downloading library stubs (1/3): Tc2_MC2…`, the pack index, or a local stub being prepared).
+  It shows on the first `onProgress` event of a scope, so a cached run never flashes it, and hides when the
+  last concurrent scope ends. `progressText()` is pure and `vscode`-free so `test_stub_download_status.js`
+  drives it under plain Node; `createStubDownloadStatus()` requires `vscode` lazily, like projectStatusBar.js.
 - **`src/projectStatusBar.js`** shows the owning project in the status bar (only when a workspace has
   2+ projects — a single-project workspace has nothing to disambiguate). `projectLabel()`, the part
   that decides the text, is pure and `vscode`-free so it is unit-testable under plain Node;

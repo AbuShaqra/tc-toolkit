@@ -192,8 +192,9 @@ function writeAtomic(file, data) {
 /**
  * The pack index: the cached copy when it is younger than a day, else a fresh fetch, else the cached copy
  * whatever its age. Returns `{index, note}`; `index` is undefined when there is none.
+ * @param {() => void} [onFetch] Called just before the index is fetched from the network.
  */
-async function loadIndex(cacheDir, indexUrl, fetchImpl, now) {
+async function loadIndex(cacheDir, indexUrl, fetchImpl, now, onFetch) {
     const file = path.join(cacheDir, 'index.json');
     let cached;
     try {
@@ -203,6 +204,7 @@ async function loadIndex(cacheDir, indexUrl, fetchImpl, now) {
     }
     const fresh = cached && cached.indexUrl === indexUrl && typeof cached.fetchedAt === 'number' && now - cached.fetchedAt < INDEX_MAX_AGE_MS;
     if (fresh) return { index: cached.index, note: '' };
+    if (typeof onFetch === 'function') onFetch();
     try {
         const index = JSON.parse((await fetchBytes(indexUrl, fetchImpl)).toString('utf8'));
         const problem = indexProblem(index);
@@ -230,16 +232,29 @@ function packFolder(index, name, cacheDir) {
     return path.join(cacheDir, version, name);
 }
 
+/** Whether the cached pack of `name` exists and matches the index's SHA-256. */
+function packCached(index, name, entry, cacheDir) {
+    try {
+        const file = path.join(packFolder(index, name, cacheDir), `${name}.stlib`);
+        const sha = String(entry.sha256 || '').toLowerCase();
+        return fs.existsSync(file) && crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === sha;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * The cached pack file of `name`, downloaded and checked first when it is missing.
+ * @param {() => void} [onFetch] Called just before the pack is fetched from the network.
  * @returns {Promise<string>} The pack's folder.
  */
-async function ensurePack(index, name, entry, cacheDir, indexUrl, fetchImpl) {
+async function ensurePack(index, name, entry, cacheDir, indexUrl, fetchImpl, onFetch) {
     const dir = packFolder(index, name, cacheDir);
     const file = path.join(dir, `${name}.stlib`);
     const sha = String(entry.sha256 || '').toLowerCase();
     const digest = (data) => crypto.createHash('sha256').update(data).digest('hex');
     if (fs.existsSync(file) && digest(fs.readFileSync(file)) === sha) return dir;
+    if (typeof onFetch === 'function') onFetch();
     const url = new URL(String(entry.file || `${name}.stlib`), indexUrl).toString();
     const data = await fetchBytes(url, fetchImpl);
     if (digest(data) !== sha) throw new Error(`${name}.stlib does not match the pack index (SHA-256)`);
@@ -306,8 +321,12 @@ function readCachedIndex(cacheDir, indexUrl) {
  * The stub packs for a set of library names: each name that has a pack, plus that pack's dependencies.
  * @param {Set<string>} names Upper-cased library names (Include, resolution head or namespace).
  * @param {{mode?: string, folder?: string, cacheDir?: string, indexUrl?: string, fetchImpl?: typeof fetch,
- *   now?: number, complete?: boolean, localStubs?: Object}} [options] `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`. `folder`: a folder of `.stlib` files to use
- *   instead of downloading (all of them are passed).
+ *   now?: number, complete?: boolean, localStubs?: Object,
+ *   onProgress?: (event: {phase: 'index'|'pack'|'local', name?: string, current?: number, total?: number}) => void}} [options]
+ *   `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`.
+ *   `folder`: a folder of `.stlib` files to use instead of downloading (all of them are passed). `onProgress`:
+ *   called before each network fetch (the index, each pack) and before a local stub is prepared; a listener's
+ *   error is ignored so a cosmetic indicator can never break a download.
  * @returns {Promise<{dirs: string[], used: string[], notes: string[], files: Map<string, string>, versions: Map<string, string>}>}
  *   `dirs` for `-L`; `used` the pack names, in dependency order; `files` upper-cased pack name → its `.stlib`
  *   path; `versions` upper-cased pack name → the library version it describes, where the index says (never for
@@ -331,7 +350,16 @@ async function stubPacksFor(names, options = {}) {
     const cacheDir = options.cacheDir || defaultCacheDir();
     const indexUrl = options.indexUrl || DEFAULT_INDEX_URL;
     const fetchImpl = options.fetchImpl || globalThis.fetch;
-    const { index: liveIndex, note } = await loadIndex(cacheDir, indexUrl, fetchImpl, options.now ?? Date.now());
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const notify = (event) => {
+        if (!onProgress) return;
+        try {
+            onProgress(event);
+        } catch {
+            // A progress listener is cosmetic: its failure must never fail a download.
+        }
+    };
+    const { index: liveIndex, note } = await loadIndex(cacheDir, indexUrl, fetchImpl, options.now ?? Date.now(), () => notify({ phase: 'index' }));
     if (note) notes.push(note);
     const index = liveIndex || { formatVersion: 1, libraries: {} };
     /** @type {Map<string, string>} upper-cased name → the index's spelling */
@@ -372,11 +400,17 @@ async function stubPacksFor(names, options = {}) {
     const used = [];
     const fetched = new Set();
     const fetchWanted = async () => {
-        for (const name of wanted) {
+        const batch = wanted.filter((name) => !fetched.has(name));
+        const missing = batch.filter((name) => !packCached(index, name, index.libraries[name], cacheDir));
+        let downloaded = 0;
+        for (const name of batch) {
             if (fetched.has(name)) continue;
             fetched.add(name);
             try {
-                const dir = await ensurePack(index, name, index.libraries[name], cacheDir, indexUrl, fetchImpl);
+                const dir = await ensurePack(index, name, index.libraries[name], cacheDir, indexUrl, fetchImpl, () => {
+                    downloaded++;
+                    notify({ phase: 'pack', name, current: downloaded, total: missing.length });
+                });
                 dirs.push(dir);
                 used.push(name);
                 files.set(name.toUpperCase(), path.join(dir, `${name}.stlib`));
@@ -403,7 +437,8 @@ async function stubPacksFor(names, options = {}) {
             const res = await ensureLocalStub(local.name, {
                 cacheDir,
                 ...options.localStubs,
-                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])]
+                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])],
+                onBuild: (built) => notify({ phase: 'local', name: built })
             });
             if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
         }
@@ -411,7 +446,8 @@ async function stubPacksFor(names, options = {}) {
             const res = await ensureLocalStub(ref, {
                 cacheDir,
                 ...options.localStubs,
-                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])]
+                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])],
+                onBuild: (built) => notify({ phase: 'local', name: built })
             });
             if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
             else if (res.note) notes.push(`Library stubs: local stub for ${ref} was not created (${res.note}).`);
