@@ -83,14 +83,24 @@ async function unit() {
         const now = 1_000_000_000_000;
         const opts = { cacheDir, indexUrl: INDEX_URL, fetchImpl, now };
 
-        const first = await stubPackDirs(proj, opts);
+        const progress = [];
+        const first = await stubPackDirs(proj, { ...opts, onProgress: (event) => progress.push(event) });
         assert(JSON.stringify(first.used) === '["LibA","LibB"]', `a referenced pack comes with its dependency, dependency first (${first.used})`);
         assert(first.dirs.every((d) => fs.existsSync(path.join(d, `${path.basename(d)}.stlib`))), 'one folder per pack, holding only that pack');
         assert(first.notes.length === 0, `no notes on a clean download (${first.notes})`);
+        assert(JSON.stringify(progress) === JSON.stringify([
+            { phase: 'index' },
+            { phase: 'pack', name: 'LibA', current: 1, total: 2 },
+            { phase: 'pack', name: 'LibB', current: 2, total: 2 }
+        ]), `progress reports the index and each pack fetched (${JSON.stringify(progress)})`);
+        const throwing = await stubPackDirs(proj, { ...opts, cacheDir: fs.mkdtempSync(path.join(temp, 'throw')), onProgress: () => { throw new Error('indicator broke'); } });
+        assert(throwing.used.length === 2, 'a progress listener that throws never fails the download');
 
         fetchImpl.calls.length = 0;
-        const second = await stubPackDirs(proj, { ...opts, now: now + 60_000 });
+        const quiet = [];
+        const second = await stubPackDirs(proj, { ...opts, now: now + 60_000, onProgress: (event) => quiet.push(event) });
         assert(fetchImpl.calls.length === 0 && second.used.length === 2, `a second run within a day fetches nothing (${fetchImpl.calls})`);
+        assert(quiet.length === 0, `no progress is reported when everything is cached (${JSON.stringify(quiet)})`);
 
         fetchImpl.offline = true;
         const offline = await stubPackDirs(proj, { ...opts, now: now + 2 * 24 * 3600 * 1000 });
@@ -98,8 +108,11 @@ async function unit() {
         fetchImpl.offline = false;
 
         fs.writeFileSync(path.join(offline.dirs[1], 'LibB.stlib'), 'tampered');
-        const healed = await stubPackDirs(proj, { ...opts, now: now + 60_000 });
+        const healedProgress = [];
+        const healed = await stubPackDirs(proj, { ...opts, now: now + 60_000, onProgress: (event) => healedProgress.push(event) });
         assert(fs.readFileSync(path.join(healed.dirs[1], 'LibB.stlib')).equals(packB), 'a cached pack that no longer matches its SHA-256 is downloaded again');
+        assert(JSON.stringify(healedProgress) === JSON.stringify([{ phase: 'pack', name: 'LibB', current: 1, total: 1 }]),
+            `only the pack actually fetched is counted in the step (${JSON.stringify(healedProgress)})`);
 
         files.set(`${base}LibB.stlib`, Buffer.from('not the indexed bytes'));
         fs.rmSync(path.join(cacheDir, '0.1.0', 'LibB'), { recursive: true });

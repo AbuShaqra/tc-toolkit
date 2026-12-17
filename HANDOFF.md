@@ -6,6 +6,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
 [docs/handoff-findings.md](docs/handoff-findings.md)** — read the section covering what you are about to touch.
 
 ## Status
+- **Stub download status-bar indicator (2026-12-17)**: `src/core/stubPacks.js` reports `onProgress` events (index fetch, each pack with step, local stub preparation) and a listener error never fails a download. `src/stubDownloadStatus.js` shows a status-bar spinner (`TC Toolkit: downloading library stubs (1/3): Tc2_MC2…`) only when a fetch actually starts, updates per pack, and hides when the last concurrent scope ends. Wired in `extension.js` for the Libraries view and background LSP stub load, and into Test Explorer runs via `registerTestCommands`; user-guide/DEVELOPMENT updated. Tests: `test/test_stub_download_status.js`, `test/test_stub_packs.js` and `test/test_local_stubs.js` (onBuild) pass; lint 0, typecheck 0.
 - **Repository renamed `TC_PLC_Toolkit` → `AbuShaqra/tc-toolkit` (user, 2026-12-08; PR #125).** Every link in the repo now names
   `tc-toolkit` (GitHub redirects the old one); `docs/handoff-findings.md` history and the `C:\work\TC_PLC_Toolkit` paths in
   `test/fixtures/xae/` are left as recorded. A local clone's folder may still be called `TC_PLC_Toolkit`.

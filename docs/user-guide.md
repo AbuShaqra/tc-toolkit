@@ -1073,6 +1073,9 @@ How a test run uses them:
   is not affiliated with or endorsed by Beckhoff Automation, grants no license to the underlying declarations,
   and is for local compilation and unit tests on a PC only (not for a real controller or redistribution without
   checking the vendor library's terms). Libraries installed only as compiled archives are not read this way.
+- While packs or a local stub are being fetched, the status bar shows a spinner naming what is being fetched — the
+  pack index, each pack in turn, or a local stub being prepared; it disappears as soon as that run has what it
+  needs (a cached run never shows it).
 - The **TC Toolkit Tests** output names the packs a run used, and the ones that describe another version of the
   library than the project pins.
 
