@@ -12,6 +12,30 @@ program, the generated C++ does not compile (nothing wrong runs, but the error c
 
 Last checked against the fork: 2026-11-15 (release N, `d9b7c01`); batches 5–6 on 2026-11-23 (`e179e2c`). Re-check each item before fixing it.
 
+## S22 — sample-project follow-ups after S21 (user 2026-12-19)
+
+**Status (2026-12-19):** open; from the local-only retry of the VSTS, VLM and hpr40 sample TwinCAT projects
+(excluding missing libraries and stub-signature mismatches). Items 1 and 2 are merged in fork PR #529 and #530; items 3–6 open.
+
+1. **A CONSTANT variable without an initializer warns (not errors) and gets its type's default value.** Covers
+   PROGRAM, FUNCTION_BLOCK, global and test-file `VAR CONSTANT` declarations; global constant storage stays
+   `const`. Merged in fork PR #529 (unit + g++ e2e tests).
+2. **Parser gaps.** TwinCAT accepts a trailing `;` after a `PROPERTY` header (`PROPERTY P : T; GET …`),
+   `VAR_INST` inside PROPERTY GET/SET accessors, a trailing comma in inline/named enum member lists
+   (`(A, B,)`), and `S=` / `R=` set/reset assignments (`bExecute R= bStepDone;`). Merged in fork PR #530 (frontend + semantic tests); other TwinCAT statement syntax from the samples remains to be checked.
+3. **Writes through GET-only `REFERENCE TO` properties** (interface and FB): assigning through a property
+   declared `REFERENCE TO T` with only a GET accessor is refused as read-only/no SET accessor; it should write
+   through the returned reference.
+4. **Enum semantics.** TwinCAT accepts integer/bit-string/other-enum assignment and comparison, enum values as
+   array indexes, and unqualified members of the current inline enumeration; the compiler refuses these.
+5. **Memory built-ins.** The compiler has `MEMCPY` but not `MEMSET`, `MEMMOVE` or `MEMCMP`.
+6. **TwinCAT library `VAR_IN_OUT` arguments.** Verify whether library `VAR_IN_OUT` parameters accept
+   literals/expressions (HPR40/VLM calls such as `FB_JsonDomParser.HasMember(..., 'member')`); if the stub
+   signatures match TwinCAT, accept the forms.
+
+User rulings (2026-12-19): doubled `;` in VAR declarations and leading-dot absolute globals are correctly
+rejected; `VAR_IN_OUT CONSTANT` may remain rejected. These are not roadmap items.
+
 ## S21 — S20's follow-ups (user 2026-12-12)
 
 **Status (2026-12-13):** in progress: 122, 107, 141, 135, 136, 138 and 143 merged, 144 next. The items S20 left open, moved here at the user's request with their
