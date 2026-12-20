@@ -31,6 +31,26 @@ for (const name of ['readLibrary', 'recordsLibrary', 'contents', 'contentsTree',
     assert(lf[name] !== undefined, `libraryFormat exports ${name}`);
 }
 
+const vint = (n) => {
+    const out = [];
+    while (n >= 0x80) { out.push((n & 0x7f) | 0x80); n = Math.floor(n / 128); }
+    out.push(n);
+    return Buffer.from(out);
+};
+const irReader = (bytes, entries = []) => new lf.IRReader(bytes, new Map(entries), new Map());
+assert(irReader(vint(150000)).count() === 150000, 'reads a collection count above the old 100,000 cap');
+let rejected = false;
+try { irReader(vint(5000001)).count(); } catch (e) { rejected = /collection exceeds limit/.test(e.message); }
+assert(rejected, 'rejects a count beyond the cap');
+const namedScalar = (ref) => Buffer.concat([Buffer.from([128]), vint(ref)]);
+assert(irReader(namedScalar(0), [[0, '2026-12-20T00:00:00Z']]).value(128, 'System.DateTime')
+    === '2026-12-20T00:00:00Z', 'decodes a System.DateTime named scalar');
+let namedRejected = false;
+try { irReader(namedScalar(0), [[0, 'x']]).value(128, 'System.TimeSpan'); } catch (e) {
+    namedRejected = /unsupported named scalar type/.test(e.message);
+}
+assert(namedRejected, 'rejects an unknown named scalar type');
+
 const decl = new lf.StDeclarationParser('(* Doc. *)\nFUNCTION_BLOCK FB_A\nVAR_INPUT\n  x : BOOL;\nEND_VAR\n').parseDeclaration();
 assert(decl.kind === 'FUNCTION_BLOCK' && decl.name === 'FB_A' && decl.doc === 'Doc.', 'parses a function block with its comment');
 assert(decl.sections.inputs.length === 1 && decl.sections.inputs[0].name === 'x' && decl.sections.inputs[0].type === 'BOOL',

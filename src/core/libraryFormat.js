@@ -225,7 +225,7 @@ class IRReader {
 
     count() {
         const count = this.vint();
-        if (count > 100000) throw new Error('collection exceeds limit');
+        if (count > 5000000) throw new Error('collection exceeds limit');
         return count;
     }
 
@@ -242,8 +242,8 @@ class IRReader {
             const [nextTag, nextType] = this.tag();
             return this.value(nextTag, nextType, depth + 1, true);
         }
-        if (tag === 128) { // a named GUID or enum value: a shared-string reference
-            if (typeName !== 'System.Guid' && !/^\{[0-9a-fA-F-]{36}\}$/.test(typeName || '')) {
+        if (tag === 128) { // a named GUID, DateTime or enum value: a shared-string reference
+            if (typeName !== 'System.Guid' && typeName !== 'System.DateTime' && !/^\{[0-9a-fA-F-]{36}\}$/.test(typeName || '')) {
                 throw new Error('unsupported named scalar type ' + typeName);
             }
             return this.text();
