@@ -1097,7 +1097,7 @@
           },
           "tcToolkit.tests.timeoutMs": {
             "type": "number",
-            "default": 60000,
+            "default": 120000,
             "minimum": 1000,
             "scope": "window",
             "markdownDescription": "Timeout in milliseconds for one project's test run (compile, build and execute). The run is cancelled and its tests marked errored."

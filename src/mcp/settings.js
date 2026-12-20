@@ -70,7 +70,7 @@ const SETTINGS = Object.freeze({
     'tcToolkit.mcp.confirmXaeBuild': { type: 'boolean', default: true },
     'tcToolkit.mcp.allowTestRun': { type: 'boolean', default: false },
     'tcToolkit.tests.gppPath': { type: 'path', default: '' },
-    'tcToolkit.tests.timeoutMs': { type: 'number', default: 60000 },
+    'tcToolkit.tests.timeoutMs': { type: 'number', default: 120000 },
     'tcToolkit.tests.libraryStubs': { type: 'string', default: 'download' },
     'tcToolkit.tests.libraryStubsFolder': { type: 'path', default: '' },
     'tcToolkit.libraries.managedLibrariesPath': { type: 'path', default: '' },
