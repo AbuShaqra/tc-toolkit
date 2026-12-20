@@ -163,7 +163,7 @@ function registerTestCommands(context, options = {}) {
             const config = vscode.workspace.getConfiguration('tcToolkit.compiler');
             const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
             if (testConfig.get('enabled') === false) return;
-            const timeoutMs = Math.max(1000, Number(testConfig.get('timeoutMs', 30000)) || 30000);
+            const timeoutMs = Math.max(1000, Number(testConfig.get('timeoutMs', 120000)) || 120000);
             const configured = String(config.get('path', '') || '');
             // The compiler needs Node 22+: reuse Compile Project's discovery (PATH, Windows install
             // dirs, and the editor's own runtime only with ELECTRON_RUN_AS_NODE), never a raw

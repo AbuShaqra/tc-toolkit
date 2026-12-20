@@ -266,7 +266,7 @@ const MAIN_IMPL = L(
     'bOk := fbAxis.bDone;',
     'bOk := fbAxis.MSynReset(bHard := FALSE);',
     'nSum := fbAxis.nSynCount;',
-    'fbAxis.ActSynHome();',
+    'fbAxis.ActSynHome(stPos := stPos);',
     'IF fbAxis.eState = E_SynState.eSynMoving THEN eState := eSynFault; END_IF',
     'eDir := E_SynDir.eSynForward;',
     'fbLog(sMessage := \'synthetic\');',

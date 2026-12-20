@@ -577,7 +577,7 @@ private:
 
 // ---------------------------------------------------------------------------
 // Entry points for a source-level debugger that has stopped the program and
-// evaluates a call in it (the VS Code extension's Force Variable command).
+// evaluates a call in it.
 // `used` keeps them in every translation unit that includes this header, so
 // the debugger can find them although nothing in the program calls them.
 //

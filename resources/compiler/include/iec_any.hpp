@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include "iec_types.hpp"
 #include "iec_var.hpp"
@@ -68,6 +69,10 @@ enum class __SYSTEM_TYPE_CLASS : DWORD_t {
     TYPE_UXINT = 39,
     TYPE_XWORD = 40,
     TYPE_XINT = 41,
+    TYPE_XSTRING = 42,
+    TYPE_VARLENARRAY = 43,
+    TYPE_ANYSTRING = 44,
+    TYPE_VECTOR = 45,
     TYPE_LDATE = 46,
     TYPE_LDATEANDTIME = 47,
     TYPE_LTIMEOFDAY = 48
@@ -76,9 +81,9 @@ enum class __SYSTEM_TYPE_CLASS : DWORD_t {
 using IEC___SYSTEM_TYPE_CLASS = IEC_ENUM<__SYSTEM_TYPE_CLASS>;
 
 struct STRUCPP_MAY_ALIAS __SYSTEM_ANYTYPE {
-    IEC___SYSTEM_TYPE_CLASS TYPECLASS{};
     IEC_Ptr<BYTE_t> PVALUE = nullptr;
     IEC_DINT DISIZE{};
+    IEC___SYSTEM_TYPE_CLASS TYPECLASS{};
 };
 
 using IEC___SYSTEM_ANYTYPE = __SYSTEM_ANYTYPE;
@@ -101,6 +106,29 @@ inline __SYSTEM_ANYTYPE iec_any(__SYSTEM_TYPE_CLASS tc, const T& v) noexcept {
     any.PVALUE = IEC_Ptr<BYTE_t>(
         reinterpret_cast<BYTE_t*>(const_cast<T*>(std::addressof(v))));
     any.DISIZE = iec_any_size<T>::value;
+    return any;
+}
+
+/** The descriptor of a bit access (`byVar.3`): the byte containing it and size 1. */
+template<typename T>
+inline __SYSTEM_ANYTYPE iec_any_bit(const T& v, std::uint64_t bit) noexcept {
+    __SYSTEM_ANYTYPE any;
+    any.TYPECLASS = __SYSTEM_TYPE_CLASS::TYPE_BIT;
+    const BYTE_t* base = reinterpret_cast<const BYTE_t*>(std::addressof(v));
+    any.PVALUE = IEC_Ptr<BYTE_t>(
+        reinterpret_cast<BYTE_t*>(const_cast<BYTE_t*>(base + bit / 8)));
+    any.DISIZE = 1;
+    return any;
+}
+
+/** The descriptor of an ARRAY[*] view: type class pointer, size 8. */
+template<typename V>
+inline __SYSTEM_ANYTYPE iec_any_view(const V& view) noexcept {
+    __SYSTEM_ANYTYPE any;
+    any.TYPECLASS = __SYSTEM_TYPE_CLASS::TYPE_POINTER;
+    any.PVALUE = IEC_Ptr<BYTE_t>(reinterpret_cast<BYTE_t*>(
+        const_cast<V*>(std::addressof(view))));
+    any.DISIZE = 8;
     return any;
 }
 

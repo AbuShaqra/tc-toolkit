@@ -230,7 +230,9 @@ async function runProjectTests(project, testFiles, options) {
                 nodePath: options.nodePath,
                 nodeEnv: options.nodeEnv,
                 dialectFile: path.join(options.extensionRoot, 'resources', 'dialects', 'twincat3.json'),
-                cxxFlags: `-I "${path.join(options.extensionRoot, 'resources', 'compiler', 'include')}"`,
+                // MinGW's COFF assembler stops at 32k sections when a test build includes many library stub packs;
+                // -mbig-obj raises the limit (GNU as on PE targets only).
+                cxxFlags: `-I "${path.join(options.extensionRoot, 'resources', 'compiler', 'include')}"${process.platform === 'win32' ? ' -Wa,-mbig-obj' : ''}`,
                 defineArgs: [...projectDefines.args, ...objectDefines.args],
                 gppPath: options.gppPath,
                 sources,

@@ -3,8 +3,8 @@
  * @description What the bundled compiler makes of libraries as stub packs have them (no g++ needed: the generated
  * C++ is read, not built):
  *   - a library STRUCT pointing to a later one that holds a block, and an interface extending a later one, come out
- *     in an order C++ accepts. The fork's 58500a6 does not do this; resources/compiler/patches/ does. A re-pin that
- *     drops the patch before the fork has the fix fails here;
+ *     in an order C++ accepts (fixed in the fork; the patch the toolkit carried on 58500a6 is gone, and a re-pin
+ *     that loses the fork fix fails here);
  *   - two libraries declaring one name: `Library.Name` finds each, a bare name is the first one's, with a warning.
  */
 
