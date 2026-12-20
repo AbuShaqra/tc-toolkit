@@ -14,8 +14,9 @@ Last checked against the fork: 2026-11-15 (release N, `d9b7c01`); batches 5–6 
 
 ## S22 — sample-project follow-ups after S21 (user 2026-12-19)
 
-**Status (2026-12-19):** open; from the local-only retry of the VSTS, VLM and hpr40 sample TwinCAT projects
-(excluding missing libraries and stub-signature mismatches). Items 1 and 2 are merged in fork PR #529 and #530; items 3–6 open.
+**Status (2026-12-20):** done; from the local-only retry of the VSTS, VLM and hpr40 sample TwinCAT projects
+(excluding missing libraries and stub-signature mismatches). Items 1-6 are merged in fork PRs #529-#534 (gate
+fixes #535-#537); the toolkit re-pinned at `76bae40`.
 
 1. **A CONSTANT variable without an initializer warns (not errors) and gets its type's default value.** Covers
    PROGRAM, FUNCTION_BLOCK, global and test-file `VAR CONSTANT` declarations; global constant storage stays
@@ -25,13 +26,14 @@ Last checked against the fork: 2026-11-15 (release N, `d9b7c01`); batches 5–6 
    (`(A, B,)`), and `S=` / `R=` set/reset assignments (`bExecute R= bStepDone;`). Merged in fork PR #530 (frontend + semantic tests); other TwinCAT statement syntax from the samples remains to be checked.
 3. **Writes through GET-only `REFERENCE TO` properties** (interface and FB): assigning through a property
    declared `REFERENCE TO T` with only a GET accessor is refused as read-only/no SET accessor; it should write
-   through the returned reference.
+   through the returned reference. Merged in fork PR #531.
 4. **Enum semantics.** TwinCAT accepts integer/bit-string/other-enum assignment and comparison, enum values as
-   array indexes, and unqualified members of the current inline enumeration; the compiler refuses these.
-5. **Memory built-ins.** The compiler has `MEMCPY` but not `MEMSET`, `MEMMOVE` or `MEMCMP`.
+   array indexes, and unqualified members of the current inline enumeration; the compiler refuses these. Merged in
+   fork PR #532.
+5. **Memory built-ins.** The compiler has `MEMCPY` but not `MEMSET`, `MEMMOVE` or `MEMCMP`. Merged in fork PR #533.
 6. **TwinCAT library `VAR_IN_OUT` arguments.** Verify whether library `VAR_IN_OUT` parameters accept
    literals/expressions (HPR40/VLM calls such as `FB_JsonDomParser.HasMember(..., 'member')`); if the stub
-   signatures match TwinCAT, accept the forms.
+   signatures match TwinCAT, accept the forms. Merged in fork PR #534.
 
 User rulings (2026-12-19): doubled `;` in VAR declarations and leading-dot absolute globals are correctly
 rejected; `VAR_IN_OUT CONSTANT` may remain rejected. These are not roadmap items.

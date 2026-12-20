@@ -96,10 +96,16 @@ assert(Array.isArray(profile.features) && profile.features.includes('conditional
 // A STRING written without a length holds 80 characters on the PLC (fork release N, d9b7c01 or later).
 assert(profile.features.includes('string_default_80'), 'the TwinCAT profile turns on string_default_80');
 // From fork 0ca7eec on, a profile that extends iec-3 refuses these vendor forms unless it lists them
-// (S7's seven), and the last three are the user's calls (2026-11-23, 11-25, 12-02).
+// (S7's seven), and the last three are the user's calls (2026-11-23, 11-25, 12-02). From the feature
+// registry (fork 76bae40), the default-set forms (S21/S22) are off in iec-3 too and must be listed.
 const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_dot_qualify', 'struct_compare',
     'dynamic_memory', 'var_inst', 'call_result_access', 'library_namespaces', 'inline_array_result',
-    'query_interface', 'query_pointer'];
+    'query_interface', 'query_pointer',
+    'omitted_named_args', 'trailing_call_commas', 'empty_init_parens', 'empty_array_literals',
+    'short_circuit_boolean_ops', 'contextual_keyword_names', 'statement_labels', 'permissive_for',
+    'property_header_semicolon', 'trailing_enum_commas', 'set_reset_assignments', 'enum_integer_ops',
+    'memory_builtins', 'library_inout_arguments', 'reference_property_writes', 'generic_inputs',
+    'array_of_arrays', 'void_call_results', 'action_arguments', 'char_integer_compare', 'fb_input_read'];
 const absent = PINNED_FEATURES.filter(f => !profile.features.includes(f));
 assert(absent.length === 0, `the TwinCAT profile lists the vendor forms TwinCAT accepts (missing: ${absent.join(', ') || 'none'})`);
 // The bundle itself resolves the profile: an unknown feature id would stop every compile.

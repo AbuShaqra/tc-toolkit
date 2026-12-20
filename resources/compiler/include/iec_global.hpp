@@ -99,13 +99,13 @@ class GlobalVar {
         return value;
     }
 
-    /** Scalar write. */
+    /** Scalar write; a POINTER TO or REF_TO too. */
     template <typename T>
     void write(T v) {
 #ifdef STRUCPP_THREADED
         std::lock_guard<std::recursive_mutex> lg(mtx_);
 #endif
-        value.set(v);
+        store(value, v, 0);
     }
 
     /** Locked direct access to the canonical, for field / array-element
@@ -120,6 +120,19 @@ class GlobalVar {
         return f(&value);
     }
 
+   private:
+    /** Through set() where the type has one that takes `v`. */
+    template <typename U, typename T>
+    static auto store(U& to, const T& v, int) -> decltype(to.set(v), void()) {
+        to.set(v);
+    }
+    /** An IEC_Ptr has no set(), and IEC_REF_TO's takes an address only. */
+    template <typename U, typename T>
+    static void store(U& to, const T& v, long) {
+        to = v;
+    }
+
+   public:
 #ifdef STRUCPP_THREADED
     /** The global's lock, for the debugger and the force table (debug_table.hpp). */
     std::recursive_mutex& mutex() const noexcept { return mtx_; }
@@ -161,6 +174,15 @@ template <typename R, typename T, typename V>
 inline R iec_shared_ref(T& target, GlobalVar<V>& global) {
     R ref;
     iec_bind_shared(ref, target, global);
+    return ref;
+}
+
+/** An array initializer element `REF(x)` bound to the reference type `ref_bind` gives for `target`. */
+template <typename T, typename V>
+inline auto iec_shared_ref_bind(T& target, GlobalVar<V>& global)
+    -> decltype(ref_bind(target)) {
+    auto ref = ref_bind(target);
+    iec_bind_shared(ref, static_cast<typename decltype(ref)::target_type&>(target), global);
     return ref;
 }
 

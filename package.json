@@ -2,7 +2,7 @@
   "name": "twincat-plc-toolkit",
   "displayName": "TC Toolkit",
   "description": "Structured Text editor, language server, build and online monitoring for Beckhoff TwinCAT 3 PLC projects.",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "a-abushaqra",
   "license": "AGPL-3.0-or-later",
   "icon": "media/marketplace-icon.png",
@@ -1097,7 +1097,7 @@
           },
           "tcToolkit.tests.timeoutMs": {
             "type": "number",
-            "default": 30000,
+            "default": 60000,
             "minimum": 1000,
             "scope": "window",
             "markdownDescription": "Timeout in milliseconds for one project's test run (compile, build and execute). The run is cancelled and its tests marked errored."

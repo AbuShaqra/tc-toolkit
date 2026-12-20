@@ -29,6 +29,7 @@
 #include "iec_string.hpp"
 #include "iec_wstring.hpp"
 #include "iec_any.hpp"
+#include "iec_array.hpp"
 // IEC 61131-3 temporal types — pulled in here so the standard
 // library entry point exposes every standard function (`ADD_TIME`,
 // `ADD_DATE`, `ADD_DT`, `ADD_TOD`, `CONCAT_DATE_TOD`, etc.) without
@@ -2128,10 +2129,26 @@ template<typename T, std::enable_if_t<std::is_polymorphic<T>::value, int> = 0>
 inline const T& iec_snapshot(const T& v) noexcept { return v; }
 
 namespace detail {
-template<typename A>
-constexpr auto subrange_array_count(int) -> decltype(A::total_size, size_t()) { return A::total_size; }
-template<typename A>
-constexpr size_t subrange_array_count(long) { return A::size; }
+template<typename A, typename T>
+inline void subrange_check_array(const A& arr, T lo, T hi, const char* name, iec_site site);
+template<typename E, typename T>
+inline void subrange_check_one(const E& elem, T lo, T hi, const char* name, iec_site site, std::true_type) {
+    subrange_check_array(elem, lo, hi, name, site);
+}
+template<typename E, typename T>
+inline void subrange_check_one(const E& elem, T lo, T hi, const char* name, iec_site site, std::false_type) {
+    const auto v = iec_unwrap(elem);
+    if (subrange_below(v, lo) || subrange_below(hi, v)) {
+        subrange_fault(v, lo, hi, name, site);
+    }
+}
+template<typename A, typename T>
+inline void subrange_check_array(const A& arr, T lo, T hi, const char* name, iec_site site) {
+    for (const auto& elem : arr) {
+        subrange_check_one(elem, lo, hi, name, site,
+            std::integral_constant<bool, iec_is_nested_array<typename A::element_type>::value>{});
+    }
+}
 }  // namespace detail
 
 /**
@@ -2141,13 +2158,7 @@ constexpr size_t subrange_array_count(long) { return A::size; }
 template<typename T, typename A>
 inline const A& iec_subrange_store_each(const A& src, T lo, T hi, const char* name, iec_site site) {
 #ifndef STRUCPP_NO_BOUNDS_CHECK
-    const auto* p = src.data();
-    for (size_t i = 0; i < detail::subrange_array_count<A>(0); ++i) {
-        const auto v = iec_unwrap(p[i]);
-        if (detail::subrange_below(v, lo) || detail::subrange_below(hi, v)) {
-            detail::subrange_fault(v, lo, hi, name, site);
-        }
-    }
+    detail::subrange_check_array(src, lo, hi, name, site);
 #else
     (void)lo; (void)hi; (void)name; (void)site;
 #endif

@@ -1042,7 +1042,7 @@ END_TEST
 The Test Explorer lists each file and its TEST cases. Running them exports the project's objects to a
 temporary folder, compiles them with the compiler bundled in the extension (Node.js 22+ is required) and
 builds the generated C++ with g++. Set `tcToolkit.tests.gppPath` if g++ is not on `PATH`, and
-`tcToolkit.tests.timeoutMs` (default 30000) or `tcToolkit.tests.enabled` as needed. A failing assertion jumps
+`tcToolkit.tests.timeoutMs` (default 60000) or `tcToolkit.tests.enabled` as needed. A failing assertion jumps
 to its line in the test file; compiler messages appear in the **TC Toolkit Tests** output. **TC Toolkit: Run All
 Unit Tests** runs every project's tests, and **Run Unit Test File** (editor title and context menus of a
 `*.test.st` file) runs one file.
@@ -1149,7 +1149,7 @@ old entry is removed from your `settings.json`.
 | `tcToolkit.compiler.buildWithGpp` | `false` | **Build with g++**: also compile that C++ with g++ (a compile check; errors in the Problems panel). Turning it on also turns on *Generate C++*. Also in the editor's Actions menu. |
 | `tcToolkit.compiler.gppPath` | *(detected)* | Full path to `g++` (`g++.exe` on Windows). Empty = `g++` on `PATH`, then the usual Windows install folders; filled with the one found when the build is turned on, never overwritten. Per machine. |
 | `tcToolkit.tests.enabled` | `true` | List and run sidecar `*.test.st` files in the Test Explorer. Off hides them without touching the files. |
-| `tcToolkit.tests.timeoutMs` | `30000` | Timeout for one project's test run (compile, build and execute). |
+| `tcToolkit.tests.timeoutMs` | `60000` | Timeout for one project's test run (compile, build and execute). |
 | `tcToolkit.tests.gppPath` | *(empty)* | Full path to the `g++` that runs the tests. Empty = `tcToolkit.compiler.gppPath`, else `g++` on `PATH`. Per machine. |
 | `tcToolkit.tests.libraryStubs` | `download` | `download` loads a stub pack for each library the project references (downloaded once into `~/.tc-toolkit/library-stubs`); `off` loads none. See [Library stubs](#library-stubs). |
 | `tcToolkit.tests.libraryStubsFolder` | *(empty)* | A folder of your own `.stlib` files to use in test runs instead of the downloaded packs. Every `.stlib` in it is compiled into each test run. Per machine. |
