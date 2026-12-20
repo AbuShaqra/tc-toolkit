@@ -147,10 +147,10 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       <div class="eyebrow">VS Code extension · twincat-plc-toolkit</div>
       <h1>TC Toolkit Roadmap</h1>
       <div class="meta">
-        <span>Updated <b>2026-12-15</b></span>
+        <span>Updated <b>2026-12-20</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
-        <span>Next <b>R33, S21 item 144</b></span>
+        <span>Next <b>R33</b></span>
         <span>Publish date <b>Nov 17</b></span>
         <span>Lanes <b>2</b> (toolkit · STruC++ fork)</span>
       </div>
@@ -855,12 +855,12 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
 
     <details class="card" id="s21">
       <summary>
-        <div class="card-top"><span>#32</span><span class="id">S21</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-top"><span>#32</span><span class="id">S21</span><span class="pill done">Done — Dec 19 — fork #463–#528</span><span class="chev" aria-hidden="true">›</span></div>
         <div class="card-title">S20's follow-ups in the fork</div>
-        <div class="card-foot"><span>38 items → ~6–10 d</span><span>Dec 12 – Dec 21</span></div>
+        <div class="card-foot"><span>38 items → ~6–10 d</span><span>Dec 12 – Dec 19</span></div>
       </summary>
       <div class="body">
-        <div class="block wide"><h4>Scope</h4><p>The items S20 left open, 107–135, with their numbers kept (your call, Dec 12), and 136–144 found since (listed in <code>docs/fork-followups.md</code> under "S21"). Items 122, 107, 141, 135, 136, 138 and 143 are merged and 144 is next. Item 131, what an <code>ANY</code> input takes, is scoped by your XAE check and your run-time measurements.</p></div>
+        <div class="block wide settled"><h4>Done — Dec 19 · fork #463–#528</h4><p>All S21 items merged (107-167: silent wrong values, regressions, g++ failures, valid code refused, test files and wording; gate fixes #528). The toolkit re-pinned at <code>76bae40</code> in <a href="https://github.com/AbuShaqra/tc-toolkit/pull/175">PR #175</a>.</p></div>
         <div class="block wide"><h4>Order</h4><p>Wrong values and regressions first: 144 (a silent wrong value), 139, 137, 123, 124, 125, 115, 110, then 108, 109, 111–114, 116–119, 121, 126–133, 140 and 142 in number order, and 120 with 134 last.</p></div>
         <div class="block wide settled"><h4>Item 107 · merged Dec 12 · fork #464</h4><p>Storing into a <code>POINTER TO</code> global declared in a CONFIGURATION, <code>ADR</code> included, fails g++. Found by item 95's reviews.</p></div>
         <div class="block wide"><h4>Item 108 · added Dec 9</h4><p>A library enum's value used bare, when the program never names the enum type, fails g++. Found by item 95's reviews.</p></div>
@@ -900,6 +900,17 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <div class="block wide"><h4>Item 142 · added Dec 12</h4><p><b>Function block calls through pointers fail g++, and two mistakes get no error.</b> <code>p^(R := x)</code> through an alias of a pointer type, <code>THIS^.k(R := x)</code> and <code>p[0].c(R := x)</code> fail; <code>ctu(R := a, R := b)</code> and <code>THIS.CU.foo := TRUE</code> are accepted. Found by item 141's reviews, all older. The reviews of #466 added more older forms, such as <code>h.c(up := THIS)</code> and calling an element of a library ARRAY type; the reviews of #467 added forms such as <code>ADR(X)</code> of a library FUNCTION.</p></div>
         <div class="block wide settled"><h4>Item 143 · merged Dec 13 · fork #467</h4><p><b>Two libraries with the same name in them: the compiler could use the wrong one, with no warning.</b> A library compiled against both now records the first one's declaration, so programs no longer read wrong values from it. Affected library archives need a rebuild.</p></div>
         <div class="block wide"><h4>Item 144 · added Dec 13</h4><p><b>A library method's default value that calls a function is 0.</b> With <code>METHOD M : INT VAR_INPUT a : INT := Calc(4)</code> in a library, <code>k.M()</code> in the program gets 0 and no warning. Found by the reviews of #466, older.</p></div>
+      </div>
+    </details>
+
+    <details class="card" id="s22">
+      <summary>
+        <div class="card-top"><span>#33</span><span class="id">S22</span><span class="pill done">Done — Dec 20 — fork #529–#534</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-title">Sample-project follow-ups after S21</div>
+        <div class="card-foot"><span>6 items</span><span>Dec 19 - Dec 20</span></div>
+      </summary>
+      <div class="body">
+        <div class="block wide settled"><h4>Done — Dec 20 · fork #529–#534 (gate fixes #535–#537)</h4><p>All six items merged: CONSTANT without initializer warns and gets the type default; parser gaps (PROPERTY header trailing <code>;</code>, <code>VAR_INST</code> in accessors, trailing enum comma, <code>S=</code>/<code>R=</code>); writes through GET-only <code>REFERENCE TO</code> properties; TwinCAT enumeration semantics; <code>MEMSET</code>/<code>MEMMOVE</code>/<code>MEMCMP</code>; library <code>VAR_IN_OUT</code> literal/expression arguments. The toolkit re-pinned at <code>76bae40</code> in <a href="https://github.com/AbuShaqra/tc-toolkit/pull/175">PR #175</a>.</p></div>
       </div>
     </details>
 
@@ -1216,9 +1227,10 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     <details class="card" id="done">
       <summary>
         <div class="card-top"><span>Done</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Finished items · R32, R31, R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
+        <div class="card-title">Finished items · compiler pin 76bae40, S22, S21, R32, R31, R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
       </summary>
       <div class="body">
+        <div class="block wide settled"><h4>Compiler pinned at fork 76bae40 · Dec 20 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/175">PR #175</a></h4><p>S21 items 107-167 and S22 items 1-6, the dialect feature registry (53 TwinCAT feature ids) and the TwinCAT backup profile; the local library-order patch dropped. <code>tcToolkit.tests.timeoutMs</code> default 30 s -> 60 s; version 0.14.0; independent review and recheck clean.</p></div>
         <div class="block wide settled"><h4>R32: refresh after a definitions update · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/165">PR #165</a></h4><p><i>Update Library Definitions</i> now asks the open panes to re-request diagnostics after re-indexing the dump, so a type the fresh dump verifies loses its "could not be verified" note without a reload. The build summary names the library symbols its filter suppressed.</p></div>
         <div class="block wide settled"><h4>R31: R30 follow-ups · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/164">PR #164</a></h4><p>The "could not be verified" note now lands on the namespace head when a pragma sits between <code>:</code> and a qualified type, or inside it; <code>expressionHeads</code> is scoped per input file, so a sibling file's <code>foo.bar</code> cannot soften a bare <code>foo</code>.</p></div>
         <div class="block wide settled"><h4>R30: TwinCAT type-system integration · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/163">PR #163</a></h4><p>Type-system names and namespaces a <code>.plcproj</code> never references are harvested from the <code>.tmc</code>, the virtual <code>Tc3_GlobalTypes_*</code> libraries, cached stub packs and installed stores. A qualified name still unverified is <i>Information</i>, never an error; <code>tcToolkit.compiler.strictLibraryTypes</code> opts into errors. Only a signature dump or a fully-read installed store is complete evidence — a <code>.tmc</code> is not. The language server follows the same rule.</p></div>
@@ -1363,7 +1375,8 @@ var PLAN = [
   { lane: 'STruC++ fork',   num: 18, id: 'S18', card: 's18', name: "S17's follow-ups", est: '28 items → ~2–3 d', start: '2026-12-02', end: '2026-12-05', status: 'done', actualStart: '2026-12-02T07:40:00Z', actualEnd: '2026-12-04T11:08:58Z' },
   { lane: 'STruC++ fork',   num: 19, id: 'S19', card: 's19', name: "S18's follow-ups", est: '4 items → ~1–2 d', start: '2026-12-05', end: '2026-12-09', status: 'done', actualStart: '2026-12-04T09:30:00Z', actualEnd: '2026-12-04T14:02:34Z' },
   { lane: 'STruC++ fork',   num: 23, id: 'S20', card: 's20', name: "Review follow-ups", est: '~2–3 d → ~7.5 d, 106 items', start: '2026-12-08', end: '2026-12-10', status: 'done', actualStart: '2026-12-05T11:15:00Z', actualEnd: '2026-12-12T12:20:30Z' },
-  { lane: 'STruC++ fork',   num: 32, id: 'S21', card: 's21', name: "S20's follow-ups", est: '38 items → ~6–10 d', start: '2026-12-12', end: '2026-12-21', status: 'progress', actualStart: '2026-12-12T12:20:30Z' },
+  { lane: 'STruC++ fork',   num: 32, id: 'S21', card: 's21', name: "S20's follow-ups", est: '38 items → ~6–10 d', start: '2026-12-12', end: '2026-12-21', status: 'done', actualStart: '2026-12-12T12:20:30Z', actualEnd: '2026-12-19T18:08:20Z' },
+  { lane: 'STruC++ fork',   num: 33, id: 'S22', card: 's22', name: 'Sample-project follow-ups', est: '6 items', start: '2026-12-19', end: '2026-12-20', status: 'done', actualStart: '2026-12-19T18:09:03Z', actualEnd: '2026-12-20T01:28:01Z' },
   { lane: 'STruC++ fork',   num: 10, id: 'S8',   card: 's8',   name: 'Default → iec-4 (on hold)', est: '0.5 d → ~20 min', start: '2026-12-01', end: '2026-12-01', days: 0.2, offset: 0.5 },
   { lane: 'STruC++ fork',   num: 11, id: 'S9',   card: 's9',   name: 'Raw memory layout',      est: '4 d → ~2.5 h',  start: '2026-11-10', end: '2026-11-10', days: 1.0, offset: 0, status: 'done', actualStart: '2026-11-10T09:40:00Z', actualEnd: '2026-11-10T12:07:39Z' },
   { lane: 'STruC++ fork',   num: 12, id: 'S10', card: 's10',  name: 'Vendor types + forms',           est: '3 d → ~1.5 h', start: '2026-11-12', end: '2026-11-13', status: 'done', actualStart: '2026-11-12T17:10:00Z', actualEnd: '2026-11-13T13:53:07Z' },
