@@ -105,18 +105,46 @@ function scanPragmas(text) {
  * @property {MissingDefine[]} missing One entry per undefined name tested with hasvalue, in source order.
  * @property {Array<{startLine: number, endLine: number}>} spans Unit line ranges of the conditional
  *   groups that contain such a test (for replacing their undeclared-variable cascade).
+ * @property {Set<string>} declaredNames Lower-case names declared on lines inside those groups, so a
+ *   skipped declaration branch's cascade (errors outside the group's own lines) is recognised.
  */
+
+/**
+ * Variable names declared on lines inside the given unit line spans. A TwinCAT declaration line is
+ * `name[, name] [AT %…] : TYPE;`; pragmas and comments are stripped, block headers are ignored.
+ * @param {{lines?: string[]}} unit
+ * @param {Array<{startLine: number, endLine: number}>} spans
+ * @returns {Set<string>} Lower-case names.
+ */
+function declaredNamesInSpans(unit, spans) {
+    const names = new Set();
+    const lines = Array.isArray(unit.lines) ? unit.lines : [];
+    for (const span of spans) {
+        for (let n = span.startLine; n <= span.endLine; n++) {
+            let line = String(lines[n - 1] || '');
+            line = line.replace(/\{[^}]*\}/g, ' ').replace(/\/\/.*$/, '').trim();
+            if (!line || /^(?:VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_GLOBAL|VAR_TEMP|VAR_STAT|VAR_INST|END_VAR|PROGRAM|FUNCTION_BLOCK|FUNCTION|METHOD|PROPERTY|TYPE|STRUCT|UNION|END_TYPE)\b/i.test(line)) continue;
+            const colon = line.indexOf(':');
+            if (colon <= 0 || line.slice(0, colon).includes(':=')) continue;
+            for (const part of line.slice(0, colon).split(',')) {
+                const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s+AT\b[\s\S]*)?$/.exec(part.trim());
+                if (m) names.add(m[1].toLowerCase());
+            }
+        }
+    }
+    return names;
+}
 
 /**
  * Finds `{IF hasvalue(NAME, …)}` / `{ELSIF hasvalue(NAME, …)}` tests of names that are not in
  * `defineNames` and not locally `{define}`d in the same segment before the pragma, and the line spans
  * of the conditional groups that contain them.
- * @param {{stText?: string, origins?: Array<{componentId: string, pane: string}>}} unit
+ * @param {{stText?: string, lines?: string[], origins?: Array<{componentId: string, pane: string}>}} unit
  * @param {Set<string>|string[]} defineNames Project and per-object defines passed to the compiler.
  * @returns {MissingDefineAnalysis}
  */
 function analyzeUnit(unit, defineNames) {
-    if (!unit || typeof unit.stText !== 'string' || !/\bhasvalue\b/i.test(unit.stText)) return { missing: [], spans: [] };
+    if (!unit || typeof unit.stText !== 'string' || !/\bhasvalue\b/i.test(unit.stText)) return { missing: [], spans: [], declaredNames: new Set() };
     const known = defineNames instanceof Set ? defineNames : new Set(defineNames || []);
     /** @type {Map<string, Set<string>>} */
     const localBySegment = new Map();
@@ -176,11 +204,11 @@ function analyzeUnit(unit, defineNames) {
         }
     }
     closeTo(lastLine);
-    return { missing: [...missing.values()], spans };
+    return { missing: [...missing.values()], spans, declaredNames: declaredNamesInSpans(unit, spans) };
 }
 
 /**
- * @param {{stText?: string, origins?: Array<{componentId: string, pane: string}>}} unit
+ * @param {{stText?: string, lines?: string[], origins?: Array<{componentId: string, pane: string}>}} unit
  * @param {Set<string>|string[]} defineNames
  * @returns {MissingDefine[]}
  */

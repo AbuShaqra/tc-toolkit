@@ -554,16 +554,310 @@ function fileDefineArgs(objects, inputs, plcprojPath) {
     return { args, notes };
 }
 
+/** The text of one XML element's body: a CDATA wrapper is unwrapped literally, else entities are decoded. */
+function xmlElementText(raw) {
+    const trimmed = String(raw || '').trim();
+    const cdata = /^<!\[CDATA\[([\s\S]*?)\]\]>$/.exec(trimmed);
+    return cdata ? cdata[1] : decodeXml(trimmed);
+}
+
+/** Every text of the named elements (case-insensitive tag, XML entities decoded). */
+function xmlElementTexts(body, tag) {
+    const out = [];
+    const re = new RegExp(`<${tag}\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/${tag}\\s*>)`, 'gi');
+    let m;
+    while ((m = re.exec(body)) !== null) out.push(xmlElementText(m[2] || ''));
+    return out;
+}
+
+/** The text of the first named element, and whether the element is present at all (even when empty). */
+function xmlElement(body, tag) {
+    const re = new RegExp(`<${tag}\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/${tag}\\s*>)`, 'i');
+    const m = re.exec(body);
+    return m ? { present: true, text: xmlElementText(m[2] || '') } : { present: false, text: '' };
+}
+
+/**
+ * Reads a `.xti`'s PLC project compiler defines (the System Manager `Project` attributes and its
+ * variant-specific `ProjectVariant`/`Variant`/`Defines` values).
+ *
+ * TwinCAT writes the active project defines as `CompilerDefines` on `<Project>`; when variant
+ * management is enabled (`<ProjectVariant PvUseDefine="true">`), each `<Variant>` lists the variant
+ * names sharing a value and its `<Defines>`, and the active variant is `TcProjectVariant` on
+ * `<TcSmItem>`. A matching active variant's `<Defines>` is authoritative (missing means empty), not
+ * combined with the default `CompilerDefines` saved for another variant. When `EnableImplicitDefines`
+ * is true, TwinCAT also defines the active variant's name and the names of the groups it belongs to.
+ * @param {string} xml The `.xti` text.
+ * @param {Map<string, string[]>|null} [groups] Variant name -> its group names (from the `.tsproj`).
+ * @param {string} [label] File name used in notes.
+ * @returns {{defines: CompilerDefine[], explicit: CompilerDefine[], implicit: CompilerDefine[], problems: string[]}}
+ */
+function readXtiDefines(xml, groups = null, label = 'XTI') {
+    const text = String(xml || '').replace(/<!--[\s\S]*?-->/g, '');
+    const rootRe = new RegExp(`<TcSmItem\\b${ATTRS}(?:\\/>|>)`, 'i');
+    const root = rootRe.exec(text);
+    if (!root || !/<Project\b/i.test(text)) return { defines: [], explicit: [], implicit: [], problems: [] };
+    const active = (attributeOf(root[1], 'TcProjectVariant') || '').trim();
+    const projectRe = new RegExp(`<Project\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/Project\\s*>)`, 'i');
+    const project = projectRe.exec(text);
+    if (!project) return { defines: [], explicit: [], implicit: [], problems: [] };
+    const projectAttrs = project[1];
+    /** @type {string[]} */
+    const problems = [];
+    let body = project[2] || '';
+    // An Instance has its own ProjectVariant (links, parameters); only the project-level one is defines.
+    body = body.replace(new RegExp(`<Instance\\b${ATTRS}(?:\\/>|>[\\s\\S]*?<\\/Instance\\s*>)`, 'gi'), '');
+    const pvRe = new RegExp(`<ProjectVariant\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/ProjectVariant\\s*>)`, 'gi');
+    /** @type {{pvUseDefine: boolean, variants: Array<{names: string[], defines: string}>}[]} */
+    const blocks = [];
+    let pv;
+    while ((pv = pvRe.exec(body)) !== null) {
+        if (pv[2] === undefined) continue;
+        const useDefine = (attributeOf(pv[1], 'PvUseDefine') || '').trim().toLowerCase() === 'true';
+        const variantRe = new RegExp(`<Variant\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/Variant\\s*>)`, 'gi');
+        const variants = [];
+        let v;
+        while ((v = variantRe.exec(pv[2])) !== null) {
+            if (v[2] === undefined) continue;
+            const names = xmlElementTexts(v[2], 'Name').map(n => n.trim()).filter(Boolean);
+            const def = xmlElement(v[2], 'Defines');
+            if (names.length > 0) variants.push({ names, defines: def.present ? def.text : '' });
+        }
+        if (variants.length > 0) blocks.push({ pvUseDefine: useDefine, variants });
+    }
+    /** @type {{names: string[], defines: string}|null} */
+    let chosen = null;
+    if (active) {
+        const find = (/** @type {{variants: Array<{names: string[], defines: string}>}} */ block, /** @type {(a: string, b: string) => boolean} */ same) => {
+            for (const v of block.variants) if (v.names.some(n => same(n, active))) return v;
+            return null;
+        };
+        for (const block of blocks) {
+            if (!block.pvUseDefine) continue;
+            chosen = find(block, (a, b) => a === b);
+            if (chosen) break;
+        }
+        if (!chosen) {
+            for (const block of blocks) {
+                if (!block.pvUseDefine) continue;
+                chosen = find(block, (a, b) => a.toLowerCase() === b.toLowerCase());
+                if (chosen) break;
+            }
+        }
+    }
+    const value = chosen ? chosen.defines : (attributeOf(projectAttrs, 'CompilerDefines') || '');
+    const parsed = parseDefineList(value);
+    for (const p of parsed.problems) problems.push(`${label}: ${p}`);
+    const explicit = parsed.defines.slice();
+    /** @type {Map<string, CompilerDefine>} */
+    const byName = new Map(explicit.map(d => [d.name, d]));
+    /** @type {CompilerDefine[]} */
+    const implicit = [];
+    const addImplicit = (/** @type {string} */ name) => {
+        if (!name || byName.has(name)) return;
+        if (!NAME_RE.test(name)) {
+            problems.push(`${label}: implicit compiler define "${name}" skipped: expected NAME with NAME a plain identifier`);
+            return;
+        }
+        const d = { name, value: null };
+        byName.set(name, d);
+        implicit.push(d);
+    };
+    const implicitOn = (attributeOf(projectAttrs, 'EnableImplicitDefines') || '').trim().toLowerCase() === 'true';
+    if (implicitOn && active) {
+        addImplicit(active);
+        /** @type {string[]} */
+        let activeGroups = (groups && groups.get(active)) || [];
+        if (activeGroups.length === 0 && groups) {
+            for (const [name, list] of groups) {
+                if (name.toLowerCase() === active.toLowerCase()) activeGroups = activeGroups.concat(list);
+            }
+        }
+        for (const group of activeGroups) addImplicit(group);
+    }
+    return { defines: [...byName.values()], explicit, implicit, problems };
+}
+
+/**
+ * Reads the variant groups of a `.tsproj` (`<Variants><Group><Name>…</Name><Member>…</Member></Group>`):
+ * active variant name -> the groups it belongs to, for implicit compiler defines.
+ * @param {string} xml
+ * @returns {Map<string, string[]>}
+ */
+function readVariantGroups(xml) {
+    const map = new Map();
+    const text = String(xml || '').replace(/<!--[\s\S]*?-->/g, '');
+    const variantsRe = new RegExp(`<Variants\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/Variants\\s*>)`, 'gi');
+    let block;
+    while ((block = variantsRe.exec(text)) !== null) {
+        if (block[2] === undefined) continue;
+        const groupRe = new RegExp(`<Group\\b${ATTRS}(?:\\/>|>([\\s\\S]*?)<\\/Group\\s*>)`, 'gi');
+        let group;
+        while ((group = groupRe.exec(block[2])) !== null) {
+            if (group[2] === undefined) continue;
+            const names = xmlElementTexts(group[2], 'Name').map(n => n.trim()).filter(Boolean);
+            if (names.length === 0) continue;
+            for (const member of xmlElementTexts(group[2], 'Member').map(n => n.trim()).filter(Boolean)) {
+                if (!map.has(member)) map.set(member, []);
+                const list = map.get(member);
+                if (!list.includes(names[0])) list.push(names[0]);
+            }
+        }
+    }
+    return map;
+}
+
+/** Applies later define lists on top of earlier ones: the same name keeps the later value at its place. */
+function mergeDefines(...lists) {
+    /** @type {Map<string, CompilerDefine>} */
+    const byName = new Map();
+    for (const list of lists) {
+        for (const d of list || []) {
+            byName.delete(d.name);
+            byName.set(d.name, d);
+        }
+    }
+    return [...byName.values()];
+}
+
+/**
+ * Finds the `.xti` files belonging to a `.plcproj` under the solution's `_Config/PLC` folders
+ * (starting in the project's own folder and walking up to the filesystem root), matching
+ * `<Project PrjFilePath=…>` when present and the project's file stem otherwise.
+ * @param {string} plcprojPath
+ * @param {(p: string) => string} read
+ * @param {{listDir?: (dir: string) => string[]}} deps
+ * @returns {{documents: Array<{path: string, xml: string}>, problems: string[]}}
+ */
+function findProjectXtis(plcprojPath, read, deps = {}) {
+    const listDir = deps.listDir || ((dir) => fs.readdirSync(dir));
+    const target = normalizeProjectPath(plcprojPath);
+    const stem = path.basename(plcprojPath, path.extname(plcprojPath));
+    const stemLower = stem.toLowerCase();
+    /** @type {Array<{path: string, xml: string}>} */
+    const documents = [];
+    /** @type {string[]} */
+    const problems = [];
+    const seen = new Set();
+    const consider = (/** @type {string} */ filePath, /** @type {boolean} */ fromListing) => {
+        const key = normalizeProjectPath(filePath);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        const base = path.basename(filePath);
+        const stemMatches = path.basename(filePath, path.extname(filePath)).toLowerCase() === stemLower;
+        let text;
+        try { text = read(filePath); } catch (err) {
+            const code = err && /** @type {any} */ (err).code;
+            // A listed XTI of another project cannot be attributed to this one unread; note only
+            // the matching file (or the deterministic guess), and never a missing guess path.
+            if (!(err && (code === 'ENOENT' || code === 'ENOTDIR')) && (stemMatches || !fromListing)) {
+                const why = err && /** @type {any} */ (err).message ? /** @type {any} */ (err).message : String(err);
+                problems.push(`compiler defines in ${base} not read: ${why}`);
+            }
+            return false;
+        }
+        if (typeof text !== 'string' || !/<TcSmItem\b/i.test(text)) return false;
+        const projectRe = new RegExp(`<Project\\b${ATTRS}`, 'i');
+        const project = projectRe.exec(text);
+        if (!project) return false;
+        const prj = attributeOf(project[1], 'PrjFilePath');
+        if (prj) {
+            const resolved = path.resolve(path.dirname(filePath), prj.replace(/\\/g, path.sep));
+            if (normalizeProjectPath(resolved) !== target) return false;
+        } else if (!stemMatches) {
+            return false;
+        }
+        documents.push({ path: filePath, xml: text });
+        return true;
+    };
+    let dir = path.dirname(plcprojPath);
+    while (dir) {
+        const xtiDir = path.join(dir, '_Config', 'PLC');
+        const before = documents.length;
+        /** @type {string[]|null} */
+        let names;
+        try { names = listDir(xtiDir); } catch (e) { names = null; }
+        if (names) {
+            for (const name of names.filter(n => /\.xti$/i.test(n)).sort()) {
+                consider(path.join(xtiDir, name), true);
+            }
+        } else {
+            consider(path.join(xtiDir, `${stem}.xti`), false);
+        }
+        if (documents.length > before) break;
+        const parent = path.dirname(dir);
+        if (!parent || parent === dir) break;
+        dir = parent;
+    }
+    return { documents, problems };
+}
+
+/**
+ * The variant groups in the `.tsproj` beside a project's `_Config` folder.
+ * @param {string} xtiPath
+ * @param {(p: string) => string} read
+ * @param {{listDir?: (dir: string) => string[]}} deps
+ * @returns {Map<string, string[]>}
+ */
+function findVariantGroups(xtiPath, read, deps = {}) {
+    const listDir = deps.listDir || ((dir) => fs.readdirSync(dir));
+    const root = path.resolve(path.dirname(xtiPath), '..', '..');
+    /** @type {string[]} */
+    let names;
+    try { names = listDir(root); } catch (e) { names = []; }
+    const groups = new Map();
+    for (const name of names.filter(n => /\.tsproj$/i.test(n)).sort()) {
+        let text;
+        try { text = read(path.join(root, name)); } catch (e) { continue; }
+        for (const [variant, list] of readVariantGroups(text)) {
+            if (!groups.has(variant)) groups.set(variant, []);
+            const target = groups.get(variant);
+            for (const group of list) if (!target.includes(group)) target.push(group);
+        }
+    }
+    return groups;
+}
+
+/**
+ * Reads the compiler defines from a project's `.xti` in the solution's `_Config/PLC` folder (when
+ * one exists for the `.plcproj`).
+ * @param {string} plcprojPath
+ * @param {(p: string) => string} read
+ * @param {{listDir?: (dir: string) => string[]}} deps
+ * @returns {{explicit: CompilerDefine[], implicit: CompilerDefine[], notes: string[]}}
+ */
+function projectXtiDefines(plcprojPath, read, deps = {}) {
+    const found = findProjectXtis(plcprojPath, read, deps);
+    /** @type {CompilerDefine[]} */
+    const explicit = [];
+    /** @type {CompilerDefine[]} */
+    const implicit = [];
+    const notes = [...found.problems];
+    for (const doc of found.documents) {
+        const groups = findVariantGroups(doc.path, read, deps);
+        const parsed = readXtiDefines(doc.xml, groups, path.basename(doc.path));
+        for (const d of parsed.explicit) explicit.push(d);
+        for (const d of parsed.implicit) implicit.push(d);
+        for (const p of parsed.problems) notes.push(p);
+    }
+    return { explicit: mergeDefines(explicit), implicit: mergeDefines(implicit), notes };
+}
+
 /**
  * The compiler arguments for one PLC project's defines, with every note to show. Never throws: an
- * unreadable `.plcproj` gives no defines and a note.
+ * unreadable `.plcproj` gives no defines and a note. Defines come from the `.plcproj` (project and
+ * per-object) and, when the solution has one, the PLC project's `_Config/PLC/*.xti` (the active
+ * `CompilerDefines`, the active variant's `<Defines>`, and implicit variant/group defines). Later
+ * sources win over earlier ones for the same name, except implicit variant/group names: those are
+ * bare defines appended only when no explicit source (`.plcproj` or XTI) already defines the name.
  * @param {string|undefined|null} plcprojPath
  * @param {(p: string) => string} [read] Reads a file as text (default: fs, UTF-8).
  * @param {{configuration: string, platform: string}} [config] The configuration a `Condition` is evaluated for.
+ * @param {{listDir?: (dir: string) => string[]}} [deps] Directory listing injection, for tests.
  * @returns {{defines: CompilerDefine[], objects: ObjectDefines[], args: string[], notes: string[]}} `args`
  *   pass the project defines; `objects` are the per-object defines, for fileDefineArgs.
  */
-function projectDefineArgs(plcprojPath, read = (p) => fs.readFileSync(p, 'utf8'), config = CHECK_CONFIGURATION) {
+function projectDefineArgs(plcprojPath, read = (p) => fs.readFileSync(p, 'utf8'), config = CHECK_CONFIGURATION, deps = {}) {
     if (!plcprojPath) return { defines: [], objects: [], args: [], notes: [] };
     let xml;
     try {
@@ -573,8 +867,15 @@ function projectDefineArgs(plcprojPath, read = (p) => fs.readFileSync(p, 'utf8')
         return { defines: [], objects: [], args: [], notes: [`compiler defines not read: ${why}`] };
     }
     const list = readCompilerDefines(xml, config);
-    const mapped = defineArgs(list.defines);
-    return { defines: list.defines, objects: list.objects, args: mapped.args, notes: [...list.problems, ...mapped.notes] };
+    const xti = projectXtiDefines(plcprojPath, read, deps);
+    const merged = mergeDefines(list.defines, xti.explicit);
+    const have = new Set(merged.map(d => d.name));
+    const defines = [...merged, ...xti.implicit.filter(d => !have.has(d.name))];
+    const mapped = defineArgs(defines);
+    return { defines, objects: list.objects, args: mapped.args, notes: [...list.problems, ...xti.notes, ...mapped.notes] };
 }
 
-module.exports = { readCompilerDefines, parseDefineList, defineArgs, fileDefineArgs, projectDefineArgs, evaluateCondition, CHECK_CONFIGURATION };
+module.exports = {
+    readCompilerDefines, parseDefineList, defineArgs, fileDefineArgs, projectDefineArgs,
+    evaluateCondition, CHECK_CONFIGURATION, readXtiDefines, readVariantGroups
+};

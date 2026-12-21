@@ -90,9 +90,10 @@ const raw = (input, part, message, severity = 'error') => ({ file: input.name, l
     const mapped = cc.mapCheckDiagnostics(rawDiags, inputs);
     assert(mapped.missingDefines.length === 1 && mapped.missingDefines[0].name === 'DeclMode' &&
         mapped.missingDefines[0].pane === 'decl' && mapped.missingDefines[0].severity === 'error' &&
-        mapped.suppressedUndeclared === 2 && mapped.diagnostics.some(d => /Compiler define 'DeclMode'/.test(d.message)) &&
-        mapped.diagnostics.some(d => /Cannot assign STRING/.test(d.message)) && !mapped.diagnostics.some(d => /'nDecl'|'nOther'/.test(d.message)),
-        `DECL: a missing hasvalue define in the declaration pane replaces the implementation's undeclared cascade; other errors stay (${mapped.diagnostics.map(d => d.message).join(' | ')})`);
+        mapped.suppressedUndeclared === 1 && mapped.diagnostics.some(d => /Compiler define 'DeclMode'/.test(d.message)) &&
+        mapped.diagnostics.some(d => /Cannot assign STRING/.test(d.message)) &&
+        mapped.diagnostics.some(d => /'nOther'/.test(d.message)) && !mapped.diagnostics.some(d => /'nDecl'/.test(d.message)),
+        `DECL: a missing hasvalue define in the declaration pane replaces only the undeclared name its branch declared; unrelated errors stay (${mapped.diagnostics.map(d => d.message).join(' | ')})`);
 }
 
 // ── Defined elsewhere / locally: no hint ──────────────────────────────────────────────────────

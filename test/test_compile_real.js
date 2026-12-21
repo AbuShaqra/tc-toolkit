@@ -252,6 +252,32 @@ function assert(cond, msg) {
             assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkSim' && d.defines.notes.length === 0 &&
                 d.names.length === 0 && d.missing.join() === 'TKMODE',
                 `DEFINES: a Debug-conditioned define selects its IF branch, a Release-only one does not, and neither gives a note; the still-missing hasvalue define is one hint (${d.defines.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
+            // System Manager / variant defines in the solution's _Config/PLC/*.xti: the active variant's
+            // <Defines> selects the same branches, without any <CompilerDefines> in the .plcproj.
+            const xtiDir = path.join(tmp, '_Config', 'PLC');
+            fs.mkdirSync(xtiDir, { recursive: true });
+            const xtiPath = path.join(xtiDir, `${path.basename(plcprojPath, '.plcproj')}.xti`);
+            const relPrj = path.relative(xtiDir, plcprojPath).replace(/\//g, '\\');
+            const writeXti = (active, defines) => fs.writeFileSync(xtiPath, [
+                '<?xml version="1.0"?>',
+                `<TcSmItem TcSmVersion="1.0" ClassName="CNestedPlcProjDef" TcProjectVariant="${active}">`,
+                `  <Project GUID="{g}" Name="${second.name}" PrjFilePath="${relPrj}" CompilerDefines="TkNoSuch">`,
+                '    <ProjectVariant PvUseDefine="true">',
+                `      <Variant><Name>Venice</Name><Defines>${defines}</Defines></Variant>`,
+                '      <Variant><Name>HPR40</Name><Defines>TkNoSuch</Defines></Variant>',
+                '    </ProjectVariant>',
+                '  </Project>',
+                '</TcSmItem>'].join('\r\n'));
+            writeXti('Venice', "TkSim, TkMode := 'fast'");
+            d = await runWith(null);
+            assert(d.r.result.status === 'done' && d.r.result.errors === 0 &&
+                d.defines.args.join(' ') === '--pragma-define TkSim --pragma-define TkMode=fast' && d.defines.notes.length === 0,
+                `XTI DEFINES: the active Venice variant's <Defines> in _Config/PLC/*.xti selects both branches: 0 errors (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
+            writeXti('HPR40', "TkSim, TkMode := 'fast'");
+            d = await runWith(null);
+            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkNoSuch' && d.r.result.errors >= 1,
+                `XTI DEFINES: switching TcProjectVariant to HPR40 reads that variant's <Defines>, not the default or Venice (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
+            fs.rmSync(path.join(tmp, '_Config'), { recursive: true, force: true });
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });
         }

@@ -583,11 +583,10 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
         const input = d.file ? (byName.get(d.file) || byName.get(fileOf(d))) : null;
         if (!input) { general.push(d); continue; }
         const analysis = missingByInput.get(input);
-        const errorOrigin = analysis && Array.isArray(input.unit.origins) ? input.unit.origins[d.line - 1] : null;
-        const declCascade = !!analysis && !!errorOrigin &&
-            analysis.missing.some(m => m.pane === 'decl' && m.componentId === errorOrigin.componentId);
-        if (analysis && d.severity === 'error' && /^Undeclared variable\b/i.test(d.message) &&
-            (inMissingSpan(analysis, d.line) || declCascade)) {
+        const undeclared = /^Undeclared variable\s+'([^']+)'/i.exec(d.message);
+        const declaredCascade = !!analysis && !!undeclared && analysis.declaredNames.has(undeclared[1].toLowerCase());
+        if (analysis && d.severity === 'error' && undeclared &&
+            (inMissingSpan(analysis, d.line) || declaredCascade)) {
             suppressedUndeclared++;
             suppressedByInput.set(input, (suppressedByInput.get(input) || 0) + 1);
             for (const m of analysis.missing) namesWithSuppression.add(m.name);
