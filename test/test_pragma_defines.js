@@ -185,6 +185,14 @@ const raw = (input, part, message, severity = 'error') => ({ file: input.name, l
     const bareLocal = cc.mapCheckDiagnostics([], inputsOf("{define MODE}\n{IF hasvalue(MODE,'')}\n{IF hasvalue(Y,'1')}\nn := 1;\n{END_IF}\n{END_IF}"));
     assert(bareLocal.missingDefines.length === 1 && bareLocal.missingDefines[0].name === 'Y',
         'VALUE: a bare local {define MODE} has value "" and satisfies hasvalue(MODE, "")');
+    // A maybe-active {define} that would change an existing local value makes later hasvalue uncertain.
+    const maybeOverrideInputs = inputsOf("{define X '1'}\n{IF defined(variable: foo) OR defined(SIM)}\n{define X '2'}\n{END_IF}\n" +
+        "{IF hasvalue(X,'1')}\n{IF hasvalue(Y,'1')}\nnDecl := 1;\n{END_IF}\n{END_IF}");
+    const inMaybeOverride = maybeOverrideInputs[0];
+    const mOverrideUncertain = cc.mapCheckDiagnostics([raw(inMaybeOverride, 'nDecl := 1;', "Undeclared variable 'nDecl'")], maybeOverrideInputs);
+    assert(mOverrideUncertain.missingDefines.length === 0 && mOverrideUncertain.suppressedUndeclared === 0 &&
+        mOverrideUncertain.diagnostics.some(diag => /'nDecl'/.test(diag.message)),
+        `UNCERTAIN: a conditional {define} that may change a local value leaves hasvalue uncertain, so no stale-value hint or suppression (${mOverrideUncertain.diagnostics.map(diag => diag.message).join(' | ')})`);
     // An undecidable operator in the condition discards candidate missing names: no hint, no replacement.
     for (const expr of ["defined(variable: x) OR hasvalue(Y,'1')", "defined(variable: x) AND hasvalue(Y,'1')"]) {
         const uncertainInputs = inputsOf(`{IF ${expr}}\nn := 1;\n{ELSE}\nnMissing := 1;\n{END_IF}`);

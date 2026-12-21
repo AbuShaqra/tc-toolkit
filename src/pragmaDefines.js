@@ -411,7 +411,10 @@ function analyzeUnit(unit, defineNames, projectDefineNames) {
                 if (activity === 'yes') {
                     local.set(name, value);
                     maybe.delete(name);
-                } else if (!local.has(name)) {
+                } else if (local.has(name)) {
+                    if (local.get(name) !== value) maybe.add(name);
+                    else maybe.delete(name);
+                } else {
                     maybe.add(name);
                 }
             } else if (activity === 'yes') {
