@@ -215,12 +215,15 @@ function assert(cond, msg) {
                 const r = await checkFiles([...proj.objectFiles.values()].sort(), null, { projectDir: proj.dir, roots: [tmp] },
                     (inputs) => [...defines.args, ...fileDefineArgs(defines.objects, inputs, proj.plcprojPath).args]);
                 // Upper-cased: the compiler names a variable as declared from fork 0ca7eec on (upper-case before).
-                const names = r.result.diagnostics.filter(d => d.severity === 'error').map(d => ((/'(\w+)'/.exec(d.message) || [])[1] || d.message).toUpperCase());
-                return { r, defines, names };
+                const names = r.result.diagnostics.filter(d => d.severity === 'error' && /^Undeclared variable\b/i.test(d.message))
+                    .map(d => ((/'(\w+)'/.exec(d.message) || [])[1] || d.message).toUpperCase());
+                const missing = (r.result.missingDefines || []).map(m => m.name.toUpperCase());
+                return { r, defines, names, missing };
             };
             let d = await runWith(null);
-            assert(d.r.result.status === 'done' && d.defines.args.length === 0 && d.names.join() === 'NSIMOFF,NMODEOFF',
-                `DEFINES: with no <CompilerDefines> both ELSE branches compile, and their undeclared names are errors (${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.defines.args.length === 0 && d.names.join() === 'NSIMOFF' && d.missing.join() === 'TKMODE' &&
+                d.r.result.suppressedUndeclared === 1 && !d.r.result.diagnostics.some(x => /'nModeOff'/i.test(x.message)),
+                `DEFINES: with no <CompilerDefines> the undefined hasvalue define gives one hint and replaces its ELSE branch's undeclared cascade; the other ELSE branch's error stays (${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
             const simLine = d.r.result.diagnostics.find(x => /NSIMOFF/i.test(x.message));
             assert(!!simLine && path.basename(simLine.filePath) === 'MAIN.TcPOU' && simLine.pane === 'impl' && simLine.line === 14,
                 `DEFINES: the error is placed on its line in MAIN's implementation pane (${simLine ? show(simLine) : 'none'})`);
@@ -240,14 +243,15 @@ function assert(cond, msg) {
             d = await runWith("nSimOff := '3'");
             const simMsg = (d.r.result.diagnostics.find(x => x.severity === 'error' && /NSIMOFF/i.test(x.message)) || { message: '' }).message;
             assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define nSimOff=3' && d.defines.notes.length === 0 &&
-                d.names.join() === 'NSIMOFF,NMODEOFF' && /Undeclared variable/i.test(simMsg) && !/CONSTANT/i.test(simMsg),
+                d.names.join() === 'NSIMOFF' && d.missing.join() === 'TKMODE' && /Undeclared variable/i.test(simMsg) && !/CONSTANT/i.test(simMsg),
                 `DEFINES: a numeric value is passed exactly and declares no global constant (${d.defines.args.join(' ')}; ${simMsg})`);
             // Conditions are evaluated for Debug | TwinCAT RT (x64): a Debug group selects the IF branch, a Release one does not.
             d = await runWith(null, "  <PropertyGroup Condition=\" '$(Configuration)|$(Platform)' == 'Debug|TwinCAT RT (x64)' \">\r\n" +
                 '    <CompilerDefines>TkSim</CompilerDefines>\r\n  </PropertyGroup>\r\n' +
                 "  <PropertyGroup Condition=\" '$(Configuration)' == 'Release' \">\r\n    <CompilerDefines>$(CompilerDefines), TkMode := 'fast'</CompilerDefines>\r\n  </PropertyGroup>");
-            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkSim' && d.defines.notes.length === 0 && d.names.join() === 'NMODEOFF',
-                `DEFINES: a Debug-conditioned define selects its IF branch, a Release-only one does not, and neither gives a note (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkSim' && d.defines.notes.length === 0 &&
+                d.names.length === 0 && d.missing.join() === 'TKMODE',
+                `DEFINES: a Debug-conditioned define selects its IF branch, a Release-only one does not, and neither gives a note; the still-missing hasvalue define is one hint (${d.defines.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });
         }
@@ -296,8 +300,10 @@ function assert(cond, msg) {
                     fileArgs = fileDefineArgs(defines.objects, inputs, proj.plcprojPath);
                     return [...defines.args, ...fileArgs.args];
                 });
-                const names = r.result.diagnostics.filter(x => x.severity === 'error').map(x => ((/'(\w+)'/.exec(x.message) || [])[1] || x.message).toUpperCase()).sort();
-                return { r, defines, fileArgs, names };
+                const names = r.result.diagnostics.filter(x => x.severity === 'error' && /^Undeclared variable\b/i.test(x.message))
+                    .map(x => ((/'(\w+)'/.exec(x.message) || [])[1] || x.message).toUpperCase()).sort();
+                const missing = (r.result.missingDefines || []).map(m => m.name.toUpperCase()).sort();
+                return { r, defines, fileArgs, names, missing };
             };
             let d = await runWith("TkLevel := '4'", 'TkLocal', null);
             const valveUnit = (d.r.lib ? d.r.lib.inputs : d.r.built.inputs).find(i => path.basename(i.filePath) === 'FB_Valve.TcPOU');
@@ -313,12 +319,14 @@ function assert(cond, msg) {
             assert(d.r.result.status === 'done' && d.names.join() === 'NCYLLEVELOFF',
                 `FILE DEFINES: a per-object value wins over the project's for hasvalue, in that object only (${d.names.join(', ')})`);
             d = await runWith('TkOther', 'TkLocal', null);
-            assert(d.r.result.status === 'done' && d.names.join() === 'NCYLLEVELOFF,NVALVELEVELOFF,NVALVEPROJOFF',
-                `FILE DEFINES: without the project value both hasvalue blocks and project_defined take ELSE, and the GVL constant does not make it defined (${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.names.join() === 'NVALVEPROJOFF' && d.missing.join() === 'TKLEVEL' &&
+                d.r.result.suppressedUndeclared === 2 && !d.r.result.diagnostics.some(x => /'n(?:CylLevelOff|ValveLevelOff)'/i.test(x.message)),
+                `FILE DEFINES: without the project value the missing TkLevel gives one hint in place of both hasvalue ELSE branches, project_defined still takes ELSE, and the GVL constant does not make it defined (${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
             d = await runWith('TkOther', "TkLocal, TkLevel := '4'", null);
-            assert(d.r.result.status === 'done' && d.names.join() === 'NCYLLEVELOFF,NVALVEPROJOFF' &&
+            assert(d.r.result.status === 'done' && d.names.join() === 'NVALVEPROJOFF' && d.missing.join() === 'TKLEVEL' &&
+                d.r.result.suppressedUndeclared === 1 &&
                 d.fileArgs.args.join(' ') === `--file-define ${valveUnit ? valveUnit.name : '?'}=TkLocal --file-define ${valveUnit ? valveUnit.name : '?'}=TkLevel=4`,
-                `FILE DEFINES: a per-object TkLevel satisfies hasvalue in FB_Valve but project_defined() does not see it (${d.fileArgs.args.join(' ')}; ${d.names.join(', ')})`);
+                `FILE DEFINES: a per-object TkLevel satisfies hasvalue in FB_Valve but project_defined() does not see it; FB_Cylinder's missing one is one hint (${d.fileArgs.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });
         }

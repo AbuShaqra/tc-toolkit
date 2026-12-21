@@ -197,6 +197,13 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
         notes.push(`${result.libraryMessages.length} message(s) about the generated library declarations (not your code) were not shown: ` +
             result.libraryMessages.slice(0, 2).map((/** @type {{message: string}} */ m) => m.message).join('; ') + (result.libraryMessages.length > 2 ? '; …' : '') + '.');
     }
+    const missingDefines = Array.isArray(result.missingDefines) ? result.missingDefines : [];
+    if (missingDefines.length > 0) {
+        const names = [...new Set(missingDefines.map((/** @type {{name: string}} */ m) => m.name))];
+        const replaced = Number(result.suppressedUndeclared) || 0;
+        notes.push(`Compiler define${names.length === 1 ? '' : 's'} not set: ${names.join(', ')}` +
+            (replaced > 0 ? ` (${replaced} undeclared-variable error(s) replaced by the hint)` : '') + '.');
+    }
     if (defines && defines.notes.length > 0) {
         notes.push(`${defines.notes.length} note(s) on the project's compiler defines: see ${definesWhere}.`);
     }
