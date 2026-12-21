@@ -1089,6 +1089,18 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       </div>
     </details>
 
+    <details class="card" id="r34">
+      <summary>
+        <div class="card-top"><span>#38</span><span class="id">R34</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-title">Defines from <code>_Config/PLC/*.xti</code></div>
+        <div class="card-foot"><span>~0.5 d (my sizing)</span><span>Dec 21</span></div>
+      </summary>
+      <div class="body">
+        <div class="block wide"><h4>Scope (user report, Dec 21)</h4><p>Build Project, MCP <code>compile</code> and test runs read the solution's System Manager / variant compiler defines from <code>_Config/PLC/*.xti</code> alongside the <code>.plcproj</code>: the active <code>CompilerDefines</code>, the active variant's <code>&lt;Defines&gt;</code>, and — with implicit defines enabled — the active variant and group names from the <code>.tsproj</code>. Later sources win for the same name; malformed or unreadable files are noted.</p></div>
+        <div class="block wide"><h4>Tests</h4><p>XTI parsing (active variant, sibling names sharing one value, default fallback, entities/CDATA, implicit defines, groups), discovery and merge with the <code>.plcproj</code>, and a real-compiler run whose branches are selected by the active variant's <code>&lt;Defines&gt;</code>.</p></div>
+      </div>
+    </details>
+
     <details class="card" id="s8">
       <summary>
         <div class="card-top"><span>#10</span><span class="id">S8</span><span class="pill wait">On hold until iec-4</span><span class="chev" aria-hidden="true">›</span></div>
@@ -1360,6 +1372,7 @@ var PLAN = [
   { lane: 'TC Toolkit',     num: 35, id: 'R31', card: 'r31', name: 'R30 follow-ups', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T18:03:17Z', actualEnd: '2026-12-15T19:34:41Z' },
   { lane: 'TC Toolkit',     num: 36, id: 'R32', card: 'r32', name: 'Refresh after definitions', est: '~0.1 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T19:44:48Z', actualEnd: '2026-12-15T19:58:30Z' },
   { lane: 'TC Toolkit',     num: 37, id: 'R33', card: 'r33', name: 'Global-type stub packs', est: '~0.5 d (my sizing)', start: '2026-12-15', end: '2026-12-16', status: 'progress', actualStart: '2026-12-15T22:37:04Z' },
+  { lane: 'TC Toolkit',     num: 38, id: 'R34', card: 'r34', name: 'Defines from _Config/PLC/*.xti', est: '~0.5 d (my sizing)', start: '2026-12-21', end: '2026-12-21', status: 'progress', actualStart: '2026-12-21T23:00:00Z' },
   { lane: 'STruC++ fork',   num: 1, id: 'S2',   card: 's2',   name: 'Fork compiler gaps',     est: '27.5 d → ~11.2 h', start: '2026-11-09', end: '2026-11-09', status: 'done', actualStart: '2026-11-09T12:04:17Z', actualEnd: '2026-11-09T23:16:55Z' },
   { lane: 'STruC++ fork',   num: 2, id: 'S3a',  card: 's3a',  name: 'False positives',        est: '3 d → ~1 h',  start: '2026-11-09', end: '2026-11-10', days: 0.3, status: 'done', actualStart: '2026-11-09T23:18:00Z', actualEnd: '2026-11-10T00:12:35Z' },
   { lane: 'STruC++ fork',   num: 3, id: 'S3b',  card: 's3b',  name: 'S2 follow-ups',          est: '7 d → ~3.5 h', start: '2026-11-10', end: '2026-11-12', days: 1.2, offset: 0.3, status: 'done', actualStart: '2026-11-10T00:14:00Z', actualEnd: '2026-11-12T00:20:00Z' },

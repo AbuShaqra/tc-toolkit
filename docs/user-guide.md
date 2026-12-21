@@ -428,7 +428,10 @@ It can also write the project as C++ and compile that with g++ — both off by d
 - The project's **compiler defines** (the *Compiler defines* field of the PLC project's Compile settings,
   `NAME` or `NAME := 'value'`, comma-separated) are passed on, so `{IF defined(NAME)}` and
   `{IF hasvalue(NAME, 'value')}` blocks are checked the way they build — for the *Debug* configuration
-  on *TwinCAT RT (x64)* when the `.plcproj` gives defines per configuration. Values are passed exactly, numbers
+  on *TwinCAT RT (x64)* when the `.plcproj` gives defines per configuration. Defines in the solution's
+  System Manager / variant configuration (`_Config/PLC/*.xti`) are read too: the active `CompilerDefines`,
+  the active variant's `<Defines>`, and — when *Implicit* is enabled — the active variant and group names.
+  Values are passed exactly, numbers
   included, and a define never becomes a variable, so a global constant of the same name still compiles. An
   object's own compiler defines (set in that object's properties) apply inside that object only, on top of
   the project's. An entry that cannot be used is listed in the *TC Toolkit Compile* output.

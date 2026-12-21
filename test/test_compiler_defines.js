@@ -15,8 +15,10 @@
 
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { readCompilerDefines, parseDefineList, defineArgs, fileDefineArgs, projectDefineArgs, evaluateCondition, CHECK_CONFIGURATION } = require('../src/compilerDefines');
+const { readCompilerDefines, parseDefineList, defineArgs, fileDefineArgs, projectDefineArgs, evaluateCondition, CHECK_CONFIGURATION, readXtiDefines, readVariantGroups } = require('../src/compilerDefines');
 
 let errors = 0;
 function assert(cond, msg) {
@@ -238,6 +240,132 @@ p = projectDefineArgs('/x/P.plcproj', () => { throw new Error('EACCES'); });
 assert(p.args.length === 0 && p.objects.length === 0 && p.notes.length === 1 && /not read: EACCES/.test(p.notes[0]), 'PROJECT: an unreadable .plcproj gives no defines and a note');
 p = projectDefineArgs(null);
 assert(p.args.length === 0 && p.notes.length === 0, 'PROJECT: no .plcproj, nothing');
+
+// ── The .xti (System Manager / variant compiler defines) ───────────────────────────────────────
+const xti = (projectAttrs, inner = '', rootAttrs = '') => ['<?xml version="1.0"?>',
+    `<TcSmItem xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" ${rootAttrs}>`,
+    `  <Project GUID="{g}" Name="P" PrjFilePath="..\\..\\P\\P.plcproj" ${projectAttrs}>`,
+    inner, '  </Project>', '</TcSmItem>'].join('\n');
+const variant = (names, defines) => `      <Variant>\n${names.map(n => `        <Name>${n}</Name>`).join('\n')}\n` +
+    (defines === undefined ? '' : `        <Defines>${defines}</Defines>\n`) + '      </Variant>';
+const projectVariant = (variants, attrs = 'PvUseDefine="true"') =>
+    `    <ProjectVariant ${attrs}>\n${variants.join('\n')}\n    </ProjectVariant>`;
+
+let x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([
+    variant(['Venice', 'Venice2'], "A, Mode := 'fast'"), variant(['HPR40'], 'B')]) , 'TcProjectVariant="Venice"'));
+assert(show(x.defines) === 'A Mode="fast"' && x.problems.length === 0,
+    `XTI: the active variant's <Defines> is read, not the default CompilerDefines or another variant (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([
+    variant(['Venice'], "A, Mode := 'fast'"), variant(['HPR40'], 'B')]), 'TcProjectVariant="HPR40"'));
+assert(show(x.defines) === 'B', `XTI: another active variant picks its own <Defines> (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([
+    variant(['Venice', 'Venice2'], '')]), 'TcProjectVariant="Venice2"'));
+assert(x.defines.length === 0 && x.problems.length === 0,
+    'XTI: a variant listed with its siblings shares the empty <Defines> (the default CompilerDefines is for another variant)');
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([variant(['Venice'])]), 'TcProjectVariant="Venice"'));
+assert(x.defines.length === 0, 'XTI: an active variant with no <Defines> element has no defines');
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([variant(['Venice'], 'V')])));
+assert(show(x.defines) === 'DEFAULT', `XTI: without an active variant the Project CompilerDefines applies (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([variant(['Venice'], 'V')])), 'TcProjectVariant="Missing"');
+assert(show(x.defines) === 'DEFAULT', `XTI: an active variant with no variant entry falls back to CompilerDefines (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([variant(['Venice'], 'V')], 'PvUseDefine="false"')), 'TcProjectVariant="Venice"');
+assert(show(x.defines) === 'DEFAULT', 'XTI: a ProjectVariant without PvUseDefine="true" does not select variant defines');
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([variant(['Venice'], 'V')]) +
+    '    <Instance Id="#x1"><ProjectVariant PvUseDefine="true">' + variant(['Venice'], 'WRONG') + '</ProjectVariant></Instance>',
+    'TcProjectVariant="Venice"'));
+assert(show(x.defines) === 'V', `XTI: an Instance's ProjectVariant is not the PLC project's defines (${show(x.defines)})`);
+x = readXtiDefines(xti("CompilerDefines=\"A, M := &apos;x&apos;\""));
+assert(show(x.defines) === 'A M="x"', `XTI: CompilerDefines XML entities are decoded (${show(x.defines)})`);
+x = readXtiDefines(xti('', projectVariant([variant(['Venice'], '<![CDATA[M := \'c\']]>')]), 'TcProjectVariant="Venice"'));
+assert(show(x.defines) === 'M="c"', `XTI: a CDATA <Defines> is read (${show(x.defines)})`);
+x = readXtiDefines(xti('', projectVariant([variant(['Venice'], "<![CDATA[N := '&amp;']]>")]), 'TcProjectVariant="Venice"'));
+assert(show(x.defines) === 'N="&amp;"', `XTI: CDATA is literal, entities inside it are not decoded (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="A, 2bad"'), null, 'P.xti');
+assert(show(x.defines) === 'A' && x.problems.length === 1 && /^P\.xti: compiler define "2bad" skipped/.test(x.problems[0]),
+    `XTI: a malformed entry is skipped with a note naming the file (${x.problems.join(' | ')})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT" EnableImplicitDefines="true"', projectVariant([
+    variant(['Venice'], "Mode := 'fast'")]), 'TcProjectVariant="Venice"'), new Map([['Venice', ['LineA', 'LineB']]]));
+assert(show(x.defines) === 'Mode="fast" Venice LineA LineB' && x.problems.length === 0 &&
+    x.explicit.length === 1 && x.implicit.map(d => d.name).join() === 'Venice,LineA,LineB',
+    `XTI: EnableImplicitDefines adds the active variant and its group names after explicit defines (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT" EnableImplicitDefines="true"', projectVariant([
+    variant(['venice'], "Mode := 'fast'")]), 'TcProjectVariant="VENICE"'), new Map([['Venice', ['LineA']]]));
+assert(show(x.defines) === 'Mode="fast" VENICE LineA',
+    `XTI: group lookup is case-insensitive like variant matching (${show(x.defines)})`);
+x = readXtiDefines(xti('CompilerDefines="DEFAULT"', projectVariant([variant(['Venice'], 'V')]), 'TcProjectVariant="Venice"'),
+    new Map([['Venice', ['G']]]));
+assert(show(x.defines) === 'V', 'XTI: implicit defines are not added when EnableImplicitDefines is not true');
+x = readXtiDefines(xti('CompilerDefines="DEFAULT" EnableImplicitDefines="true"', projectVariant([variant(['Venice'], 'Venice')]),
+    'TcProjectVariant="Venice"'));
+assert(show(x.defines) === 'Venice' && x.problems.length === 0, 'XTI: an implicit variant name never duplicates an explicit one');
+
+const groups = readVariantGroups('<TcSmProject><Project><Variants>' +
+    '<Group><Name>LineA</Name><Desc>line A</Desc><Member>Venice</Member><Member>Venice2</Member></Group>' +
+    '<Group><Name>All</Name><Member>Venice</Member><Member>HPR40</Member></Group>' +
+    '</Variants></Project></TcSmProject>');
+assert(groups.get('Venice').join() === 'LineA,All' && groups.get('Venice2').join() === 'LineA' && groups.get('HPR40').join() === 'All',
+    'XTI GROUPS: a variant -> its groups map is read from the .tsproj');
+
+// Project discovery: _Config/PLC/<Project>.xti beside the project, matching PrjFilePath, plus the .tsproj groups.
+{
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-xti-defines-'));
+    try {
+        const sol = path.join(root, 'Sol');
+        const projDir = path.join(sol, 'PLC');
+        const cfgDir = path.join(sol, '_Config', 'PLC');
+        fs.mkdirSync(projDir, { recursive: true });
+        fs.mkdirSync(cfgDir, { recursive: true });
+        const plcproj = path.join(projDir, 'PLC.plcproj');
+        fs.writeFileSync(plcproj, project(group("    <CompilerDefines>BASE, MODE := 'plc'</CompilerDefines>")));
+        fs.writeFileSync(path.join(cfgDir, 'PLC.xti'), xti('CompilerDefines="DEFAULT" EnableImplicitDefines="true"',
+            projectVariant([variant(['Venice'], "VARIANT, MODE := 'xti'")]), 'TcProjectVariant="Venice"')
+            .replace('PrjFilePath="..\\..\\P\\P.plcproj"', 'PrjFilePath="..\\..\\PLC\\PLC.plcproj"'));
+        fs.writeFileSync(path.join(cfgDir, 'Other.xti'), xti('CompilerDefines="OTHER"', '', '')
+            .replace('PrjFilePath="..\\..\\P\\P.plcproj"', 'PrjFilePath="..\\..\\Other\\Other.plcproj"'));
+        fs.writeFileSync(path.join(sol, 'Sol.tsproj'), '<TcSmProject><Project><Variants>' +
+            '<Group><Name>LineA</Name><Member>Venice</Member></Group></Variants></Project></TcSmProject>');
+        p = projectDefineArgs(plcproj);
+        assert(p.args.join(' ') === '--pragma-define BASE --pragma-define VARIANT --pragma-define MODE=xti --pragma-define Venice --pragma-define LineA',
+            `XTI PROJECT: .plcproj + .xti active variant + implicit variant/group, later wins for a shared name (${p.args.join(' ')})`);
+        assert(p.notes.length === 0, `XTI PROJECT: no notes (${p.notes.join(' | ')})`);
+        // An implicit bare name must not replace an explicit value from the .plcproj.
+        fs.writeFileSync(plcproj, project(group("    <CompilerDefines>Venice := 'x'</CompilerDefines>")));
+        p = projectDefineArgs(plcproj);
+        assert(p.args.join(' ') === '--pragma-define Venice=x --pragma-define VARIANT --pragma-define MODE=xti --pragma-define LineA',
+            `XTI PROJECT: an implicit variant name never discards the .plcproj's explicit value (${p.args.join(' ')})`);
+        // A .plcproj in the solution root (beside _Config) finds the XTI in its own directory.
+        const rootProj = path.join(sol, 'Root.plcproj');
+        fs.writeFileSync(rootProj, project(group('    <CompilerDefines>ROOT</CompilerDefines>')));
+        fs.writeFileSync(path.join(cfgDir, 'Root.xti'), xti('CompilerDefines="XT"', '', '')
+            .replace('PrjFilePath="..\\..\\P\\P.plcproj"', 'PrjFilePath="..\\..\\Root.plcproj"'));
+        p = projectDefineArgs(rootProj);
+        assert(p.args.join(' ') === '--pragma-define ROOT --pragma-define XT',
+            `XTI PROJECT: a .plcproj in the solution root checks its own _Config/PLC (${p.args.join(' ')})`);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
+{
+    // Injected read/listDir: an unreadable .xti gives a note and keeps the .plcproj defines.
+    const root = path.resolve('/virtual-sol');
+    const plcproj = path.join(root, 'PLC', 'PLC.plcproj');
+    const cfgDir = path.join(root, '_Config', 'PLC');
+    const files = new Map([
+        [path.normalize(plcproj), project(group('    <CompilerDefines>BASE</CompilerDefines>'))]
+    ]);
+    const listed = new Map([[path.normalize(cfgDir), ['PLC.xti', 'Other.xti']]]);
+    p = projectDefineArgs(plcproj, (f) => {
+        const key = path.normalize(f);
+        if (!files.has(key)) {
+            const err = new Error(`EACCES ${path.basename(f)}`);
+            /** @type {any} */ (err).code = key.startsWith(path.normalize(cfgDir)) ? 'EACCES' : 'ENOENT';
+            throw err;
+        }
+        return files.get(key);
+    }, CHECK_CONFIGURATION, { listDir: (d) => { const l = listed.get(path.normalize(d)); if (!l) throw new Error('ENOENT'); return l; } });
+    assert(p.args.join(' ') === '--pragma-define BASE' && p.notes.length === 1 && /compiler defines in PLC\.xti not read: EACCES PLC\.xti/.test(p.notes[0]),
+        `XTI PROJECT: an unreadable matching .xti gives one note and the .plcproj defines still apply; another project's unreadable .xti is not this project's note (${p.notes.join(' | ')})`);
+}
 
 if (errors > 0) {
     console.error(`\n${errors} compiler-define assertion(s) failed.`);
