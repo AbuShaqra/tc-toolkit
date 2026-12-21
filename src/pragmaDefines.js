@@ -106,7 +106,8 @@ function scanPragmas(text) {
  * @property {Array<{startLine: number, endLine: number}>} spans Unit line ranges of the conditional
  *   groups that contain such a test (for replacing their undeclared-variable cascade).
  * @property {Set<string>} declaredNames Lower-case names declared on lines inside those groups, so a
- *   skipped declaration branch's cascade (errors outside the group's own lines) is recognised.
+ *   skipped declaration branch's cascade (errors outside the group's own lines) is recognised when a
+ *   test sits in a declaration pane.
  */
 
 /**
@@ -192,12 +193,14 @@ function analyzeUnit(unit, defineNames) {
                 let m;
                 while ((m = re.exec(pragma.body)) !== null) {
                     const name = m[1];
-                    if (known.has(name) || local.has(name) || missing.has(name)) continue;
-                    missing.set(name, {
-                        name, line: pragma.line, column: pragma.column,
-                        componentId: origin ? origin.componentId : 'root',
-                        pane: origin && origin.pane === 'impl' ? 'impl' : 'decl'
-                    });
+                    if (known.has(name) || local.has(name)) continue;
+                    if (!missing.has(name)) {
+                        missing.set(name, {
+                            name, line: pragma.line, column: pragma.column,
+                            componentId: origin ? origin.componentId : 'root',
+                            pane: origin && origin.pane === 'impl' ? 'impl' : 'decl'
+                        });
+                    }
                     if (stack.length > 0) /** @type {{startLine: number, flagged: boolean}} */ (stack[stack.length - 1]).flagged = true;
                 }
             }

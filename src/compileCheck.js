@@ -584,7 +584,8 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
         if (!input) { general.push(d); continue; }
         const analysis = missingByInput.get(input);
         const undeclared = /^Undeclared variable\s+'([^']+)'/i.exec(d.message);
-        const declaredCascade = !!analysis && !!undeclared && analysis.declaredNames.has(undeclared[1].toLowerCase());
+        const declaredCascade = !!analysis && !!undeclared && analysis.missing.some(m => m.pane === 'decl') &&
+            analysis.declaredNames.has(undeclared[1].toLowerCase());
         if (analysis && d.severity === 'error' && undeclared &&
             (inMissingSpan(analysis, d.line) || declaredCascade)) {
             suppressedUndeclared++;

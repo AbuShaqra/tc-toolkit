@@ -144,6 +144,21 @@ const raw = (input, part, message, severity = 'error') => ({ file: input.name, l
         `NEST: the inner group's two errors are replaced; the outer group's own error stays (${mapped.diagnostics.map(d => d.message).join(' | ')})`);
 }
 
+// ── The same missing name in two groups of one unit: both groups' cascades are replaced ────────
+{
+    const impl = "{IF hasvalue(Repeated, '1')}\nnOne := 1;\n{END_IF}\n{IF hasvalue(Repeated, '2')}\nnTwo := 2;\n{ELSE}\nnThree := 3;\n{END_IF}";
+    const inputs = inputsOf(impl);
+    const input = inputs[0];
+    const mapped = cc.mapCheckDiagnostics([
+        raw(input, 'nOne := 1;', "Undeclared variable 'nOne'"),
+        raw(input, 'nTwo := 2;', "Undeclared variable 'nTwo'"),
+        raw(input, 'nThree := 3;', "Undeclared variable 'nThree'")
+    ], inputs);
+    assert(mapped.missingDefines.length === 1 && mapped.missingDefines[0].name === 'Repeated' &&
+        mapped.suppressedUndeclared === 3 && !mapped.diagnostics.some(d => /'n(?:One|Two|Three)'/.test(d.message)),
+        `REPEATED: a missing name tested in two groups gives one hint and replaces both groups' cascades (${mapped.diagnostics.map(d => d.message).join(' | ')})`);
+}
+
 // ── One hint per missing name across files; both files' cascades are replaced ──────────────────
 {
     const impl = "{IF hasvalue(SharedMissing, '1')}\nnMissing := 1;\n{END_IF}";
