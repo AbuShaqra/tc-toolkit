@@ -193,8 +193,10 @@ function writeAtomic(file, data) {
  * The pack index: the cached copy when it is younger than a day, else a fresh fetch, else the cached copy
  * whatever its age. Returns `{index, note}`; `index` is undefined when there is none.
  * @param {() => void} [onFetch] Called just before the index is fetched from the network.
+ * @param {boolean} [force] Fetch even when the cached copy is still fresh (the cached copy is kept when
+ *   the refresh fails).
  */
-async function loadIndex(cacheDir, indexUrl, fetchImpl, now, onFetch) {
+async function loadIndex(cacheDir, indexUrl, fetchImpl, now, onFetch, force = false) {
     const file = path.join(cacheDir, 'index.json');
     let cached;
     try {
@@ -202,7 +204,7 @@ async function loadIndex(cacheDir, indexUrl, fetchImpl, now, onFetch) {
     } catch {
         cached = undefined;
     }
-    const fresh = cached && cached.indexUrl === indexUrl && typeof cached.fetchedAt === 'number' && now - cached.fetchedAt < INDEX_MAX_AGE_MS;
+    const fresh = !force && cached && cached.indexUrl === indexUrl && typeof cached.fetchedAt === 'number' && now - cached.fetchedAt < INDEX_MAX_AGE_MS;
     if (fresh) return { index: cached.index, note: '' };
     if (typeof onFetch === 'function') onFetch();
     try {

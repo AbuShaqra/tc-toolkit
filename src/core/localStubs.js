@@ -8,10 +8,11 @@
  * declarations and places it in the local stubs library (`~/.tc-toolkit/library-stubs/local`), so the
  * Libraries view, completion, diagnostics and unit-test runs can load its definitions like any stub pack.
  *
- * The declarations are emitted with empty bodies; no vendor comment text is copied. The bundled compiler
- * (a separate process) compiles the emitted ST to the `.stlib`. A `.local.json` sidecar beside the pack
- * records the source archive's identity so it is regenerated when the installed library changes, and both
- * the sidecar and the `.docs.json` carry the local-stub notice (provenance and local-use disclaimer).
+ * The declarations are emitted with empty bodies; the archive's documentation comments are written only to
+ * the local `.docs.json` beside the pack, never into the emitted ST source. The bundled compiler (a separate
+ * process) compiles the emitted ST to the `.stlib`. A `.local.json` sidecar beside the pack records the source
+ * archive's identity so it is regenerated when the installed library changes, and both the sidecar and the
+ * `.docs.json` carry the local-stub notice (provenance and local-use disclaimer).
  *
  * vscode-free: `stubPacks.js`, the extension and the tests all drive it under plain Node.
  */
@@ -25,6 +26,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const libraryFormat = require('./libraryFormat');
 const { discoverInstalledLibraries } = require('./libraryReferences');
+const { parseProjectInfo } = require('./libraryProjectInfo');
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENUM_BASES = new Set(['SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT', 'ULINT', 'BYTE', 'WORD', 'DWORD', 'LWORD']);
@@ -69,6 +71,28 @@ function localStubFile(name, cacheDir) {
 /** The sidecar recording the source `.library` archive of a local pack. */
 function localMetaFile(packName, cacheDir) {
     return path.join(localStubDir(packName, cacheDir), `${String(packName)}.local.json`);
+}
+
+/** The docs file written beside a local pack. */
+function localDocsFile(packName, cacheDir) {
+    return path.join(localStubDir(packName, cacheDir), `${String(packName)}.docs.json`);
+}
+
+/**
+ * Whether a local pack's docs file is present, readable and carries the auto-description and notice.
+ * @param {string} packName
+ * @param {string} cacheDir
+ * @returns {boolean}
+ */
+function localDocsReady(packName, cacheDir) {
+    try {
+        const docs = JSON.parse(fs.readFileSync(localDocsFile(packName, cacheDir), 'utf8'));
+        return Boolean(docs && docs.formatVersion === 1 && docs.library === packName
+            && typeof docs.description === 'string' && docs.description.trim() !== ''
+            && docs.notice === LOCAL_STUB_NOTICE && Array.isArray(docs.symbols));
+    } catch {
+        return false;
+    }
 }
 
 /** The simple initial values a stub can carry without pulling in the library's own functions. */
@@ -198,20 +222,8 @@ function stubSource(library, records) {
         .filter((e) => !e.hidden && !e.internal)
         .sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) lines.push(...recordLines(e), '');
-    const usedNames = new Set();
-    for (const e of entries) {
-        usedNames.add(String(e.name).toUpperCase());
-        if (e.category === 'type' && e.record && e.record.kind === 'enum') {
-            for (const v of e.record.values || []) usedNames.add(String(v.name).toUpperCase());
-        }
-    }
     const groups = new Map();
-    const seenGlobals = new Set();
-    for (const g of records.globals || []) {
-        if (!g || !IDENT.test(g.name) || !String(g.type || '').trim()) continue;
-        const nameKey = String(g.name).toUpperCase();
-        if (seenGlobals.has(nameKey) || usedNames.has(nameKey)) continue;
-        seenGlobals.add(nameKey);
+    for (const g of emittedGlobals(records, entries)) {
         const key = `${g.list}\u0000${g.constant ? '1' : '0'}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(g);
@@ -229,16 +241,92 @@ function stubSource(library, records) {
 }
 
 /**
- * The `<Lib>.docs.json` of a local stub pack: the symbols the compiled `.stlib` declares, each with the
- * documentation comment the `.library` archive carries for it (what the MCP library tools and the Libraries
- * view's docs layer read).
+ * The global rows `stubSource` actually emits: valid identifiers with a type, not colliding with an
+ * emitted symbol or enum value, and de-duplicated by name.
+ * @param {{entries: Map<string, any>, globals: any[]}} records
+ * @param {Array<any>} [visibleEntries]
+ * @returns {any[]}
+ */
+function emittedGlobals(records, visibleEntries) {
+    const entries = visibleEntries || [...records.entries.values()].filter((e) => !e.hidden && !e.internal);
+    const usedNames = new Set();
+    for (const e of entries) {
+        usedNames.add(String(e.name).toUpperCase());
+        if (e.category === 'type' && e.record && e.record.kind === 'enum') {
+            for (const v of e.record.values || []) usedNames.add(String(v.name).toUpperCase());
+        }
+    }
+    const seen = new Set();
+    const out = [];
+    for (const g of records.globals || []) {
+        if (!g || !IDENT.test(g.name) || !String(g.type || '').trim()) continue;
+        const key = String(g.name).toUpperCase();
+        if (seen.has(key) || usedNames.has(key)) continue;
+        seen.add(key);
+        out.push(g);
+    }
+    return out;
+}
+
+/**
+ * One-line description of a locally generated stub, in our own words or the installed metadata's.
+ * When the compiled symbols are supplied, the counts describe what the `.stlib` actually declares
+ * (so a pruned pack is not over-counted, and a repaired docs file matches a fresh build).
+ * @param {string} library
+ * @param {string} source
+ * @param {{entries: Map<string, any>, globals: any[]}} records
+ * @param {Array<{folder: string, kind: string, owner?: string}>} [symbols]
+ * @returns {string}
+ */
+function localDescription(library, source, records, symbols) {
+    let info = null;
+    if (source) {
+        try { info = parseProjectInfo(fs.readFileSync(path.join(path.dirname(String(source)), 'projectinfo'))); } catch { /* no metadata */ }
+    }
+    const vendor = info && typeof info.description === 'string' ? info.description.replace(/\s+/g, ' ').trim() : '';
+    if (vendor) return vendor.length > 300 ? `${vendor.slice(0, 297).trimEnd()}...` : vendor;
+    let types = 0;
+    let blocks = 0;
+    let interfaces = 0;
+    let globals = 0;
+    if (Array.isArray(symbols)) {
+        for (const symbol of symbols) {
+            if (!symbol || symbol.owner) continue;
+            if (symbol.folder === 'DUT') types++;
+            else if (symbol.folder === 'ITF') interfaces++;
+            else if (symbol.folder === 'POU') blocks++;
+            else if (symbol.folder === 'GVL') globals++;
+        }
+    } else {
+        const visible = [...records.entries.values()].filter((e) => !e.hidden && !e.internal);
+        for (const entry of visible) {
+            if (entry.category === 'type') types++;
+            else if (entry.record && String(entry.record.kind || '').toUpperCase() === 'INTERFACE') interfaces++;
+            else blocks++;
+        }
+        globals = emittedGlobals(records, visible).length;
+    }
+    const parts = [];
+    if (blocks > 0) parts.push(`${blocks} block${blocks === 1 ? '' : 's'}/function${blocks === 1 ? '' : 's'}`);
+    if (interfaces > 0) parts.push(`${interfaces} interface${interfaces === 1 ? '' : 's'}`);
+    if (types > 0) parts.push(`${types} type${types === 1 ? '' : 's'}`);
+    if (globals > 0) parts.push(`${globals} global${globals === 1 ? '' : 's'}`);
+    const contents = parts.length > 0 ? parts.join(', ') : 'no public declarations';
+    return `Locally generated stub declarations for ${library} from its installed .library archive (${contents}).`;
+}
+
+/**
+ * The `<Lib>.docs.json` of a local stub pack: the library's one-line description and the symbols the
+ * compiled `.stlib` declares, each with the documentation comment the `.library` archive carries for it
+ * (what the MCP library tools and the Libraries view's docs layer read).
  * @param {string} library The pack name.
  * @param {any} stlib The parsed `.stlib`.
  * @param {string} source The installed `.library` archive.
  * @param {{entries: Map<string, any>, globals: any[]}} records As `libraryFormat.recordsLibrary` returns with docs.
+ * @param {string} [description] A description to use instead of deriving one.
  * @returns {{formatVersion: number, library: string, description: string, notice: string, symbols: Array<Object>}}
  */
-function docsForLocalStub(library, stlib, source, records) {
+function docsForLocalStub(library, stlib, source, records, description) {
     const { stlibSymbols } = require('./stubLibrary');
     const upper = (v) => String(v || '').toUpperCase();
     const summaryOf = (symbol) => {
@@ -268,7 +356,37 @@ function docsForLocalStub(library, stlib, source, records) {
         const summary = summaryOf(symbol);
         return { ...symbol, ...(summary ? { summary } : {}) };
     });
-    return { formatVersion: 1, library: String(library), description: '', notice: LOCAL_STUB_NOTICE, symbols };
+    const auto = typeof description === 'string' && description.trim()
+        ? description.trim()
+        : localDescription(library, source, records, symbols);
+    return { formatVersion: 1, library: String(library), description: auto, notice: LOCAL_STUB_NOTICE, symbols };
+}
+
+/**
+ * Regenerate only the `.docs.json` of an existing local pack from its compiled `.stlib` and source
+ * archive, without recompiling. Used to repair old cached docs or a failed docs write.
+ * @param {string} packName
+ * @param {string} [cacheDir]
+ * @returns {boolean} Whether a valid docs file now exists.
+ */
+function ensureLocalStubDocs(packName, cacheDir = defaultCacheDir()) {
+    if (localDocsReady(packName, cacheDir)) return true;
+    try {
+        const meta = JSON.parse(fs.readFileSync(localMetaFile(packName, cacheDir), 'utf8'));
+        const stlib = JSON.parse(fs.readFileSync(localStubFile(packName, cacheDir), 'utf8'));
+        const source = String(meta.source || '');
+        if (!source) return false;
+        const lib = libraryFormat.readLibrary(source);
+        const records = libraryFormat.recordsLibrary(lib, { docs: true });
+        const docs = docsForLocalStub(packName, stlib, source, records);
+        const file = localDocsFile(packName, cacheDir);
+        const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        fs.writeFileSync(temp, JSON.stringify(docs, null, 1) + '\n');
+        fs.renameSync(temp, file);
+        return localDocsReady(packName, cacheDir);
+    } catch {
+        return false;
+    }
 }
 
 /** Find the installed `.library` archive matching a referenced library name, with its title. */
@@ -427,6 +545,8 @@ async function ensureLocalStub(name, options = {}) {
     try {
         const meta = JSON.parse(fs.readFileSync(localMetaFile(packName, cacheDir), 'utf8'));
         if (fs.existsSync(file) && meta.source === source && meta.identity === identity && meta.notice === LOCAL_STUB_NOTICE) {
+            // A docs-only repair never recompiles an already-current pack.
+            ensureLocalStubDocs(packName, cacheDir);
             return { ok: true, file, generated: false, note: '' };
         }
     } catch {
@@ -484,16 +604,20 @@ async function ensureLocalStub(name, options = {}) {
             const tempFile = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
             fs.copyFileSync(built, tempFile);
             fs.renameSync(tempFile, file);
-            try {
-                const stlib = JSON.parse(fs.readFileSync(file, 'utf8'));
-                const docs = docsForLocalStub(packName, stlib, source, records);
-                fs.writeFileSync(path.join(dir, `${packName}.docs.json`), JSON.stringify(docs, null, 1) + '\n');
-            } catch {
-                // The docs file is an enrichment: a pack without it still works from its .stlib.
-            }
             fs.writeFileSync(localMetaFile(packName, cacheDir), JSON.stringify({
                 library: packName, source, identity, generatedAt: options.now || Date.now(), notice: LOCAL_STUB_NOTICE
             }, null, 2));
+            try {
+                const stlib = JSON.parse(fs.readFileSync(file, 'utf8'));
+                const docs = docsForLocalStub(packName, stlib, source, records);
+                const docsFile = localDocsFile(packName, cacheDir);
+                const tempDocs = `${docsFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+                fs.writeFileSync(tempDocs, JSON.stringify(docs, null, 1) + '\n');
+                fs.renameSync(tempDocs, docsFile);
+            } catch {
+                // The docs file is an enrichment: a pack without it still works from its .stlib, and
+                // ensureLocalStubDocs retries only the docs later without recompiling.
+            }
             return { ok: true, file, generated: true, note: '' };
         } finally {
             try { fs.rmSync(temp, { recursive: true, force: true }); } catch { /* best effort */ }
@@ -545,6 +669,7 @@ function localDependencies(file) {
 }
 
 module.exports = {
-    LOCAL_STUB_NOTICE, stubSource, docsForLocalStub, ensureLocalStub, findInstalledLibrary, findInstalledLibraryInfo, scanLocalStubs, localDependencies,
-    localStubsDir, localStubDir, localStubFile, localMetaFile, localStubStale, defaultCacheDir
+    LOCAL_STUB_NOTICE, stubSource, docsForLocalStub, localDescription, ensureLocalStub, ensureLocalStubDocs,
+    findInstalledLibrary, findInstalledLibraryInfo, scanLocalStubs, localDependencies,
+    localStubsDir, localStubDir, localStubFile, localMetaFile, localDocsFile, localDocsReady, localStubStale, defaultCacheDir
 };
