@@ -2104,11 +2104,13 @@ undefined `X` as false and compiles the ELSE/ELSIF branches, which can leave hun
 "Undeclared variable" errors. After a check, `mapCheckDiagnostics` scans each unit's pragmas (skipping
 comments and strings; multi-line pragmas read to `}`) for `{IF}`/`{ELSIF}` `hasvalue(NAME, …)` tests whose
 name is not in the project or per-object defines passed to the compiler (values included for `hasvalue` and
-local `{define}`). It mirrors the compiler's conditional pass: local `{define}`/`{undefine}` apply top-down
-across the whole check unit (the compiler's `sourceDefines` map; project/per-object defines cannot be
-undefined) and only inside active branches; `defined`, `hasvalue`, `project_defined`, `NOT`, `AND`, `OR` and
-parentheses are evaluated three-valued, and an operator it cannot decide (`defined(variable: x)` and other
-symbol checks) leaves the branch uncertain (no hint in an inactive branch, no hint from an uncertain one).
+local `{define}`: a local define overrides the per-object/project value, and a bare define has value `''`). It
+mirrors the compiler's conditional pass: local `{define}`/`{undefine}` apply top-down across the whole check
+unit (the compiler's `sourceDefines` map; project/per-object defines cannot be undefined) and only inside
+active branches; `defined`, `hasvalue`, `project_defined`, `NOT`, `AND`, `OR` and parentheses are evaluated
+three-valued, and an operator it cannot decide (`defined(variable: x)` and other symbol checks) leaves the
+branch uncertain and discards any candidate missing names from that condition (no hint in an inactive
+branch, no hint from an uncertain one).
 Each missing name gets one diagnostic, placed at the first pragma's pane line and pane line numbering: a
 warning when it caused no cascade, an error when it replaces one. Suppressed undeclared-variable errors are
 attributed to the missing names of the conditional group they sit in (or, for a declaration-pane test, to the

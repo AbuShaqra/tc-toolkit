@@ -48,10 +48,10 @@ const raw = (input, part, message, severity = 'error') => ({ file: input.name, l
     const args = defineArgsByUnit(['--pragma-define', 'A=1', '--pragma-define', 'B',
         '--file-define', '2.st=C=x=y', '--file-define', '1.st=D']);
     assert(args.project.has('A') && args.project.has('B') && !args.project.has('C') &&
-        args.project.get('A') === '1' && args.project.get('B') === null &&
+        args.project.get('A') === '1' && args.project.get('B') === '' &&
         effectiveDefineValues(args, '2.st').get('C') === 'x=y' && effectiveDefineValues(args, '2.st').get('A') === '1' &&
         !effectiveDefineNames(args, '1.st').has('C') && effectiveDefineNames(args, '1.st').has('D'),
-        'ARGS: project and per-unit define names and values are split; values with = stay values');
+        'ARGS: project and per-unit define names and values are split; values with = stay values; a bare define is ""');
 }
 
 // ── Missing hasvalue: one hint replaces the branch's undeclared cascade ───────────────────────
@@ -168,6 +168,32 @@ const raw = (input, part, message, severity = 'error') => ({ file: input.name, l
     const inactiveTest = inputsOf("{IF defined(SIM)}\n{IF hasvalue(InsideMissing,'1')}\nn := 1;\n{END_IF}\n{END_IF}");
     assert(cc.mapCheckDiagnostics([], inactiveTest).missingDefines.length === 0,
         'ACTIVE: a hasvalue test inside an inactive branch is not reported');
+    // A local {define} overrides the project/per-object value for hasvalue (compiler precedence).
+    const localOver = cc.mapCheckDiagnostics([], inputsOf("{define X '2'}\n{IF hasvalue(X,'2')}\n{IF hasvalue(Y,'1')}\nn := 1;\n{END_IF}\n{END_IF}"),
+        { defineArgs: ['--pragma-define', 'X=1'] });
+    assert(localOver.missingDefines.length === 1 && localOver.missingDefines[0].name === 'Y',
+        `VALUE: a local {define X '2'} overrides project X=1, so hasvalue(X,'2') selects the branch that tests Y (${localOver.missingDefines.map(m => m.name).join(', ')})`);
+    const localOverFalse = cc.mapCheckDiagnostics([], inputsOf("{define X '2'}\n{IF hasvalue(X,'1')}\n{IF hasvalue(Y,'1')}\nn := 1;\n{END_IF}\n{END_IF}"),
+        { defineArgs: ['--pragma-define', 'X=1'] });
+    assert(localOverFalse.missingDefines.length === 0,
+        'VALUE: the overridden project value hasvalue(X,"1") is false, so the inner test is not evaluated and not reported');
+    // A bare define has the value '' in the compiler (both project and local).
+    const bareProject = cc.mapCheckDiagnostics([], inputsOf("{IF hasvalue(MODE,'')}\n{IF hasvalue(Y,'1')}\nn := 1;\n{END_IF}\n{END_IF}"),
+        { defineArgs: ['--pragma-define', 'MODE'] });
+    assert(bareProject.missingDefines.length === 1 && bareProject.missingDefines[0].name === 'Y',
+        'VALUE: a bare --pragma-define MODE has value "" and satisfies hasvalue(MODE, "")');
+    const bareLocal = cc.mapCheckDiagnostics([], inputsOf("{define MODE}\n{IF hasvalue(MODE,'')}\n{IF hasvalue(Y,'1')}\nn := 1;\n{END_IF}\n{END_IF}"));
+    assert(bareLocal.missingDefines.length === 1 && bareLocal.missingDefines[0].name === 'Y',
+        'VALUE: a bare local {define MODE} has value "" and satisfies hasvalue(MODE, "")');
+    // An undecidable operator in the condition discards candidate missing names: no hint, no replacement.
+    for (const expr of ["defined(variable: x) OR hasvalue(Y,'1')", "defined(variable: x) AND hasvalue(Y,'1')"]) {
+        const uncertainInputs = inputsOf(`{IF ${expr}}\nn := 1;\n{ELSE}\nnMissing := 1;\n{END_IF}`);
+        const inUncertain = uncertainInputs[0];
+        const mappedU = cc.mapCheckDiagnostics([raw(inUncertain, 'nMissing := 1;', "Undeclared variable 'nMissing'")], uncertainInputs);
+        assert(mappedU.missingDefines.length === 0 && mappedU.suppressedUndeclared === 0 &&
+            mappedU.diagnostics.some(d => /'nMissing'/.test(d.message)),
+            `UNCERTAIN: ${expr} has an undecidable operator, so no hint and no suppression (${mappedU.diagnostics.map(d => d.message).join(' | ')})`);
+    }
     const definedForm = cc.mapCheckDiagnostics([], inputsOf("{IF defined(SomeSwitch)}\nn := 1;\n{END_IF}"));
     assert(definedForm.missingDefines.length === 0, 'FORM: defined(X) alone is not flagged, only hasvalue(X, …)');
     const commented = cc.mapCheckDiagnostics([], inputsOf(
