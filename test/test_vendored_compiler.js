@@ -105,7 +105,8 @@ const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_d
     'short_circuit_boolean_ops', 'contextual_keyword_names', 'statement_labels', 'permissive_for',
     'property_header_semicolon', 'trailing_enum_commas', 'set_reset_assignments', 'enum_integer_ops',
     'memory_builtins', 'library_inout_arguments', 'reference_property_writes', 'generic_inputs',
-    'array_of_arrays', 'void_call_results', 'action_arguments', 'char_integer_compare', 'fb_input_read'];
+    'array_of_arrays', 'void_call_results', 'action_arguments', 'char_integer_compare', 'fb_input_read',
+    'default_var_external_access'];
 const absent = PINNED_FEATURES.filter(f => !profile.features.includes(f));
 assert(absent.length === 0, `the TwinCAT profile lists the vendor forms TwinCAT accepts (missing: ${absent.join(', ') || 'none'})`);
 // The bundle itself resolves the profile: an unknown feature id would stop every compile.

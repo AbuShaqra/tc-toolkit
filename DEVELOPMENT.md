@@ -2249,9 +2249,10 @@ and the fork's `docs/DIALECTS.md`, and list only what the user decided or what T
 does not know fails the suite. **Pin history:** release M `75a55de` (PR #39), release N `d9b7c01`
 (PR #40, `string_default_80`), `0ca7eec` (S13–S18 A/B; ten features added; messages now name variables
 as declared, not upper-cased, so `test_compile_real.js` compares names case-insensitively), then `8fccf71`,
-`22c26b0`, `95fa9e7`, `58500a6` with `library-struct-forward.patch` (2026-12-12), and `76bae40` (2026-12-20; S21+S22,
-the dialect feature registry and the TwinCAT backup profile; no patch — the profile now lists the 53 TwinCAT feature
-ids including the S21/S22 default-set ones).
+`22c26b0`, `95fa9e7`, `58500a6` with `library-struct-forward.patch` (2026-12-12), `76bae40` (2026-12-20; S21+S22,
+the dialect feature registry and the TwinCAT backup profile), and `084b4177` (2026-12-21; multi-library `--compile-libs`
+and shared declarations, TwinCAT compatibility fixes; profile now lists all 54 TwinCAT feature ids including
+`default_var_external_access`; no patch).
 
 ### C++ generation and the g++ build (roadmap R13)
 
