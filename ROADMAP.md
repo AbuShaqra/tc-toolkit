@@ -41,12 +41,12 @@ table, marked **Done**, until the next prune.
 | 22 | R32 | Update Library Definitions left the old "could not be verified" squiggle until an edit or reload (the command re-indexed but never asked the open panes to re-request diagnostics); the run summary now names the suppressed library symbols | 0.1 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165) (merge `424509f`); rebuilt VSIX installed, user's check pending |
 | 23 | R33 | Consume the `Tc3_GlobalTypes_*` stub packs without a `.plcproj` reference: always pass them to the language server and test runs, derive their namespaces (`GLOBAL`, `MC`, …), and leave Build Project stub-free; the eight declaration-only packs are generated in the pack tooling | 0.5 d | — | 2026-12-15 | 2026-12-16 | **In progress** 2026-12-15 |
 | 24 | R34 | Compiler defines in `_Config/PLC/*.xti`: Build Project, MCP `compile` and test runs read the active `CompilerDefines`, the active variant's `<Defines>` and implicit variant/group names alongside the `.plcproj` defines (user report 2026-12-21) | 0.5 d (my sizing) | — | 2026-12-21 | 2026-12-22 | **Done** 2026-12-22 — PR [#178](https://github.com/AbuShaqra/tc-toolkit/pull/178) |
-| 25 | R35 | Missing compiler define hint: when `{IF hasvalue(X, …)}` tests an undefined X, report it once at the pragma and replace the undeclared-variable cascade from the skipped branch instead of hundreds of errors (user report 2026-12-21) | 0.25 d (my sizing) | — | 2026-12-21 | 2026-12-22 | **In progress** 2026-12-22 |
+| 25 | R35 | Missing compiler define hint: when `{IF hasvalue(X, …)}` tests an undefined X, report it once at the pragma and replace the undeclared-variable cascade from the skipped branch instead of hundreds of errors (user report 2026-12-21) | 0.25 d (my sizing) | — | 2026-12-21 | 2026-12-22 | **Done** 2026-12-22 — PR [#179](https://github.com/AbuShaqra/tc-toolkit/pull/179) |
 | — | R10 | L1 reverse index for Find References | 2 d | ~1.5 h | — | — | **On trigger only:** past ~1000 files or > 200 ms per search (today 29 ms cold) |
 
 **Forecast:** superseded by the R18–R32 work; the order table above is the current plan. The 2026-11-17 forecast
 ("the toolkit lane is finished after R15/v0.11.0") is history, not the present — R10 still runs on trigger only, and
-R33 is in progress; R34 is done.
+R33 is in progress; R34 and R35 are done.
 
 ### Velocity (measured 2026-11-09, re-measured 2026-11-11)
 
@@ -501,6 +501,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **R35 missing `{IF hasvalue}` define hint** (user report, 2026-12-21) — PR [#179](https://github.com/AbuShaqra/tc-toolkit/pull/179) into `dev`: when a unit tests an undefined compiler define with `{IF hasvalue(X, …)}`, one hint at the pragma replaces the undeclared-variable cascade from the branch its absence selects (per-name severity/counts, active-branch and local-define semantics mirrored from the compiler, unrelated errors kept); independent review findings fixed and recheck clean.
 - **R34 compiler defines from `_Config/PLC/*.xti`** (user report, 2026-12-21) — PR [#178](https://github.com/AbuShaqra/tc-toolkit/pull/178) into `dev`: Build Project, MCP `compile` and test runs read the active System Manager `CompilerDefines`, the active variant's `<Defines>` and implicit variant/group names alongside the `.plcproj` defines; later explicit sources win, implicit bare names never override an explicit value, malformed or unreadable matching XTIs are noted. Independent review + clean recheck.
 - **Compiler pinned at fork `084b4177`** (2026-12-21) - PR [#177](https://github.com/AbuShaqra/tc-toolkit/pull/177) into `dev`: multi-library compilation and shared declarations (fork #546-#558), TwinCAT compatibility fixes, and the `default_var_external_access` feature (TwinCAT profile lists all 54 feature ids); version 0.15.0; clean worktree 174/174 FULL; VSIX rebuilt and installed.
 - **Compiler pinned at fork `76bae40`** (2026-12-20) - PR [#175](https://github.com/AbuShaqra/tc-toolkit/pull/175) into `dev`: S21 items 107-167 and S22 items 1-6, the dialect feature registry (the TwinCAT profile lists all 53 feature ids) and the TwinCAT backup profile; the local library-order patch is dropped. `tcToolkit.tests.timeoutMs` default 30 s -> 120 s; version 0.14.0; independent review and recheck clean.
