@@ -147,7 +147,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       <div class="eyebrow">VS Code extension · twincat-plc-toolkit</div>
       <h1>TC Toolkit Roadmap</h1>
       <div class="meta">
-        <span>Updated <b>2026-12-20</b></span>
+        <span>Updated <b>2026-12-21</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
         <span>Next <b>R33</b></span>
@@ -1227,9 +1227,10 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     <details class="card" id="done">
       <summary>
         <div class="card-top"><span>Done</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Finished items · compiler pin 76bae40, S22, S21, R32, R31, R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
+        <div class="card-title">Finished items · compiler pin 084b4177, compiler pin 76bae40, S22, S21, R32, R31, R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
       </summary>
       <div class="body">
+        <div class="block wide settled"><h4>Compiler pinned at fork 084b4177 · Dec 21 · <a href="https://github.com/AbuShaqra/tc-toolkit">PR pending</a></h4><p>Multi-library compilation and shared declarations (fork #546-#558), TwinCAT compatibility fixes, and the <code>default_var_external_access</code> feature (TwinCAT profile 54 feature ids); version 0.15.0; clean worktree 174/174 FULL; VSIX rebuilt and installed.</p></div>
         <div class="block wide settled"><h4>Compiler pinned at fork 76bae40 · Dec 20 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/175">PR #175</a></h4><p>S21 items 107-167 and S22 items 1-6, the dialect feature registry (53 TwinCAT feature ids) and the TwinCAT backup profile; the local library-order patch dropped. <code>tcToolkit.tests.timeoutMs</code> default 30 s -> 120 s; version 0.14.0; independent review and recheck clean.</p></div>
         <div class="block wide settled"><h4>R32: refresh after a definitions update · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/165">PR #165</a></h4><p><i>Update Library Definitions</i> now asks the open panes to re-request diagnostics after re-indexing the dump, so a type the fresh dump verifies loses its "could not be verified" note without a reload. The build summary names the library symbols its filter suppressed.</p></div>
         <div class="block wide settled"><h4>R31: R30 follow-ups · Dec 15 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/164">PR #164</a></h4><p>The "could not be verified" note now lands on the namespace head when a pragma sits between <code>:</code> and a qualified type, or inside it; <code>expressionHeads</code> is scoped per input file, so a sibling file's <code>foo.bar</code> cannot soften a bare <code>foo</code>.</p></div>
