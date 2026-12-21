@@ -55,7 +55,8 @@
     "void_call_results",
     "action_arguments",
     "char_integer_compare",
-    "fb_input_read"
+    "fb_input_read",
+    "default_var_external_access"
   ],
   "semantics": {}
 }
