@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-21 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33 · **Lanes:** 2
+**Last updated:** 2026-12-22 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -40,11 +40,12 @@ table, marked **Done**, until the next prune.
 | 21 | R31 | R30 follow-ups: a pragma before a qualified type must anchor the note on the namespace head; `expressionHeads` must be scoped per file (a bare typo in one file must not be softened by a qualified use in another) | 0.25 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164) (merge `eab25dd`) |
 | 22 | R32 | Update Library Definitions left the old "could not be verified" squiggle until an edit or reload (the command re-indexed but never asked the open panes to re-request diagnostics); the run summary now names the suppressed library symbols | 0.1 d | — | 2026-12-15 | 2026-12-15 | **Done** 2026-12-15 — PR [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165) (merge `424509f`); rebuilt VSIX installed, user's check pending |
 | 23 | R33 | Consume the `Tc3_GlobalTypes_*` stub packs without a `.plcproj` reference: always pass them to the language server and test runs, derive their namespaces (`GLOBAL`, `MC`, …), and leave Build Project stub-free; the eight declaration-only packs are generated in the pack tooling | 0.5 d | — | 2026-12-15 | 2026-12-16 | **In progress** 2026-12-15 |
+| 24 | R34 | Compiler defines in `_Config/PLC/*.xti`: Build Project, MCP `compile` and test runs read the active `CompilerDefines`, the active variant's `<Defines>` and implicit variant/group names alongside the `.plcproj` defines (user report 2026-12-21) | 0.5 d (my sizing) | — | 2026-12-21 | 2026-12-22 | **Done** 2026-12-22 — PR [#178](https://github.com/AbuShaqra/tc-toolkit/pull/178) |
 | — | R10 | L1 reverse index for Find References | 2 d | ~1.5 h | — | — | **On trigger only:** past ~1000 files or > 200 ms per search (today 29 ms cold) |
 
 **Forecast:** superseded by the R18–R32 work; the order table above is the current plan. The 2026-11-17 forecast
 ("the toolkit lane is finished after R15/v0.11.0") is history, not the present — R10 still runs on trigger only, and
-R33 is in progress.
+R33 is in progress; R34 is done.
 
 ### Velocity (measured 2026-11-09, re-measured 2026-11-11)
 
@@ -499,6 +500,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **R34 compiler defines from `_Config/PLC/*.xti`** (user report, 2026-12-21) — PR [#178](https://github.com/AbuShaqra/tc-toolkit/pull/178) into `dev`: Build Project, MCP `compile` and test runs read the active System Manager `CompilerDefines`, the active variant's `<Defines>` and implicit variant/group names alongside the `.plcproj` defines; later explicit sources win, implicit bare names never override an explicit value, malformed or unreadable matching XTIs are noted. Independent review + clean recheck.
 - **Compiler pinned at fork `084b4177`** (2026-12-21) - PR [#177](https://github.com/AbuShaqra/tc-toolkit/pull/177) into `dev`: multi-library compilation and shared declarations (fork #546-#558), TwinCAT compatibility fixes, and the `default_var_external_access` feature (TwinCAT profile lists all 54 feature ids); version 0.15.0; clean worktree 174/174 FULL; VSIX rebuilt and installed.
 - **Compiler pinned at fork `76bae40`** (2026-12-20) - PR [#175](https://github.com/AbuShaqra/tc-toolkit/pull/175) into `dev`: S21 items 107-167 and S22 items 1-6, the dialect feature registry (the TwinCAT profile lists all 53 feature ids) and the TwinCAT backup profile; the local library-order patch is dropped. `tcToolkit.tests.timeoutMs` default 30 s -> 120 s; version 0.14.0; independent review and recheck clean.
 
