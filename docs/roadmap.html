@@ -161,7 +161,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     </div>
   </header>
 
-  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R34 (R33 is in progress). The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
+  <p>Cards run in work order. Open a card for its details. Each card shows the original estimate in one developer's working days and the session time it was re-measured at (Nov 9, checked Nov 11); your Windows checks, not the build, set the calendar. Dates are forecasts and only the order is binding; each card's bar shows where it falls on the timeline. The toolkit lane is merged through R35; R33 is in progress. The STruC++ fork lane runs in parallel. Source of truth: <code>ROADMAP.md</code>.</p>
 
   <section class="gantt" aria-labelledby="gantt-title">
     <div class="gantt-head">
@@ -1102,6 +1102,19 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       </div>
     </details>
 
+    <details class="card" id="r35">
+      <summary>
+        <div class="card-top"><span>#39</span><span class="id">R35</span><span class="pill done">Done · Dec 22 · PR #179</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-title">Missing <code>{IF hasvalue}</code> define hint</div>
+        <div class="card-foot"><span>~0.25 d (my sizing)</span><span>Dec 22</span></div>
+      </summary>
+      <div class="body">
+        <div class="block wide"><h4>Scope (user report, Dec 21)</h4><p>When a unit tests a compiler define with <code>{IF hasvalue(X, …)}</code> and no source defines X, the compiler treats it as false and its ELSE/ELSIF branch can leave hundreds of "Undeclared variable" errors. The check now reports one diagnostic per missing name at the pragma (warning when harmless, error when it replaces a cascade) and replaces the undeclared-variable errors inside that conditional group or declared by its skipped declaration branch, with each hint's severity and replaced count attributed to its own name; unrelated errors stay. Project, per-object and local <code>{define}</code> defines satisfy the test; local defines apply top-down across the check unit and conditional branches are evaluated for active paths with compiler value precedence and bare <code>''</code> values.</p></div>
+        <div class="block wide"><h4>Tests</h4><p>Pragma scanner (comments/strings skipped, multi-line pragmas, local defines top-down across the unit and active branches, hasvalue only), missing/defined/per-object/local/undefine cases, value precedence and bare defines, uncertain operators, declaration-pane cascade and assignments/comments, per-name severity/counts, nested/repeated groups, across files, summary note and real-compiler define runs.</p></div>
+        <div class="block wide settled"><h4>State</h4><p>Merged Dec 22 as <a href="https://github.com/AbuShaqra/tc-toolkit/pull/179">PR #179</a> into <code>dev</code>: independent review findings fixed and recheck clean; lint/typecheck 0; clean worktree 175/175 FULL.</p></div>
+      </div>
+    </details>
+
     <details class="card" id="s8">
       <summary>
         <div class="card-top"><span>#10</span><span class="id">S8</span><span class="pill wait">On hold until iec-4</span><span class="chev" aria-hidden="true">›</span></div>
@@ -1374,6 +1387,7 @@ var PLAN = [
   { lane: 'TC Toolkit',     num: 36, id: 'R32', card: 'r32', name: 'Refresh after definitions', est: '~0.1 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T19:44:48Z', actualEnd: '2026-12-15T19:58:30Z' },
   { lane: 'TC Toolkit',     num: 37, id: 'R33', card: 'r33', name: 'Global-type stub packs', est: '~0.5 d (my sizing)', start: '2026-12-15', end: '2026-12-16', status: 'progress', actualStart: '2026-12-15T22:37:04Z' },
   { lane: 'TC Toolkit',     num: 38, id: 'R34', card: 'r34', name: 'Defines from _Config/PLC/*.xti', est: '~0.5 d (my sizing)', start: '2026-12-21', end: '2026-12-22', status: 'done', actualStart: '2026-12-21T22:40:00Z', actualEnd: '2026-12-21T23:20:00Z' },
+  { lane: 'TC Toolkit',     num: 39, id: 'R35', card: 'r35', name: 'Missing hasvalue define hint', est: '~0.25 d (my sizing)', start: '2026-12-21', end: '2026-12-22', status: 'done', actualStart: '2026-12-21T23:20:00Z', actualEnd: '2026-12-21T23:30:00Z' },
   { lane: 'STruC++ fork',   num: 1, id: 'S2',   card: 's2',   name: 'Fork compiler gaps',     est: '27.5 d → ~11.2 h', start: '2026-11-09', end: '2026-11-09', status: 'done', actualStart: '2026-11-09T12:04:17Z', actualEnd: '2026-11-09T23:16:55Z' },
   { lane: 'STruC++ fork',   num: 2, id: 'S3a',  card: 's3a',  name: 'False positives',        est: '3 d → ~1 h',  start: '2026-11-09', end: '2026-11-10', days: 0.3, status: 'done', actualStart: '2026-11-09T23:18:00Z', actualEnd: '2026-11-10T00:12:35Z' },
   { lane: 'STruC++ fork',   num: 3, id: 'S3b',  card: 's3b',  name: 'S2 follow-ups',          est: '7 d → ~3.5 h', start: '2026-11-10', end: '2026-11-12', days: 1.2, offset: 0.3, status: 'done', actualStart: '2026-11-10T00:14:00Z', actualEnd: '2026-11-12T00:20:00Z' },

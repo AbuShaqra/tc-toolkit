@@ -434,7 +434,9 @@ It can also write the project as C++ and compile that with g++ — both off by d
   Values are passed exactly, numbers
   included, and a define never becomes a variable, so a global constant of the same name still compiles. An
   object's own compiler defines (set in that object's properties) apply inside that object only, on top of
-  the project's. An entry that cannot be used is listed in the *TC Toolkit Compile* output.
+  the project's. An entry that cannot be used is listed in the *TC Toolkit Compile* output. If a
+  `{IF hasvalue(NAME, 'value')}` test names a define that is not set anywhere, the run reports that once at
+  the pragma instead of the cascade of undeclared-variable errors from the branch it skipped.
 
 **The compiler ships with the extension** — there is nothing to build or download. It runs as a
 separate process under **Node.js 22 or newer**, which the command finds by itself: `node` on your

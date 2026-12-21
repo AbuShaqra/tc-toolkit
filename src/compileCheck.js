@@ -32,6 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { buildCheckUnit, mapUnitPosition } = require('./checkUnit');
+const { analyzeUnit, defineArgsByUnit, effectiveDefineValues } = require('./pragmaDefines');
 
 /** The oldest Node major version the compiler runs on. */
 const MIN_NODE_MAJOR = 22;
@@ -524,16 +525,22 @@ function parseCheckOutput(stdout, exitCode, stderr = '') {
  * @param {RawDiagnostic[]} diagnostics
  * @param {CheckInput[]} inputs The inputs of the same run.
  * @param {{extraFiles?: ExtraInput[], libraryFilter?: {select: (d: RawDiagnostic[]) => Set<any>},
- *   libraryReclassify?: (d: Array<{severity: string, message: string, filePath?: string}>) => any}} [options]
+ *   libraryReclassify?: (d: Array<{severity: string, message: string, filePath?: string}>) => any,
+ *   defineArgs?: string[]}} [options]
  *   `libraryReclassify` (R30 D) runs on the diagnostics the filter kept, after it: a kept error that
- *   names an unverified library/type-system type becomes `information`.
+ *   names an unverified library/type-system type becomes `information`. `defineArgs` are the
+ *   `--pragma-define`/`--file-define` arguments the compiler ran with, for the missing-define hint.
  * @returns {{diagnostics: CompileDiagnostic[], general: RawDiagnostic[], filteredPragmaWarnings: number,
- *   filteredLibraryDiagnostics: number, filteredLibrary: RawDiagnostic[], libraryMessages: RawDiagnostic[]}}
+ *   filteredLibraryDiagnostics: number, filteredLibrary: RawDiagnostic[], libraryMessages: RawDiagnostic[],
+ *   missingDefines: Array<{name: string, filePath: string, componentId: string, pane: 'decl'|'impl', line: number,
+ *   severity: string, replaced: number}>, suppressedUndeclared: number}}
  *   `general` holds diagnostics that name no input file (they cannot be placed, and are still
  *   reported); `filteredPragmaWarnings` counts the pragma-skipped warnings that were dropped;
  *   `filteredLibraryDiagnostics` the errors the library filter dropped (`filteredLibrary`: those
  *   errors themselves); `libraryMessages` are the
- *   compiler's messages about the generated library declarations themselves.
+ *   compiler's messages about the generated library declarations themselves. `missingDefines` are
+ *   the one-per-name hints for `{IF hasvalue(X, …)}` tests of an undefined define;
+ *   `suppressedUndeclared` counts the undeclared-variable errors they replaced.
  */
 function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
     const byName = new Map(inputs.map(i => [i.name, i]));
@@ -549,6 +556,18 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
     let filteredLibraryDiagnostics = 0;
     /** @type {RawDiagnostic[]} */
     const filteredLibrary = [];
+    // A unit with `{IF hasvalue(X, …)}` for an undefined X compiled its ELSE/ELSIF branches; the
+    // undeclared names they leave are the cascade one missing-define hint replaces.
+    const defineArgs = defineArgsByUnit(options.defineArgs);
+    /** @type {Map<any, import('./pragmaDefines').MissingDefineAnalysis>} */
+    const missingByInput = new Map();
+    for (const input of inputs) {
+        const analysis = analyzeUnit(input.unit, effectiveDefineValues(defineArgs, input.name), defineArgs.project);
+        if (analysis.missing.length > 0) missingByInput.set(input, analysis);
+    }
+    /** @type {Map<string, number>} */
+    const suppressedByName = new Map();
+    let suppressedUndeclared = 0;
     // The library filter looks at the user's diagnostics only, all together (see libraryDecls.js).
     const onUserCode = (diagnostics || []).filter(d => d.file && (byName.has(d.file) || byName.has(fileOf(d))));
     const dropped = options.libraryFilter ? options.libraryFilter.select(onUserCode) : new Set();
@@ -559,6 +578,23 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
         // The compiler echoes the path it was given; accept a `./` or directory prefix on it.
         const input = d.file ? (byName.get(d.file) || byName.get(fileOf(d))) : null;
         if (!input) { general.push(d); continue; }
+        const analysis = missingByInput.get(input);
+        const undeclared = /^Undeclared variable\s+'([^']+)'/i.exec(d.message);
+        if (analysis && d.severity === 'error' && undeclared) {
+            const owners = new Set();
+            for (const span of analysis.spans) {
+                if (d.line >= span.startLine && d.line <= span.endLine) {
+                    for (const name of span.names) owners.add(name);
+                }
+            }
+            const declared = analysis.declaredOwners.get(undeclared[1].toLowerCase());
+            if (declared) for (const name of declared) owners.add(name);
+            if (owners.size > 0) {
+                suppressedUndeclared++;
+                for (const name of owners) suppressedByName.set(name, (suppressedByName.get(name) || 0) + 1);
+                continue;
+            }
+        }
         const at = mapUnitPosition(input.unit, d);
         mapped.push({
             filePath: input.filePath, componentId: at.componentId, pane: at.pane, line: at.line, column: at.column,
@@ -567,7 +603,29 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
     }
     // R30 D: the kept diagnostics of the user's code, the library filter's decision already made.
     if (options.libraryReclassify) options.libraryReclassify([...mapped, ...general]);
-    return { diagnostics: mapped, general, filteredPragmaWarnings, filteredLibraryDiagnostics, filteredLibrary, libraryMessages };
+    /** @type {Array<{name: string, filePath: string, componentId: string, pane: 'decl'|'impl', line: number, severity: string, replaced: number}>} */
+    const missingDefines = [];
+    const hinted = new Set();
+    for (const input of inputs) {
+        const analysis = missingByInput.get(input);
+        if (!analysis) continue;
+        for (const m of analysis.missing) {
+            if (hinted.has(m.name)) continue;
+            hinted.add(m.name);
+            const replaced = suppressedByName.get(m.name) || 0;
+            const severity = replaced > 0 ? 'error' : 'warning';
+            const at = mapUnitPosition(input.unit, { line: m.line, column: m.column, endLine: m.line, endColumn: m.column + 1 });
+            const message = `Compiler define '${m.name}' is not defined: {IF hasvalue(${m.name}, …)} is false. ` +
+                `Set it in the project's compiler defines or the active variant.` +
+                (replaced > 0 ? ` ${replaced} undeclared-variable error(s) were replaced by this message.` : '');
+            mapped.push({
+                filePath: input.filePath, componentId: at.componentId, pane: at.pane, line: at.line, column: at.column,
+                endLine: at.endLine, endColumn: at.endColumn, severity, message, exact: at.exact
+            });
+            missingDefines.push({ name: m.name, filePath: input.filePath, componentId: at.componentId, pane: at.pane, line: at.line, severity, replaced });
+        }
+    }
+    return { diagnostics: mapped, general, filteredPragmaWarnings, filteredLibraryDiagnostics, filteredLibrary, libraryMessages, missingDefines, suppressedUndeclared };
 }
 
 /**
@@ -584,6 +642,9 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
  * @property {number} errors Errors after mapping (placed + general).
  * @property {number} warnings Warnings after filtering (placed + general).
  * @property {number} information R30 D's Information notes (never counted as an error or warning).
+ * @property {Array<{name: string, filePath: string, componentId: string, pane: 'decl'|'impl', line: number, severity: string, replaced: number}>} [missingDefines]
+ *   One hint per undefined define tested by `{IF hasvalue(...)}`.
+ * @property {number} [suppressedUndeclared] Undeclared-variable errors replaced by those hints.
  * @property {number} durationMs
  */
 
@@ -632,8 +693,8 @@ async function runCheck(o) {
     /** @type {(status: CheckResult['status'], message?: string) => CheckResult} */
     const ended = (status, message = '') => ({
         status, message, diagnostics: [], general: [], filteredPragmaWarnings: 0, filteredLibraryDiagnostics: 0,
-        filteredLibrary: [], libraryMessages: [], errors: 0, warnings: 0, information: 0,
-        durationMs: Date.now() - started
+        filteredLibrary: [], libraryMessages: [], missingDefines: [], suppressedUndeclared: 0,
+        errors: 0, warnings: 0, information: 0, durationMs: Date.now() - started
     });
     let dir = '';
     try {
@@ -650,7 +711,8 @@ async function runCheck(o) {
         const parsed = parseCheckOutput(run.stdout, run.code, run.stderr);
         if (parsed.ok === false) return ended('failed', parsed.message);
         const mapped = mapCheckDiagnostics(parsed.diagnostics, o.inputs, {
-            extraFiles: o.extraFiles, libraryFilter: o.libraryFilter, libraryReclassify: o.libraryReclassify
+            extraFiles: o.extraFiles, libraryFilter: o.libraryFilter, libraryReclassify: o.libraryReclassify,
+            defineArgs: o.defineArgs
         });
         const all = [...mapped.diagnostics, ...mapped.general];
         return {
@@ -659,6 +721,8 @@ async function runCheck(o) {
             filteredLibraryDiagnostics: mapped.filteredLibraryDiagnostics,
             filteredLibrary: mapped.filteredLibrary,
             libraryMessages: mapped.libraryMessages,
+            missingDefines: mapped.missingDefines,
+            suppressedUndeclared: mapped.suppressedUndeclared,
             errors: all.filter(d => d.severity === 'error').length,
             warnings: all.filter(d => d.severity === 'warning').length,
             information: all.filter(d => d.severity === 'information').length,
