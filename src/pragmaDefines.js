@@ -4,15 +4,19 @@
  * provides, so Compile Project can say that once instead of printing a cascade of undeclared
  * variables from the branch TwinCAT compiled. VS Code-free.
  *
- * The scanner reads the check unit text (assembled by src/checkUnit.js) and skips ST line/block
- * comments and string literals, so a pragma-looking text in a comment is not a test. Local `{define}`
- * and `{undefine}` pragmas count per declaration/implementation segment (the component + pane the
- * line belongs to), as TwinCAT scopes them to that editor. `defined(...)` is deliberately not
- * checked: an absent `defined(X)` is a common, valid false switch; `hasvalue(X, 'v')` is the form
+ * The compiler's conditional-pragma pass keeps one define map for the whole ST file (the check unit):
+ * `{define}` / `{undefine}` apply top-down to the rest of the file, and only inside branches whose
+ * condition is active. This scanner mirrors that: it skips ST comments and string literals, evaluates
+ * `defined` / `hasvalue` / `project_defined` with `NOT` / `AND` / `OR` (unknown operators, such as
+ * `defined(variable: x)`, leave the branch uncertain and suppress no hint), applies local defines only
+ * from active branches, and ignores tests in inactive branches. `defined(...)` alone is deliberately
+ * not flagged: an absent `defined(X)` is a common, valid false switch; `hasvalue(X, 'v')` is the form
  * that selects a value branch and leaves a cascade when X was meant to be configured.
  */
 
 'use strict';
+
+const { blankComments } = require('./stComments');
 
 /**
  * @typedef {Object} PragmaSpan A `{...}` pragma found in source text.
@@ -31,7 +35,17 @@
  */
 
 /**
- * Scans Structured Text for pragma spans, ignoring comments and string literals.
+ * @typedef {Object} MissingDefineAnalysis What the pragma scan found in one check unit.
+ * @property {MissingDefine[]} missing One entry per undefined name tested with hasvalue, in source order.
+ * @property {Array<{startLine: number, endLine: number, names: string[]}>} spans Unit line ranges of the
+ *   conditional groups that contain such a test, with the missing names tested by that group.
+ * @property {Map<string, Set<string>>} declaredOwners Lower-case variable name -> the missing names
+ *   whose skipped declaration branch declared it (for replacing a declaration-pane cascade).
+ */
+
+/**
+ * Scans Structured Text for pragma spans, ignoring comments and string literals. A pragma may span
+ * lines up to its closing `}` (the compiler accepts that); an unclosed one is ignored.
  * @param {string} text
  * @returns {PragmaSpan[]}
  */
@@ -84,7 +98,7 @@ function scanPragmas(text) {
             advance(1);
             let body = '';
             let closed = false;
-            while (i < n && source[i] !== '\n') {
+            while (i < n) {
                 if (source[i] === '}') { closed = true; break; }
                 body += source[i];
                 advance(1);
@@ -101,32 +115,23 @@ function scanPragmas(text) {
 }
 
 /**
- * @typedef {Object} MissingDefineAnalysis What the pragma scan found in one check unit.
- * @property {MissingDefine[]} missing One entry per undefined name tested with hasvalue, in source order.
- * @property {Array<{startLine: number, endLine: number}>} spans Unit line ranges of the conditional
- *   groups that contain such a test (for replacing their undeclared-variable cascade).
- * @property {Set<string>} declaredNames Lower-case names declared on lines inside those groups, so a
- *   skipped declaration branch's cascade (errors outside the group's own lines) is recognised when a
- *   test sits in a declaration pane.
- */
-
-/**
- * Variable names declared on lines inside the given unit line spans. A TwinCAT declaration line is
- * `name[, name] [AT %…] : TYPE;`; pragmas and comments are stripped, block headers are ignored.
- * @param {{lines?: string[]}} unit
+ * Variable names declared on the lines of the given spans. Comments and pragmas are blanked with
+ * stComments.blankComments (offsets/lines preserved); a declaration is `name[, name] [AT %…] :
+ * TYPE;`, and an assignment's `:=` is not a declaration.
+ * @param {{stText?: string, lines?: string[]}} unit
  * @param {Array<{startLine: number, endLine: number}>} spans
  * @returns {Set<string>} Lower-case names.
  */
 function declaredNamesInSpans(unit, spans) {
     const names = new Set();
-    const lines = Array.isArray(unit.lines) ? unit.lines : [];
+    const text = typeof unit.stText === 'string' ? unit.stText : (Array.isArray(unit.lines) ? unit.lines.join('\n') : '');
+    const lines = blankComments(text, { pragmas: true }).split('\n');
     for (const span of spans) {
         for (let n = span.startLine; n <= span.endLine; n++) {
-            let line = String(lines[n - 1] || '');
-            line = line.replace(/\{[^}]*\}/g, ' ').replace(/\/\/.*$/, '').trim();
+            const line = String(lines[n - 1] || '').trim();
             if (!line || /^(?:VAR|VAR_INPUT|VAR_OUTPUT|VAR_IN_OUT|VAR_GLOBAL|VAR_TEMP|VAR_STAT|VAR_INST|END_VAR|PROGRAM|FUNCTION_BLOCK|FUNCTION|METHOD|PROPERTY|TYPE|STRUCT|UNION|END_TYPE)\b/i.test(line)) continue;
             const colon = line.indexOf(':');
-            if (colon <= 0 || line.slice(0, colon).includes(':=')) continue;
+            if (colon <= 0 || line[colon + 1] === '=') continue;
             for (const part of line.slice(0, colon).split(',')) {
                 const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\s+AT\b[\s\S]*)?$/.exec(part.trim());
                 if (m) names.add(m[1].toLowerCase());
@@ -136,136 +141,420 @@ function declaredNamesInSpans(unit, spans) {
     return names;
 }
 
-/**
- * Finds `{IF hasvalue(NAME, …)}` / `{ELSIF hasvalue(NAME, …)}` tests of names that are not in
- * `defineNames` and not locally `{define}`d in the same segment before the pragma, and the line spans
- * of the conditional groups that contain them.
- * @param {{stText?: string, lines?: string[], origins?: Array<{componentId: string, pane: string}>}} unit
- * @param {Set<string>|string[]} defineNames Project and per-object defines passed to the compiler.
- * @returns {MissingDefineAnalysis}
- */
-function analyzeUnit(unit, defineNames) {
-    if (!unit || typeof unit.stText !== 'string' || !/\bhasvalue\b/i.test(unit.stText)) return { missing: [], spans: [], declaredNames: new Set() };
-    const known = defineNames instanceof Set ? defineNames : new Set(defineNames || []);
-    /** @type {Map<string, Set<string>>} */
-    const localBySegment = new Map();
-    /** @type {Map<string, MissingDefine>} */
-    const missing = new Map();
-    /** @type {Array<{startLine: number, endLine: number}>} */
-    const spans = [];
-    /** @type {Array<{startLine: number, flagged: boolean}>} */
-    const stack = [];
-    const lastLine = Array.isArray(unit.origins) && unit.origins.length > 0 ? unit.origins.length : 1;
-    const closeTo = (/** @type {number} */ endLine) => {
-        while (stack.length > 0) {
-            const g = /** @type {{startLine: number, flagged: boolean}} */ (stack.pop());
-            if (g.flagged) spans.push({ startLine: g.startLine, endLine });
-        }
-    };
-    for (const pragma of scanPragmas(unit.stText)) {
-        const origin = Array.isArray(unit.origins) ? unit.origins[pragma.line - 1] : null;
-        const segment = origin ? `${origin.componentId}:${origin.pane}` : 'root:decl';
-        let local = localBySegment.get(segment);
-        if (!local) {
-            local = new Set();
-            localBySegment.set(segment, local);
-        }
-        const head = /^\s*([A-Za-z_][A-Za-z0-9_]*)\b/.exec(pragma.body);
-        if (!head) continue;
-        const kind = head[1].toLowerCase();
-        if (kind === 'define' || kind === 'undefine') {
-            const def = /^\s*(?:define|undefine)\s+([A-Za-z_][A-Za-z0-9_]*)\b/i.exec(pragma.body);
-            if (def) {
-                if (kind === 'define') local.add(def[1]);
-                else local.delete(def[1]);
+/** Splits function arguments on top-level commas (outside quotes and nested parentheses). */
+function splitArgs(text) {
+    const parts = [];
+    let current = '';
+    let quote = '';
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (quote) {
+            current += ch;
+            if (ch === '$' && i + 1 < text.length) { current += text[++i]; continue; }
+            if (ch === quote) {
+                if (text[i + 1] === quote) { current += text[++i]; continue; }
+                quote = '';
             }
             continue;
         }
-        if (kind === 'if' || kind === 'elsif' || kind === 'else' || kind === 'end_if') {
-            if (kind === 'if') stack.push({ startLine: pragma.line, flagged: false });
-            else if (kind === 'end_if' && stack.length > 0) {
-                const g = /** @type {{startLine: number, flagged: boolean}} */ (stack.pop());
-                if (g.flagged) spans.push({ startLine: g.startLine, endLine: pragma.line });
+        if (ch === "'" || ch === '"') { quote = ch; current += ch; continue; }
+        if (ch === '(') { depth++; current += ch; continue; }
+        if (ch === ')') { if (depth > 0) depth--; current += ch; continue; }
+        if (ch === ',' && depth === 0) { parts.push(current); current = ''; continue; }
+        current += ch;
+    }
+    parts.push(current);
+    return parts;
+}
+
+/** The contents of a single- or double-quoted ST literal, or null when not a quoted literal. */
+function quotedValue(text) {
+    const s = text.trim();
+    if (s.length < 2 || (s[0] !== "'" && s[0] !== '"') || s[s.length - 1] !== s[0]) return null;
+    return s.slice(1, -1).replace(/\$\$/g, '$').split(s[0] + s[0]).join(s[0]);
+}
+
+const triNot = (/** @type {boolean|null} */ v) => (v === null ? null : !v);
+const triAnd = (/** @type {boolean|null} */ a, /** @type {boolean|null} */ b) =>
+    (a === false || b === false ? false : (a === true && b === true ? true : null));
+const triOr = (/** @type {boolean|null} */ a, /** @type {boolean|null} */ b) =>
+    (a === true || b === true ? true : (a === false && b === false ? false : null));
+
+/**
+ * Evaluates one conditional pragma expression with three-valued logic (true / false / null =
+ * uncertain). `hasvalue` of a definitely-undefined name calls `state.onMissing` when set.
+ * @param {string} text The condition after `IF` / `ELSIF`.
+ * @param {{known: Map<string, string|null>, project: Map<string, string|null>, local: Map<string, string|null>,
+ *   maybe: Set<string>, onMissing?: ((name: string) => void)|null}} state
+ * @returns {boolean|null}
+ */
+function evaluateCondition(text, state) {
+    const source = String(text || '');
+    let pos = 0;
+    const skip = () => { while (pos < source.length && /\s/.test(source[pos])) pos++; };
+    const peekWord = () => {
+        skip();
+        const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(source.slice(pos));
+        return m ? m[0] : null;
+    };
+    const atWord = (/** @type {string} */ word) => {
+        const p = peekWord();
+        return !!p && p.toLowerCase() === word;
+    };
+    const takeWord = () => {
+        const p = peekWord();
+        if (!p) return null;
+        pos += p.length;
+        return p;
+    };
+    const readParens = () => {
+        skip();
+        if (source[pos] !== '(') return null;
+        pos++;
+        let depth = 1;
+        let out = '';
+        while (pos < source.length) {
+            const ch = source[pos++];
+            if (ch === "'" || ch === '"') {
+                const quote = ch;
+                out += ch;
+                while (pos < source.length) {
+                    const d = source[pos++];
+                    out += d;
+                    if (d === '$' && pos < source.length) { out += source[pos++]; continue; }
+                    if (d === quote) {
+                        if (source[pos] === quote) { out += source[pos++]; continue; }
+                        break;
+                    }
+                }
                 continue;
             }
-            if (kind === 'if' || kind === 'elsif') {
-                const re = /\bhasvalue\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,/gi;
-                let m;
-                while ((m = re.exec(pragma.body)) !== null) {
-                    const name = m[1];
-                    if (known.has(name) || local.has(name)) continue;
-                    if (!missing.has(name)) {
-                        missing.set(name, {
-                            name, line: pragma.line, column: pragma.column,
-                            componentId: origin ? origin.componentId : 'root',
-                            pane: origin && origin.pane === 'impl' ? 'impl' : 'decl'
-                        });
-                    }
-                    if (stack.length > 0) /** @type {{startLine: number, flagged: boolean}} */ (stack[stack.length - 1]).flagged = true;
-                }
+            if (ch === '(') depth++;
+            else if (ch === ')') {
+                depth--;
+                if (depth === 0) return out;
             }
+            out += ch;
+        }
+        return null;
+    };
+    const definedTri = (/** @type {string} */ name) => {
+        if (state.known.has(name) || state.local.has(name)) return true;
+        if (state.maybe.has(name)) return null;
+        return false;
+    };
+    const evalOperator = (/** @type {string} */ lower, /** @type {string} */ args) => {
+        if (lower === 'defined') {
+            const name = args.trim();
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return null; // defined(variable: x), defined(pou: …) …
+            return definedTri(name);
+        }
+        if (lower === 'project_defined') {
+            const name = args.trim();
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return null;
+            return state.project.has(name);
+        }
+        if (lower === 'hasvalue') {
+            const parts = splitArgs(args);
+            if (parts.length !== 2) return null;
+            const name = parts[0].trim();
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return null;
+            const expected = quotedValue(parts[1]);
+            if (expected === null) return null;
+            if (state.known.has(name)) return state.known.get(name) === expected;
+            if (state.local.has(name)) return state.local.get(name) === expected;
+            if (state.maybe.has(name)) return null;
+            if (state.onMissing) state.onMissing(name);
+            return false;
+        }
+        return null;
+    };
+    /** @returns {boolean|null} */
+    const primary = () => {
+        skip();
+        if (source[pos] === '(') {
+            pos++;
+            const v = orExpr();
+            skip();
+            if (source[pos] === ')') pos++;
+            else throw new Error('unclosed (');
+            return v;
+        }
+        const word = takeWord();
+        if (word === null) { pos++; return null; }
+        const lower = word.toLowerCase();
+        skip();
+        if (source[pos] === '(') {
+            const args = readParens();
+            if (args === null) return null;
+            return evalOperator(lower, args);
+        }
+        if (lower === 'true') return true;
+        if (lower === 'false') return false;
+        return null;
+    };
+    /** @returns {boolean|null} */
+    const unary = () => {
+        if (atWord('not')) { takeWord(); return triNot(unary()); }
+        return primary();
+    };
+    /** @returns {boolean|null} */
+    const andExpr = () => {
+        let left = unary();
+        while (atWord('and')) {
+            takeWord();
+            left = triAnd(left, unary());
+        }
+        return left;
+    };
+    /** @returns {boolean|null} */
+    function orExpr() {
+        let left = andExpr();
+        while (atWord('or')) {
+            takeWord();
+            left = triOr(left, andExpr());
+        }
+        return left;
+    }
+    try {
+        const result = orExpr();
+        skip();
+        if (pos !== source.length) return null;
+        return result;
+    } catch (e) {
+        return null;
+    }
+}
+
+/** Normalises a define name set or Map into a name -> value (string|null) map. */
+function toDefineMap(defines) {
+    if (defines instanceof Map) return defines;
+    /** @type {Map<string, string|null>} */
+    const map = new Map();
+    for (const entry of defines || []) {
+        if (typeof entry === 'string') map.set(entry, null);
+        else if (entry && typeof entry === 'object' && typeof entry.name === 'string') map.set(entry.name, typeof entry.value === 'string' ? entry.value : null);
+    }
+    return map;
+}
+
+/**
+ * Finds `{IF hasvalue(NAME, …)}` / `{ELSIF hasvalue(NAME, …)}` tests of names that are not in the
+ * effective defines and not locally `{define}`d before the pragma in an active branch; also returns
+ * the line spans and declared variable owners of the groups that contain them.
+ * @param {{stText?: string, lines?: string[], origins?: Array<{componentId: string, pane: string}>}} unit
+ * @param {Map<string, string|null>|Set<string>|string[]} defineNames Effective project + per-object defines.
+ * @param {Map<string, string|null>|Set<string>|string[]} [projectDefineNames] Project-only defines for
+ *   `project_defined()`; defaults to `defineNames`.
+ * @returns {MissingDefineAnalysis}
+ */
+function analyzeUnit(unit, defineNames, projectDefineNames) {
+    const empty = { missing: [], spans: [], declaredOwners: new Map() };
+    if (!unit || typeof unit.stText !== 'string' || !/\bhasvalue\b/i.test(unit.stText)) return empty;
+    const known = toDefineMap(defineNames);
+    const project = projectDefineNames === undefined || projectDefineNames === null ? known : toDefineMap(projectDefineNames);
+    /** @type {Map<string, string|null>} */
+    const local = new Map();
+    /** @type {Set<string>} */
+    const maybe = new Set();
+    /** @type {Map<string, MissingDefine>} */
+    const missing = new Map();
+    /**
+     * @typedef {{startLine: number, parentActive: 'yes'|'no'|'maybe', branchActive: 'yes'|'no'|'maybe',
+     *   priorMaybe: boolean, taken: boolean, names: Set<string>, hasDecl: boolean}} Frame
+     * @type {Frame[]}
+     */
+    const stack = [];
+    /** @type {Array<{startLine: number, endLine: number, names: string[], decl: boolean}>} */
+    const spans = [];
+    const combine = (/** @type {'yes'|'no'|'maybe'} */ a, /** @type {'yes'|'no'|'maybe'} */ b) =>
+        (a === 'no' || b === 'no' ? 'no' : (a === 'maybe' || b === 'maybe' ? 'maybe' : 'yes'));
+    const currentActivity = () => {
+        let act = /** @type {'yes'|'no'|'maybe'} */ ('yes');
+        for (const frame of stack) act = combine(act, frame.branchActive);
+        return act;
+    };
+    const lastLine = Array.isArray(unit.origins) && unit.origins.length > 0 ? unit.origins.length
+        : (Array.isArray(unit.lines) && unit.lines.length > 0 ? unit.lines.length : 1);
+    const closeFrame = (/** @type {Frame} */ frame, /** @type {number} */ endLine) => {
+        if (frame.names.size > 0) spans.push({ startLine: frame.startLine, endLine, names: [...frame.names], decl: frame.hasDecl });
+    };
+    for (const pragma of scanPragmas(unit.stText)) {
+        const origin = Array.isArray(unit.origins) ? unit.origins[pragma.line - 1] : null;
+        const head = /^\s*([A-Za-z_][A-Za-z0-9_]*)\b/.exec(pragma.body);
+        if (!head) continue;
+        const kind = head[1].toLowerCase();
+        const activity = currentActivity();
+        if (kind === 'define' || kind === 'undefine') {
+            if (activity === 'no') continue;
+            const def = /^\s*(?:define|undefine)\s+([A-Za-z_][A-Za-z0-9_]*)\b([\s\S]*)$/i.exec(pragma.body);
+            if (!def) continue;
+            const name = def[1];
+            if (kind === 'define') {
+                const value = quotedValue(def[2]);
+                if (activity === 'yes') {
+                    local.set(name, value);
+                    maybe.delete(name);
+                } else if (!local.has(name)) {
+                    maybe.add(name);
+                }
+            } else if (activity === 'yes') {
+                local.delete(name);
+                maybe.delete(name);
+            } else if (local.has(name)) {
+                local.delete(name);
+                maybe.add(name);
+            }
+            continue;
+        }
+        if (kind !== 'if' && kind !== 'elsif' && kind !== 'else' && kind !== 'end_if') continue;
+        const condText = /^\s*(?:if|elsif)\b([\s\S]*)$/i.exec(pragma.body);
+        const condition = condText ? condText[1] : '';
+        if (kind === 'end_if') {
+            const frame = stack.pop();
+            if (frame) closeFrame(frame, pragma.line);
+            continue;
+        }
+        if (kind === 'else') {
+            const frame = stack[stack.length - 1];
+            if (!frame) continue;
+            frame.branchActive = frame.parentActive === 'no' || frame.taken ? 'no'
+                : (frame.parentActive === 'maybe' || frame.priorMaybe ? 'maybe' : 'yes');
+            continue;
+        }
+        /** @type {Frame} */
+        let frame;
+        if (kind === 'if') {
+            frame = {
+                startLine: pragma.line, parentActive: activity, branchActive: 'no',
+                priorMaybe: false, taken: false, names: new Set(), hasDecl: false
+            };
+            stack.push(frame);
+        } else {
+            const top = stack[stack.length - 1];
+            if (!top) continue;
+            frame = top;
+        }
+        if (frame.parentActive === 'no' || frame.taken) { frame.branchActive = 'no'; continue; }
+        const collect = frame.parentActive === 'yes' && !frame.taken && !frame.priorMaybe;
+        /** @type {((name: string) => void)|null} */
+        const onMissing = collect ? (name) => {
+            frame.names.add(name);
+            if (origin && origin.pane === 'decl') frame.hasDecl = true;
+            if (!missing.has(name)) {
+                missing.set(name, {
+                    name, line: pragma.line, column: pragma.column,
+                    componentId: origin ? origin.componentId : 'root',
+                    pane: origin && origin.pane === 'impl' ? 'impl' : 'decl'
+                });
+            }
+        } : null;
+        const result = evaluateCondition(condition, { known, project, local, maybe, onMissing });
+        if (result === false) {
+            frame.branchActive = 'no';
+        } else if (result === true) {
+            frame.branchActive = frame.parentActive === 'maybe' || frame.priorMaybe ? 'maybe' : 'yes';
+            frame.taken = true;
+        } else {
+            frame.branchActive = 'maybe';
+            frame.priorMaybe = true;
         }
     }
-    closeTo(lastLine);
-    return { missing: [...missing.values()], spans, declaredNames: declaredNamesInSpans(unit, spans) };
+    while (stack.length > 0) closeFrame(/** @type {Frame} */ (stack.pop()), lastLine);
+    /** @type {Map<string, Set<string>>} */
+    const declaredOwners = new Map();
+    for (const span of spans) {
+        if (!span.decl) continue;
+        for (const varName of declaredNamesInSpans(unit, [span])) {
+            if (!declaredOwners.has(varName)) declaredOwners.set(varName, new Set());
+            const owners = /** @type {Set<string>} */ (declaredOwners.get(varName));
+            for (const name of span.names) owners.add(name);
+        }
+    }
+    return {
+        missing: [...missing.values()],
+        spans: spans.map(s => ({ startLine: s.startLine, endLine: s.endLine, names: s.names })),
+        declaredOwners
+    };
 }
 
 /**
  * @param {{stText?: string, lines?: string[], origins?: Array<{componentId: string, pane: string}>}} unit
- * @param {Set<string>|string[]} defineNames
+ * @param {Map<string, string|null>|Set<string>|string[]} defineNames
+ * @param {Map<string, string|null>|Set<string>|string[]} [projectDefineNames]
  * @returns {MissingDefine[]}
  */
-function missingHasvalueTests(unit, defineNames) {
-    return analyzeUnit(unit, defineNames).missing;
+function missingHasvalueTests(unit, defineNames, projectDefineNames) {
+    return analyzeUnit(unit, defineNames, projectDefineNames).missing;
+}
+
+/** Parses one `NAME` / `NAME=value` define spec into its name and value (null when bare). */
+function parseDefineSpec(spec) {
+    const text = String(spec || '');
+    const eq = text.indexOf('=');
+    if (eq < 0) return { name: text, value: /** @type {string|null} */ (null) };
+    return { name: text.slice(0, eq), value: text.slice(eq + 1) };
 }
 
 /**
- * Splits compiler define arguments into the project-wide names and the per-unit names.
+ * Splits compiler define arguments into the project-wide names/values and the per-unit ones.
  * `--pragma-define NAME[=VALUE]` is project-wide; `--file-define <unit>=NAME[=VALUE]` applies to
  * that check unit only (the format src/compilerDefines.js emits).
  * @param {string[]|undefined} defineArgs
- * @returns {{project: Set<string>, byUnit: Map<string, Set<string>>}}
+ * @returns {{project: Map<string, string|null>, byUnit: Map<string, Map<string, string|null>>}}
  */
 function defineArgsByUnit(defineArgs) {
-    /** @type {Set<string>} */
-    const project = new Set();
-    /** @type {Map<string, Set<string>>} */
+    /** @type {Map<string, string|null>} */
+    const project = new Map();
+    /** @type {Map<string, Map<string, string|null>>} */
     const byUnit = new Map();
-    const nameOf = (/** @type {string} */ spec) => {
-        const eq = spec.indexOf('=');
-        return eq > 0 ? spec.slice(0, eq) : spec;
-    };
     const args = defineArgs || [];
     for (let i = 0; i < args.length; i++) {
         const arg = args[i];
         if (arg === '--pragma-define') {
-            const value = args[++i];
-            if (value) project.add(nameOf(value));
+            const spec = args[++i];
+            if (!spec) continue;
+            const parsed = parseDefineSpec(spec);
+            if (parsed.name) project.set(parsed.name, parsed.value);
         } else if (arg === '--file-define') {
             const value = args[++i];
             if (!value) continue;
             const eq = value.indexOf('=');
             if (eq <= 0) continue;
             const unit = value.slice(0, eq);
-            const name = nameOf(value.slice(eq + 1));
-            if (!name) continue;
-            if (!byUnit.has(unit)) byUnit.set(unit, new Set());
-            /** @type {Set<string>} */ (byUnit.get(unit)).add(name);
+            const parsed = parseDefineSpec(value.slice(eq + 1));
+            if (!parsed.name) continue;
+            if (!byUnit.has(unit)) byUnit.set(unit, new Map());
+            /** @type {Map<string, string|null>} */ (byUnit.get(unit)).set(parsed.name, parsed.value);
         }
     }
     return { project, byUnit };
 }
 
 /**
- * The effective define names for one check input: project-wide plus its own per-object names.
- * @param {{project: Set<string>, byUnit: Map<string, Set<string>>}} args From defineArgsByUnit.
+ * The effective define names and values for one check input: project-wide plus its own per-object
+ * names (a per-object value overrides a project value of the same name).
+ * @param {{project: Map<string, string|null>, byUnit: Map<string, Map<string, string|null>>}} args From defineArgsByUnit.
+ * @param {string} unitName
+ * @returns {Map<string, string|null>}
+ */
+function effectiveDefineValues(args, unitName) {
+    const values = new Map(args.project);
+    for (const [name, value] of args.byUnit.get(unitName) || []) values.set(name, value);
+    return values;
+}
+
+/**
+ * @param {{project: Map<string, string|null>, byUnit: Map<string, Map<string, string|null>>}} args
  * @param {string} unitName
  * @returns {Set<string>}
  */
 function effectiveDefineNames(args, unitName) {
-    const names = new Set(args.project);
-    for (const name of args.byUnit.get(unitName) || []) names.add(name);
-    return names;
+    return new Set(effectiveDefineValues(args, unitName).keys());
 }
 
-module.exports = { scanPragmas, analyzeUnit, missingHasvalueTests, defineArgsByUnit, effectiveDefineNames };
+module.exports = {
+    scanPragmas, analyzeUnit, missingHasvalueTests, defineArgsByUnit,
+    effectiveDefineValues, effectiveDefineNames, evaluateCondition
+};

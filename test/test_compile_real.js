@@ -275,8 +275,9 @@ function assert(cond, msg) {
                 `XTI DEFINES: the active Venice variant's <Defines> in _Config/PLC/*.xti selects both branches: 0 errors (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
             writeXti('HPR40', "TkSim, TkMode := 'fast'");
             d = await runWith(null);
-            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkNoSuch' && d.r.result.errors >= 1,
-                `XTI DEFINES: switching TcProjectVariant to HPR40 reads that variant's <Defines>, not the default or Venice (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkNoSuch' && d.names.join() === 'NSIMOFF' &&
+                d.missing.join() === 'TKMODE' && d.r.result.suppressedUndeclared === 1,
+                `XTI DEFINES: switching TcProjectVariant to HPR40 reads that variant's <Defines>, not the default or Venice; the define it lacks gets one hint instead of the cascade (${d.defines.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
             fs.rmSync(path.join(tmp, '_Config'), { recursive: true, force: true });
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });

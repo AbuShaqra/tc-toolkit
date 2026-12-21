@@ -32,7 +32,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { buildCheckUnit, mapUnitPosition } = require('./checkUnit');
-const { analyzeUnit, defineArgsByUnit, effectiveDefineNames } = require('./pragmaDefines');
+const { analyzeUnit, defineArgsByUnit, effectiveDefineValues } = require('./pragmaDefines');
 
 /** The oldest Node major version the compiler runs on. */
 const MIN_NODE_MAJOR = 22;
@@ -562,15 +562,11 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
     /** @type {Map<any, import('./pragmaDefines').MissingDefineAnalysis>} */
     const missingByInput = new Map();
     for (const input of inputs) {
-        const analysis = analyzeUnit(input.unit, effectiveDefineNames(defineArgs, input.name));
+        const analysis = analyzeUnit(input.unit, effectiveDefineValues(defineArgs, input.name), defineArgs.project);
         if (analysis.missing.length > 0) missingByInput.set(input, analysis);
     }
-    const inMissingSpan = (/** @type {import('./pragmaDefines').MissingDefineAnalysis} */ analysis, /** @type {number} */ line) =>
-        analysis.spans.some(s => line >= s.startLine && line <= s.endLine);
-    /** @type {Map<any, number>} */
-    const suppressedByInput = new Map();
-    /** @type {Set<string>} */
-    const namesWithSuppression = new Set();
+    /** @type {Map<string, number>} */
+    const suppressedByName = new Map();
     let suppressedUndeclared = 0;
     // The library filter looks at the user's diagnostics only, all together (see libraryDecls.js).
     const onUserCode = (diagnostics || []).filter(d => d.file && (byName.has(d.file) || byName.has(fileOf(d))));
@@ -584,14 +580,20 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
         if (!input) { general.push(d); continue; }
         const analysis = missingByInput.get(input);
         const undeclared = /^Undeclared variable\s+'([^']+)'/i.exec(d.message);
-        const declaredCascade = !!analysis && !!undeclared && analysis.missing.some(m => m.pane === 'decl') &&
-            analysis.declaredNames.has(undeclared[1].toLowerCase());
-        if (analysis && d.severity === 'error' && undeclared &&
-            (inMissingSpan(analysis, d.line) || declaredCascade)) {
-            suppressedUndeclared++;
-            suppressedByInput.set(input, (suppressedByInput.get(input) || 0) + 1);
-            for (const m of analysis.missing) namesWithSuppression.add(m.name);
-            continue;
+        if (analysis && d.severity === 'error' && undeclared) {
+            const owners = new Set();
+            for (const span of analysis.spans) {
+                if (d.line >= span.startLine && d.line <= span.endLine) {
+                    for (const name of span.names) owners.add(name);
+                }
+            }
+            const declared = analysis.declaredOwners.get(undeclared[1].toLowerCase());
+            if (declared) for (const name of declared) owners.add(name);
+            if (owners.size > 0) {
+                suppressedUndeclared++;
+                for (const name of owners) suppressedByName.set(name, (suppressedByName.get(name) || 0) + 1);
+                continue;
+            }
         }
         const at = mapUnitPosition(input.unit, d);
         mapped.push({
@@ -610,12 +612,12 @@ function mapCheckDiagnostics(diagnostics, inputs, options = {}) {
         for (const m of analysis.missing) {
             if (hinted.has(m.name)) continue;
             hinted.add(m.name);
-            const severity = namesWithSuppression.has(m.name) ? 'error' : 'warning';
+            const replaced = suppressedByName.get(m.name) || 0;
+            const severity = replaced > 0 ? 'error' : 'warning';
             const at = mapUnitPosition(input.unit, { line: m.line, column: m.column, endLine: m.line, endColumn: m.column + 1 });
-            const replaced = suppressedByInput.get(input) || 0;
             const message = `Compiler define '${m.name}' is not defined: {IF hasvalue(${m.name}, …)} is false. ` +
                 `Set it in the project's compiler defines or the active variant.` +
-                (suppressedUndeclared > 0 ? ` ${suppressedUndeclared} undeclared-variable error(s) were replaced by this message.` : '');
+                (replaced > 0 ? ` ${replaced} undeclared-variable error(s) were replaced by this message.` : '');
             mapped.push({
                 filePath: input.filePath, componentId: at.componentId, pane: at.pane, line: at.line, column: at.column,
                 endLine: at.endLine, endColumn: at.endColumn, severity, message, exact: at.exact
