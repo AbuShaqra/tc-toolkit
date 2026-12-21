@@ -291,9 +291,10 @@ The same operation is available to an AI agent as `add_library_reference` (see
 
 **Install Library…** in the Libraries view title menu (also in the Command Palette) offers the stub-pack
 libraries this machine does not have installed yet and installs the chosen one with Beckhoff's package
-manager, `tcpkg`. It lists the same pack catalogue as [Library tools](#library-tools), hides the libraries
-the installed-library store already holds, and shows each one's category. When the pack's docs name the
-package that installs a library, that package is used. When they do not, the command searches your feeds
+manager, `tcpkg`. It lists the same pack catalogue as [Library tools](#library-tools), refreshed when the
+command runs in download mode (falling back to the cached copy offline) so newly released packs are included,
+hides the libraries the installed-library store already holds, and shows each one's category. When the pack's
+docs name the package that installs a library, that package is used. When they do not, the command searches your feeds
 with the read-only, non-elevated `tcpkg list <library> --as-json` and offers the matches; only when the
 search finds nothing does it show that command and ask for the package name.
 
@@ -798,7 +799,9 @@ project. None of them needs a project open except `add_library_reference`; `sugg
 project when there is one, to mark which libraries your `.plcproj` already references.
 
 The packs are downloaded on demand into the same cache (`~/.tc-toolkit/library-stubs`) and checked against the
-index's SHA-256 when they are downloaded. A pack's `<Lib>.docs.json` supplies the one-line library description, the
+index's SHA-256 when they are downloaded. Already-generated local stub packs from installed `.library` archives
+not in the public index are listed too, each with its automatic description and symbols. A pack's
+`<Lib>.docs.json` supplies the one-line library description, the
 public page and each symbol's folder, kind, owner, summary and link. For a pack that has docs, only that small file
 is fetched to search, so a lookup does not download every `.stlib`; a pack without docs (an older pack, or a cache
 from before the docs existed) has its `.stlib` downloaded when it is searched instead. Packs published before the
@@ -1068,8 +1071,13 @@ How a test run uses them:
   kept in the local stubs library (`~/.tc-toolkit/library-stubs/local/<Library>/`). It is regenerated when the
   installed archive changes and is used like any pack by the view, completion, diagnostics and test runs.
   The archive's documentation comments are extracted too and written beside the pack as `<Library>.docs.json`,
-  so the MCP library tools show each symbol's summary. The pack's `<Library>.local.json` sidecar and its
-  `.docs.json` carry a notice that it was generated locally from the installed library, holds declarations only,
+  so the MCP library tools show each symbol's summary and an automatic one-line library description (the
+  installed `projectinfo` description when there is one, otherwise a generated summary of the declarations).
+  Already-generated local packs are listed by the MCP library tools with that description (old docs missing it
+  are repaired from the existing `.stlib` and archive without recompiling), without generating local stubs for
+  every installed `.library` archive when the catalogue opens. The pack's `<Library>.local.json`
+  sidecar and its `.docs.json` carry a notice that it was generated locally from the installed library, holds
+  declarations only,
   is not affiliated with or endorsed by Beckhoff Automation, grants no license to the underlying declarations,
   and is for local compilation and unit tests on a PC only (not for a real controller or redistribution without
   checking the vendor library's terms). Libraries installed only as compiled archives are not read this way.

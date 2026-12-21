@@ -13,6 +13,7 @@ const path = require('path');
 const local = require('../src/core/localStubs');
 const { stubPacksFor } = require('../src/core/stubPacks');
 const { loadCatalog } = require('../src/core/stubLibrary');
+const { makeProjectInfo, zip, varint } = require('./_libraryArchive');
 
 let errors = 0;
 function assert(cond, msg) {
@@ -65,6 +66,9 @@ const fakeFb = fakeDocs.symbols.find((x) => x.name === 'FB_Demo');
 const fakeMethod = fakeDocs.symbols.find((x) => x.owner === 'FB_Demo' && x.name === 'Do');
 assert(fakeFb && fakeFb.summary === 'Demo doc.' && fakeMethod && fakeMethod.summary === 'Does it.',
     'docsForLocalStub maps record and method comments to the symbol summaries');
+assert(typeof fakeDocs.description === 'string' && /^Locally generated stub declarations for DemoLib/.test(fakeDocs.description)
+    && /1 block\/function/.test(fakeDocs.description),
+    `docsForLocalStub writes an automatic library description when metadata has none (${JSON.stringify(fakeDocs.description)})`);
 
 function writeIndex(cacheDir, indexUrl, libraries = {}) {
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -103,7 +107,67 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         fs.writeFileSync(staleMeta, JSON.stringify(staleIdentity));
         assert(local.localStubStale('StaleLib', cacheDir) === true, 'a local pack whose sidecar has no notice is stale');
         fs.writeFileSync(staleMeta, JSON.stringify({ ...staleIdentity, notice: local.LOCAL_STUB_NOTICE }));
-        assert(local.localStubStale('StaleLib', cacheDir) === false, 'a local pack with the notice and current source is not stale');
+        assert(local.localStubStale('StaleLib', cacheDir) === false, 'a local pack without its docs is not recompiled; docs are repaired separately');
+        assert(local.localDocsReady('StaleLib', cacheDir) === false, 'a local pack without its docs file is not docs-ready');
+        const staleDocs = path.join(staleDir, 'StaleLib.docs.json');
+        fs.writeFileSync(staleDocs, JSON.stringify({ formatVersion: 1, library: 'StaleLib', description: '', notice: local.LOCAL_STUB_NOTICE, symbols: [] }));
+        assert(local.localStubStale('StaleLib', cacheDir) === false, 'a local pack whose docs has no description is not recompiled');
+        assert(local.localDocsReady('StaleLib', cacheDir) === false, 'a local pack whose docs has no description is not docs-ready');
+        fs.writeFileSync(staleDocs, JSON.stringify({ formatVersion: 1, library: 'StaleLib', description: 'A local stub.', notice: local.LOCAL_STUB_NOTICE, symbols: [] }));
+        assert(local.localDocsReady('StaleLib', cacheDir) === true, 'a local pack with the notice and auto-description is docs-ready');
+        // The primary description source is the projectinfo beside the installed archive, normalized.
+        const piDir = path.join(cacheDir, 'pi');
+        fs.mkdirSync(path.join(piDir, 'Beckhoff', 'Demo', '1.0.0'), { recursive: true });
+        const piSource = path.join(piDir, 'Beckhoff', 'Demo', '1.0.0', 'Demo.library');
+        fs.writeFileSync(piSource, 'x');
+        fs.writeFileSync(path.join(path.dirname(piSource), 'projectinfo'), makeProjectInfo({
+            Title: 'Demo', Placeholder: 'Demo', DefaultNamespace: 'Demo', Version: '1.0.0',
+            Description: '  A   demo\n library.  '
+        }));
+        assert(local.localDescription('Demo', piSource, fakeRecords) === 'A demo library.',
+            'localDescription uses the projectinfo description with whitespace normalized');
+        fs.writeFileSync(path.join(path.dirname(piSource), 'projectinfo'), makeProjectInfo({
+            Title: 'Demo', Placeholder: 'Demo', DefaultNamespace: 'Demo', Version: '1.0.0', Description: 'x'.repeat(400)
+        }));
+        const longDesc = local.localDescription('Demo', piSource, fakeRecords);
+        assert(longDesc.length === 300 && longDesc.endsWith('...'), `localDescription caps a long projectinfo description (${longDesc.length})`);
+        writeIndex(cacheDir, indexUrl);
+        const offCatalog = await loadCatalog({ cacheDir, indexUrl, mode: 'off' });
+        assert(offCatalog.libraries.some((l) => l.name === 'DemoLib'), 'the catalogue lists cached local stubs with library stubs off too');
+
+        // Synthetic repo-free docs repair: an old docs file with an empty description is rebuilt from
+        // the existing .stlib + archive and the catalogue serves the repaired description.
+        const synCache = path.join(cacheDir, 'syn-cache');
+        const synDir = path.join(local.localStubsDir(synCache), 'SynthLib');
+        fs.mkdirSync(synDir, { recursive: true });
+        const synSource = path.join(cacheDir, 'Synth.library');
+        fs.writeFileSync(synSource, zip([
+            ['__shared_data_storage_string_table__.auxiliary', varint(0)],
+            ['__shared_data_storage_schema_table__.auxiliary', varint(0)]
+        ]));
+        fs.writeFileSync(path.join(synDir, 'SynthLib.stlib'), JSON.stringify({
+            formatVersion: 1, manifest: { name: 'SynthLib', version: '0.1.0', functionBlocks: [{ name: 'FB_DEMO', methods: [] }] },
+            sources: [{ fileName: 'SynthLib.st', source: 'FUNCTION_BLOCK FB_Demo\nMETHOD Do : BOOL\nEND_METHOD\nEND_FUNCTION_BLOCK\n' }]
+        }));
+        const synStat = fs.statSync(synSource);
+        fs.writeFileSync(local.localMetaFile('SynthLib', synCache), JSON.stringify({
+            library: 'SynthLib', source: synSource, identity: `${synStat.size}:${synStat.mtimeMs}`, notice: local.LOCAL_STUB_NOTICE
+        }));
+        fs.writeFileSync(local.localDocsFile('SynthLib', synCache), JSON.stringify({
+            formatVersion: 1, library: 'SynthLib', description: '', notice: local.LOCAL_STUB_NOTICE, symbols: []
+        }));
+        assert(local.localDocsReady('SynthLib', synCache) === false, 'synthetic old docs with an empty description are not ready');
+        assert(local.ensureLocalStubDocs('SynthLib', synCache) === true, 'ensureLocalStubDocs repairs old docs without a compiler or installed library');
+        const synDocs = JSON.parse(fs.readFileSync(local.localDocsFile('SynthLib', synCache), 'utf8'));
+        assert(synDocs.description.includes('SynthLib') && /1 block\/function/.test(synDocs.description)
+            && synDocs.symbols.some((s) => s.name === 'FB_Demo' && s.owner === undefined)
+            && synDocs.symbols.some((s) => s.name === 'Do' && s.owner === 'FB_Demo'),
+            'repaired docs carry the auto-description and the symbols the .stlib declares');
+        writeIndex(synCache, indexUrl);
+        const synCatalog = await loadCatalog({ cacheDir: synCache, indexUrl, mode: 'off' });
+        const synLib = synCatalog.libraries.find((l) => l.name === 'SynthLib');
+        const synGot = synLib ? await synCatalog.docsOf(synLib) : { docs: null };
+        assert(synGot.docs && synGot.docs.description.includes('SynthLib'), 'the catalogue serves repaired synthetic local docs');
 
         const store = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
         const speech = path.join(store, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');
@@ -128,6 +192,8 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                     const docs = JSON.parse(fs.readFileSync(docsFile, 'utf8'));
                     const fb = docs.symbols.find((x) => x.name === 'FB_TextToSpeech');
                     assert(docs.notice === local.LOCAL_STUB_NOTICE, 'the local pack docs file carries the local-stub notice');
+                    assert(typeof docs.description === 'string' && docs.description.includes('Tc3_Speech') && docs.description.length > 0,
+                        `the local docs file carries an automatic library description (${JSON.stringify(docs.description)})`);
                     assert(docs.formatVersion === 1 && docs.library === 'Tc3_Speech' && fb && fb.summary === 'Text to speech function block.',
                         'the local docs file carries the archive comment as the symbol summary');
                     assert(fb && String(fb.declaration).includes('FUNCTION_BLOCK FB_TextToSpeech'), 'the docs symbol carries its ST declaration');
@@ -137,6 +203,16 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                     const got = localLib ? await cat.docsOf(localLib) : { docs: null };
                     const gotFb = got.docs && got.docs.symbols.find((x) => x.name === 'FB_TextToSpeech');
                     assert(gotFb && gotFb.summary === 'Text to speech function block.', 'the MCP catalog reads the local docs summaries');
+
+                    // Old docs with an empty description are repaired from the existing .stlib and archive
+                    // without recompiling, and the repaired description is what the catalogue serves.
+                    fs.writeFileSync(docsFile, JSON.stringify({ formatVersion: 1, library: 'Tc3_Speech', description: '', notice: local.LOCAL_STUB_NOTICE, symbols: [] }));
+                    const repairedCat = await loadCatalog({ cacheDir: outDir, indexUrl: 'https://example.invalid/local-index.json', mode: 'off', now: Date.now() });
+                    const repairedLib = repairedCat.libraries.find((l) => l.name === 'Tc3_Speech');
+                    const repairedDocs = repairedLib ? await repairedCat.docsOf(repairedLib) : { docs: null };
+                    assert(repairedDocs.docs && repairedDocs.docs.description.includes('Tc3_Speech')
+                        && repairedDocs.docs.symbols.some((x) => x.name === 'FB_TextToSpeech'),
+                        'the catalogue repairs old local docs with an automatic description without recompiling');
                 }
                 const genOptions = {
                     cacheDir: outDir, libraryFile: speech, compilerPath: compiler, nodeCommand: process.execPath,
@@ -146,6 +222,11 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 const again = await local.ensureLocalStub('Tc3_Speech', { ...genOptions, onBuild: (name) => built.push(name) });
                 assert(again.ok && !again.generated, 'a second call reuses the current local pack');
                 assert(built.length === 0, 'a reused local pack reports no build');
+                const docsAfter = local.localDocsFile('Tc3_Speech', outDir);
+                fs.rmSync(docsAfter, { force: true });
+                const docsOnly = await local.ensureLocalStub('Tc3_Speech', { ...genOptions, onBuild: (name) => built.push(name) });
+                assert(docsOnly.ok && !docsOnly.generated && built.length === 0 && local.localDocsReady('Tc3_Speech', outDir),
+                    'a missing docs file is regenerated alone, without recompiling the pack');
                 const metaFile = local.localMetaFile('Tc3_Speech', outDir);
                 const oldMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
                 delete oldMeta.notice;
@@ -154,6 +235,7 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 assert(forced.ok && forced.generated, 'a local pack whose sidecar lacks the notice is regenerated');
                 assert(JSON.stringify(built) === '["Tc3_Speech"]', 'a regenerated local pack reports its build');
                 assert(JSON.parse(fs.readFileSync(metaFile, 'utf8')).notice === local.LOCAL_STUB_NOTICE, 'the regenerated sidecar carries the notice');
+
             }
             fs.rmSync(outDir, { recursive: true, force: true });
         } else {

@@ -292,8 +292,16 @@ async function downloadMode() {
         fetchImpl.calls.length = 0;
         const cached = await loadCatalog({ ...options, now: now + 60_000 });
         assert(cached.libraries.length === 2 && fetchImpl.calls.length === 0, 'within a day the cached index is used without a fetch');
+        fetchImpl.calls.length = 0;
+        const refreshed = await loadCatalog({ ...options, now: now + 60_000, refresh: true });
+        assert(refreshed.libraries.length === 2 && fetchImpl.calls.length === 1 && fetchImpl.calls[0] === INDEX_URL,
+            `refresh fetches the index even within a day (${fetchImpl.calls})`);
 
         fetchImpl.offline = true;
+        fetchImpl.calls.length = 0;
+        const refreshedOffline = await loadCatalog({ ...options, now: now + 60_000, refresh: true });
+        assert(refreshedOffline.libraries.length === 2 && /could not refresh the pack index/.test(refreshedOffline.notes.join(' ')),
+            'a failed forced refresh keeps the cached index with a note');
         fetchImpl.calls.length = 0;
         const offline = await loadCatalog({ ...options, now: now + 2 * 24 * 3600 * 1000 });
         assert(offline.libraries.length === 2 && /could not refresh the pack index/.test(offline.notes.join(' ')),

@@ -30,7 +30,7 @@ Module._load = function (request) {
     if (request === 'vscode') return vscodeStub;
     return realLoad.apply(this, arguments);
 };
-const { candidateLibraries, installedNameSet, packageOf, installPlan } = require('../src/commands/libraryInstallCommands');
+const { candidateLibraries, installedNameSet, packageOf, catalogOptions, installPlan } = require('../src/commands/libraryInstallCommands');
 Module._load = realLoad;
 
 let errors = 0;
@@ -417,6 +417,19 @@ function helperTests() {
     assert(packageOf({ package: ' TF6310.TcpIp.XAE ' }) === 'TF6310.TcpIp.XAE', 'the docs package is trimmed');
     assert(packageOf({}) === '' && packageOf(null) === '' && packageOf(/** @type {any} */ ({ package: 42 })) === '',
         'an absent or non-string package is empty');
+
+    const catalogInput = { cacheDir: 'C:\\cache', indexUrl: 'https://example.invalid/index.json', fetchImpl: () => {} };
+    const downloadOptions = catalogOptions({ mode: 'download', folder: '' }, catalogInput);
+    assert(downloadOptions.refresh === true && downloadOptions.mode === 'download' && downloadOptions.folder === ''
+        && downloadOptions.cacheDir === catalogInput.cacheDir && downloadOptions.indexUrl === catalogInput.indexUrl,
+        'catalogOptions force-refreshes the index in download mode');
+    const offOptions = catalogOptions({ mode: 'off', folder: '' }, catalogInput);
+    assert(offOptions.refresh === false && offOptions.mode === 'off', 'catalogOptions does not refresh when stub packs are off');
+    const folderOptions = catalogOptions({ mode: 'download', folder: 'C:\\packs' }, catalogInput);
+    assert(folderOptions.refresh === false && folderOptions.folder === 'C:\\packs',
+        'catalogOptions does not refresh when a custom pack folder is configured');
+    const defaultOptions = catalogOptions({}, catalogInput);
+    assert(defaultOptions.refresh === true && defaultOptions.mode === 'download', 'catalogOptions defaults to download mode with refresh');
 
     const install = installPlan({ tcpkgPath: 'C:\\TcPkg.exe', libraryName: 'Lib', packageName: 'TF6310.TcpIp.XAE', installArgs: ['--yes'] });
     assert(install.kind === 'install'

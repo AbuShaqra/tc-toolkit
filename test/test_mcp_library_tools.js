@@ -14,6 +14,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createLibraryTools, parseSymbolQuery } = require('../src/mcp/libraryTools');
 const { envName } = require('../src/mcp/settings');
+const { LOCAL_STUB_NOTICE } = require('../src/core/localStubs');
 const { makeLibraryZip } = require('./_libraryArchive');
 
 let errors = 0;
@@ -342,11 +343,22 @@ async function main() {
         assert(/Reference state: unknown \(no project root\)/.test(unknownState), 'without a project root the reference state is unknown');
 
         // ---- off mode: no download at all ----
+        // A cached local stub is listed with its description even though no project references it.
+        const localDir = path.join(cacheDir, 'local', 'LibLocal');
+        fs.mkdirSync(localDir, { recursive: true });
+        fs.writeFileSync(path.join(localDir, 'LibLocal.stlib'), JSON.stringify(oldStlib('LibLocal')));
+        fs.writeFileSync(path.join(localDir, 'LibLocal.docs.json'), JSON.stringify({
+            formatVersion: 1, library: 'LibLocal', description: 'Locally generated stub declarations for LibLocal.',
+            notice: LOCAL_STUB_NOTICE,
+            symbols: [{ name: 'FB_Demo', folder: 'POU', kind: 'FUNCTION_BLOCK', declaration: 'FUNCTION_BLOCK FB_Demo\nEND_FUNCTION_BLOCK' }]
+        }));
         fetchImpl.calls.length = 0;
         const offTools = makeTools({ [envName('tcToolkit.tests.libraryStubs')]: 'off' });
         const offListed = await tool(offTools, 'list_libraries', {});
         assert(fetchImpl.calls.length === 0 && /Library stubs are off/.test(offListed), `off mode fetches nothing (${fetchImpl.calls})`);
         assert(/LibDocs/.test(offListed) && /Documented motion library\./.test(offListed), 'off mode uses the cached index and cached docs');
+        assert(/LibLocal/.test(offListed) && /Locally generated stub declarations for LibLocal\./.test(offListed),
+            'a cached local stub is listed with its description regardless of project references');
         const offSymbol = await tool(offTools, 'get_library_symbol', { name: 'FB_Demo', library: 'LibOld' });
         assert(fetchImpl.calls.length === 0 && /stub declaration \(no behaviour\)/.test(offSymbol), 'off mode reads a cached pack without fetching');
 

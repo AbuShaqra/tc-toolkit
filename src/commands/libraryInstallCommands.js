@@ -125,6 +125,26 @@ function packageOf(docs) {
 }
 
 /**
+ * The `loadCatalog` options of *Install Library…*: the configured pack source, with a forced index
+ * refresh in download mode so a newly released pack set appears without waiting for the daily cache.
+ * Off mode and a custom pack folder fetch no index.
+ * @param {{mode?: string, folder?: string}} settings
+ * @param {{cacheDir?: string, indexUrl?: string, fetchImpl?: typeof fetch}} [overrides]
+ * @returns {import('../core/stubLibrary').LibraryOptions}
+ */
+function catalogOptions(settings, overrides = {}) {
+    const folder = String(settings && settings.folder || '').trim();
+    return {
+        mode: String(settings && settings.mode || 'download'),
+        folder,
+        cacheDir: overrides.cacheDir || defaultCacheDir(),
+        indexUrl: overrides.indexUrl || DEFAULT_INDEX_URL,
+        fetchImpl: overrides.fetchImpl || globalThis.fetch,
+        refresh: String(settings && settings.mode || 'download').toLowerCase() !== 'off' && !folder
+    };
+}
+
+/**
  * The install command for a library and package: a thin named wrapper over {@link suggestCommand},
  * so the command and the harness build it one way.
  * @param {{tcpkgPath?: string, libraryName?: string, packageName?: string, installArgs?: string[]}} options
@@ -191,13 +211,7 @@ async function installLibrary() {
     }
     let catalog;
     try {
-        catalog = await loadCatalog({
-            mode: settings.mode,
-            folder: settings.folder,
-            cacheDir: defaultCacheDir(),
-            indexUrl: DEFAULT_INDEX_URL,
-            fetchImpl: globalThis.fetch
-        });
+        catalog = await loadCatalog(catalogOptions(settings));
     } catch (e) {
         vscode.window.showWarningMessage(`The library catalogue could not be read: ${e instanceof Error ? e.message : String(e)}`);
         return;
@@ -212,6 +226,7 @@ async function installLibrary() {
         ].join('\n'));
         return;
     }
+    if (catalog.notes.length > 0) vscode.window.showInformationMessage(catalog.notes.join('\n'));
     let discovery = null;
     let installedUnknown = true;
     try {
@@ -412,5 +427,6 @@ module.exports = {
     candidateLibraries,
     installedNameSet,
     packageOf,
+    catalogOptions,
     installPlan
 };
