@@ -56,7 +56,8 @@
     "action_arguments",
     "char_integer_compare",
     "fb_input_read",
-    "default_var_external_access"
+    "default_var_external_access",
+    "var_in_out_constant"
   ],
   "semantics": {}
 }
