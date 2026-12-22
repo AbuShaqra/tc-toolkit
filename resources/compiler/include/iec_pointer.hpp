@@ -722,6 +722,13 @@ public:
     }
 };
 
+/** The parameter type `P` of a property setter member function `void (C::*)(P)`. */
+template<typename M> struct setter_parameter;
+template<typename C, typename R, typename P>
+struct setter_parameter<R (C::*)(P)> {
+    using type = P;
+};
+
 // =============================================================================
 // VAR_IN_OUT of a function block (bound by reference at each call)
 // =============================================================================

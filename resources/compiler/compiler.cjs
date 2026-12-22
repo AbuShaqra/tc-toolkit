@@ -125,6 +125,10 @@ function getChildren(node) {
     case "PropertyDeclaration": {
       const prop = node;
       children.push(prop.type);
+      if (prop.getterVarBlocks)
+        children.push(...prop.getterVarBlocks);
+      if (prop.setterVarBlocks)
+        children.push(...prop.setterVarBlocks);
       if (prop.getter)
         children.push(...prop.getter);
       if (prop.setter)
@@ -2198,6 +2202,9 @@ function enumValueNames(nodes) {
   const names = /* @__PURE__ */ new Set();
   for (const node of nodes) {
     walkAST(node, (n) => {
+      if (n.kind === "TypeDeclaration" && n.qualifiedOnly === true) {
+        return false;
+      }
       if (n.kind === "EnumDefinition") {
         for (const m of n.members) {
           names.add(m.name.toUpperCase());
@@ -2209,6 +2216,7 @@ function enumValueNames(nodes) {
             names.add(m.name.toUpperCase());
         }
       }
+      return true;
     });
   }
   return names;
@@ -3347,6 +3355,8 @@ function sourceNamesOverLibraryEnums(ast) {
   }
   for (const t of ast.types) {
     if (t.definition.kind !== "EnumDefinition")
+      continue;
+    if (t.qualifiedOnly === true)
       continue;
     for (const m of t.definition.members)
       names.add(m.name.toUpperCase());
@@ -14360,6 +14370,17 @@ var STParser = class extends CstParser {
     this.SUBRULE(this.dataType);
     this.OPTION3(() => {
       this.CONSUME(Semicolon);
+      this.OPTION4(() => {
+        const previous = this.LA(0);
+        const extra = this.LA(1);
+        this.CONSUME2(Semicolon);
+        this.ACTION(() => {
+          this.recordExtraDeclarationSemicolon(extra, previous, "property header");
+        });
+        this.MANY2(() => {
+          this.CONSUME3(Semicolon);
+        });
+      });
     });
     this.MANY({
       GATE: () => this.isWord(this.LA(1), "GET") || this.isWord(this.LA(1), "SET"),
@@ -14432,6 +14453,13 @@ var STParser = class extends CstParser {
   internalVisibility = this.RULE("internalVisibility", () => {
     this.CONSUME(Identifier);
   });
+  /** Record one parse error at the first extra `;` after a declaration or header. */
+  recordExtraDeclarationSemicolon(extra, previous, what) {
+    this.errors = [
+      ...this.errors,
+      new MismatchedTokenException(`Unexpected extra ';' after a ${what}; remove the duplicate ';'`, extra, previous)
+    ];
+  }
   // ==========================================================================
   // Variable declarations
   // ==========================================================================
@@ -14571,6 +14599,17 @@ var STParser = class extends CstParser {
       this.SUBRULE(this.initializerExpression);
     });
     this.CONSUME(Semicolon);
+    this.OPTION9(() => {
+      const previous = this.LA(0);
+      const extra = this.LA(1);
+      this.CONSUME2(Semicolon);
+      this.ACTION(() => {
+        this.recordExtraDeclarationSemicolon(extra, previous, "declaration");
+      });
+      this.MANY(() => {
+        this.CONSUME3(Semicolon);
+      });
+    });
   });
   /**
    * Init arguments after an FB instance's type: `(p := 1, q := x)`. Positional
@@ -17155,11 +17194,13 @@ function toCompileErrors(errors, file) {
     return entry;
   });
 }
-function pragmaWarnings(pragmas, source, file) {
+function pragmaWarnings(pragmas, source, file, recognized) {
   const out = [];
   for (const tok of pragmas) {
     const text = pragmaSourceText(tok, source);
     if (isConditionalPragma(text))
+      continue;
+    if (recognized?.(text) === true)
       continue;
     const entry = {
       message: `Pragma ignored: ${shortPragmaText(text)}`,
@@ -18785,6 +18826,9 @@ var ASTBuilder = class {
       isReference: false,
       referenceKind: "none"
     };
+    if (type.referenceKind === "reference_to") {
+      delete type.misplacedReferenceArray;
+    }
     let getter;
     let getterVarBlocks = [];
     let setterVarBlocks = [];
@@ -23615,6 +23659,8 @@ function globalEnumMembers(types) {
   for (const type of types) {
     if (type.inline?.owner !== void 0)
       continue;
+    if (type.qualifiedOnly === true)
+      continue;
     for (const member of enumMembers(type)) {
       const key = member.toUpperCase();
       map2.set(key, [...map2.get(key) ?? [], type.name]);
@@ -23827,9 +23873,12 @@ var FEATURES = Object.freeze(withIds({
     constructs: ["Global variable list access"]
   },
   struct_extends: {
-    docs: "a STRUCT that inherits another's fields, `ST_B EXTENDS ST_A`",
-    summary: "a STRUCT that inherits another's fields, ST_B EXTENDS ST_A",
-    constructs: ["EXTENDS on a STRUCT"]
+    docs: "a STRUCT that inherits another's fields, `ST_B EXTENDS ST_A`, and copies member-wise into its base STRUCT",
+    summary: "a STRUCT that inherits another's fields and is copied member-wise into its base STRUCT",
+    constructs: [
+      "EXTENDS on a STRUCT",
+      "A derived STRUCT assigned or passed to its base STRUCT"
+    ]
   },
   union: {
     docs: "a UNION type, `TYPE U_A : UNION ... END_UNION END_TYPE`",
@@ -24014,11 +24063,13 @@ var FEATURES = Object.freeze(withIds({
     constructs: ["S=", "R="]
   },
   enum_integer_ops: {
-    docs: "TwinCAT/CODESYS enumeration semantics: assignments, comparisons, arithmetic, array indexes and FOR start/end bounds with integers, bit strings or other enumerations",
-    summary: "enumeration assignments, comparisons, arithmetic, array indexes and FOR bounds with integers, bit strings or another enumeration",
+    docs: "TwinCAT/CODESYS enumeration semantics: assignments, comparisons, arithmetic/bitwise operations, array indexes and FOR bounds with integers or bit strings; different enumerations compare but cannot be assigned to each other or combined arithmetically/bitwise",
+    summary: "enumeration assignments with integers or bit strings, comparisons (also between enumerations), arithmetic and bitwise operations with integers or bit strings, array indexes and FOR bounds",
     constructs: [
-      "Enumeration with integer, bit string or another enumeration",
-      "An enumeration as a FOR start or end bound"
+      "Enumeration with an integer or bit string",
+      "Comparison of two enumerations",
+      "Bitwise AND, OR or XOR on an enumeration",
+      "An enumeration as a FOR bound"
     ]
   },
   memory_builtins: {
@@ -24075,6 +24126,16 @@ var FEATURES = Object.freeze(withIds({
     docs: "reading, writing and calling through default `VAR` members (no access specifier) of a source `FUNCTION_BLOCK` or `PROGRAM` from outside it",
     summary: "external access to default VAR members of a source FUNCTION_BLOCK or PROGRAM",
     constructs: ["External access to a default VAR member"]
+  },
+  qualified_only_attribute: {
+    docs: "the `{attribute 'qualified_only'}` pragma on a TYPE enumeration or a `VAR_GLOBAL` block",
+    summary: "{attribute 'qualified_only'} on an enumeration TYPE or VAR_GLOBAL block",
+    constructs: ["{attribute 'qualified_only'}"]
+  },
+  var_in_out_constant: {
+    docs: "`VAR_IN_OUT CONSTANT`, a read-only reference parameter, with `ADR()` of it",
+    summary: "VAR_IN_OUT CONSTANT read-only reference parameters",
+    constructs: ["VAR_IN_OUT CONSTANT", "ADR of a VAR_IN_OUT CONSTANT"]
   }
 }));
 var KNOWN_FEATURES = Object.freeze(Object.keys(FEATURES));
@@ -24118,7 +24179,9 @@ var DEFAULT_PROFILE_FEATURE_IDS = [
   "action_arguments",
   "char_integer_compare",
   "fb_input_read",
-  "default_var_external_access"
+  "default_var_external_access",
+  "qualified_only_attribute",
+  "var_in_out_constant"
 ];
 var DEFAULT_PROFILE = {
   id: "default",
@@ -24853,9 +24916,10 @@ function toProjectVarDeclaration(name, decl, block) {
   return {
     name,
     typeName: decl.type.name,
-    isConstant: block.isConstant,
+    isConstant: block.isConstant && block.blockType !== "VAR_IN_OUT",
     isRetain: block.isRetain,
     ...block.blockType === "VAR_IN_OUT" ? { isInOut: true } : {},
+    ...block.isConstant && block.blockType === "VAR_IN_OUT" ? { isInOutConstant: true } : {},
     ...decl.initialValue !== void 0 ? { initialValue: decl.initialValue } : {},
     ...decl.address !== void 0 ? { address: decl.address } : {},
     ...decl.type.maxLength !== void 0 ? { maxLength: decl.type.maxLength } : {},
@@ -25407,7 +25471,36 @@ var ProjectModelBuilder = class {
    * validated later by {@link validateExternalReferences}, once every
    * configuration has been processed.
    */
+  /** The qualified-only list and member a VAR_EXTERNAL name refers to, if any. */
+  qualifiedOnlyTarget(name) {
+    const upper = name.toUpperCase();
+    for (const block of this.unit?.globalVarBlocks ?? []) {
+      if (block.qualifiedOnly !== true)
+        continue;
+      for (const decl of block.declarations) {
+        const matchedName = decl.names.some((n) => n.toUpperCase() === upper);
+        const original = Object.entries(decl.listRenames ?? {}).find(([internal]) => internal.toUpperCase() === upper)?.[1];
+        const originalValue = Object.entries(decl.listRenames ?? {}).find(([, original2]) => original2.toUpperCase() === upper)?.[1];
+        const matchedOriginal = originalValue !== void 0;
+        if (!matchedName && !matchedOriginal)
+          continue;
+        if (block.globalListName === void 0)
+          continue;
+        return {
+          list: block.globalListName,
+          member: (matchedName ? original : originalValue) ?? name
+        };
+      }
+    }
+    return void 0;
+  }
   addVarExternal(varExternal, ext, ownerLabel) {
+    const qualified = this.qualifiedOnlyTarget(ext.name);
+    if (qualified !== void 0) {
+      const span = ext.sourceSpan;
+      this.addError(`VAR_EXTERNAL '${ext.name}' in ${ownerLabel} names a variable of qualified-only global variable list '${qualified.list}'; access it as ${qualified.list}.${qualified.member} instead`, span?.startLine ?? 0, span?.startCol ?? 0, span?.file);
+      return;
+    }
     const key = ext.name.toUpperCase();
     const fileScope = this.fileScopeGlobals.get(key);
     if (!fileScope) {
@@ -25503,6 +25596,11 @@ var ProjectModelBuilder = class {
     for (const ext of externals) {
       const globalVar = globalVarMap.get(ext.name.toUpperCase());
       const span = ext.sourceSpan;
+      const qualified = this.qualifiedOnlyTarget(ext.name);
+      if (qualified !== void 0) {
+        this.addError(`VAR_EXTERNAL '${ext.name}' in ${ownerLabel} names a variable of qualified-only global variable list '${qualified.list}'; access it as ${qualified.list}.${qualified.member} instead`, span?.startLine ?? 0, span?.startCol ?? 0, span?.file);
+        continue;
+      }
       if (!globalVar) {
         this.addError(`VAR_EXTERNAL '${ext.name}' in ${ownerLabel} has no matching VAR_GLOBAL declaration`, span?.startLine ?? 0, span?.startCol ?? 0, span?.file);
       } else if (!sameInlineElementTypes(globalVar.typeName, ext.typeName, this.unit?.types ?? [])) {
@@ -25595,7 +25693,10 @@ function buildProjectModel(ast, libraries = []) {
 // dist/semantic/symbol-table.js
 function isConstantSymbol(sym) {
   return sym?.kind === "constant" || // A result or PROPERTY value symbol may carry no declaration
-  sym?.kind === "variable" && sym.declaration?.libraryConstant === true;
+  sym?.kind === "variable" && (sym.declaration?.libraryConstant === true || sym.isInOutConstant === true);
+}
+function isInOutConstantSymbol(sym) {
+  return sym?.kind === "variable" && (sym.isInOutConstant === true || sym.isInOut === true && sym.declaration?.libraryConstant === true);
 }
 function fbInstanceAt(expr, scope, tables, ownFb, internals = false, ast) {
   const walked = walkConstantPath(expr, scope, tables, ownFb, internals, false, {
@@ -27178,7 +27279,12 @@ function walkConstantPath(expr, scope, tables, ownFb, internals, rebind = false,
       reference = !e.isDereference && (rootKind === "reference_to" || rebind && steps.length === 0 && rootKind === "ref_to");
       const bound = rebind && steps.length === 0 && reference;
       if (isConstantSymbol(sym) && (rootKind !== "reference_to" || bound)) {
-        constant2 = { path, member: sym, root: true };
+        constant2 = {
+          path,
+          member: sym,
+          root: true,
+          ...isInOutConstantSymbol(sym) ? { readOnlyInOut: true } : {}
+        };
       }
       if (e.isDereference && e.accessChain === void 0) {
         const pointee = at.pointee;
@@ -27653,7 +27759,11 @@ function constantWriteTarget(expr, scope, tables, ownFb, internals = false, ast)
     ...ast !== void 0 ? { ast } : {}
   });
   const constant2 = walked?.constant;
-  return constant2 === void 0 ? void 0 : { path: constant2.path, root: constant2.root };
+  return constant2 === void 0 ? void 0 : {
+    path: constant2.path,
+    root: constant2.root,
+    ...constant2.readOnlyInOut === true ? { readOnlyInOut: true } : {}
+  };
 }
 function spelledName(sym, fallback) {
   const names = sym.declaration?.names ?? [];
@@ -27662,10 +27772,21 @@ function spelledName(sym, fallback) {
 function isEnumValueNameIn(name, types, globalScope) {
   const upper = name.toUpperCase();
   const named2 = (values2) => values2.some((v) => v.toUpperCase() === upper);
-  if (types.some((t) => t.definition.kind === "EnumDefinition" && named2(t.definition.members.map((m) => m.name)))) {
+  const qualifiedOnlyEnum = (sym, type) => {
+    if (sym.declaration?.qualifiedOnly === true) {
+      return true;
+    }
+    const enumName = type.name.toUpperCase();
+    const enumSym = globalScope.lookupTypeLike(enumName);
+    if (enumSym?.declaration?.qualifiedOnly === true) {
+      return true;
+    }
+    return types.some((t) => t.name.toUpperCase() === enumName && t.qualifiedOnly === true);
+  };
+  if (types.some((t) => t.definition.kind === "EnumDefinition" && t.qualifiedOnly !== true && named2(t.definition.members.map((m) => m.name)))) {
     return true;
   }
-  return globalScope.getAllSymbols().some((sym) => sym.kind === "type" && sym.resolvedType?.typeKind === "enum" && named2(sym.resolvedType.values));
+  return globalScope.getAllSymbols().some((sym) => sym.kind === "type" && sym.resolvedType?.typeKind === "enum" && !qualifiedOnlyEnum(sym, sym.resolvedType) && named2(sym.resolvedType.values));
 }
 var DuplicateSymbolError = class extends Error {
   symbolName;
@@ -31698,6 +31819,45 @@ function libraryConstantTable(archives) {
   }
   return out;
 }
+function libraryEnumValueTable(archives) {
+  const out = /* @__PURE__ */ new Map();
+  const add = (name, value) => {
+    const upper = name.toUpperCase();
+    if (out.has(upper)) {
+      if (out.get(upper) !== value)
+        out.set(upper, null);
+      return;
+    }
+    out.set(upper, value ?? null);
+  };
+  for (const { manifest: m } of archives) {
+    for (const t of m.types ?? []) {
+      if (t.kind !== "enum" || !Array.isArray(t.members))
+        continue;
+      if (t.qualifiedOnly === true)
+        continue;
+      let next = 0;
+      let known = true;
+      for (const member of t.members) {
+        let value;
+        if (member.value !== void 0) {
+          value = member.value;
+          known = true;
+        } else if (known) {
+          value = next;
+        } else {
+          known = false;
+        }
+        if (value !== void 0) {
+          next = value + 1;
+          known = true;
+        }
+        add(member.name, value);
+      }
+    }
+  }
+  return out;
+}
 var VARIABLE = "variable";
 var LOCAL_VALUES = /* @__PURE__ */ new WeakMap();
 function localConstantValue(decl) {
@@ -31737,12 +31897,40 @@ function exactLiteral(at, value) {
 var BoundResolver = class {
   ast;
   libraryFunctions;
+  namedGlobalLists;
   globals = /* @__PURE__ */ new Map();
   /** `TYPE.MEMBER` → value. */
   enumValues = /* @__PURE__ */ new Map();
+  /** `TYPE.MEMBER` fallback values used only for cycle detection. */
+  enumFallback = /* @__PURE__ */ new Map();
+  /** `TYPE.MEMBER` keys whose value is known (not an ordinal fallback). */
+  enumKnown = /* @__PURE__ */ new Set();
   /** Bare member → value, or null when several enumerations declare it. */
   bareMembers = /* @__PURE__ */ new Map();
+  /** Bare member fallback values used only for cycle detection. */
+  bareFallback = /* @__PURE__ */ new Map();
+  /** Bare member names with a known, unambiguous value. */
+  bareKnown = /* @__PURE__ */ new Set();
+  /** Use fallback enumeration values while checking fixed-point convergence. */
+  allowFallbackEnums = false;
   enumNames = /* @__PURE__ */ new Set();
+  /** Upper-case names of the global variable lists of the unit. */
+  globalListNames = /* @__PURE__ */ new Set();
+  /** Internal `LIST__NAME` names of qualified-only globals, hidden from bare references. */
+  hiddenInternalNames = /* @__PURE__ */ new Set();
+  enumDefKey = /* @__PURE__ */ new WeakMap();
+  /** Bare member name → upper-case enum keys declaring it. */
+  enumMemberOwners = /* @__PURE__ */ new Map();
+  /** `TYPE.MEMBER` key → its declared value expression. */
+  enumMemberExpr = /* @__PURE__ */ new Map();
+  /** Member keys on a reference cycle (reported as the unsettled enumeration). */
+  cyclicKeys = /* @__PURE__ */ new Set();
+  /** Bare library enum member values; null when ambiguous or unknown. */
+  libraryEnum;
+  /** The member names of the enumeration whose value is being evaluated. */
+  enumContext;
+  /** Internal key of the enumeration whose member names `enumContext` holds. */
+  enumContextKey;
   /** Where an enumeration's values did not settle after every pass (a reference cycle). */
   enumUnsettled;
   /** Library constants, under the sources' declarations (enumeration values included). */
@@ -31757,54 +31945,424 @@ var BoundResolver = class {
   globalDecls = /* @__PURE__ */ new Map();
   /** The POU whose declarations are being resolved (for its own METHOD names). */
   owner;
-  constructor(ast, supplied, library = /* @__PURE__ */ new Map(), libraryFunctions = /* @__PURE__ */ new Map()) {
+  constructor(ast, supplied, library = /* @__PURE__ */ new Map(), libraryFunctions = /* @__PURE__ */ new Map(), libraryEnum = /* @__PURE__ */ new Map(), namedGlobalLists = true) {
     this.ast = ast;
     this.libraryFunctions = libraryFunctions;
+    this.namedGlobalLists = namedGlobalLists;
     this.library = library;
+    this.libraryEnum = libraryEnum;
+    for (const block of ast.globalVarBlocks) {
+      if (block.globalListName !== void 0) {
+        this.globalListNames.add(block.globalListName.toUpperCase());
+      }
+      if (block.qualifiedOnly !== true)
+        continue;
+      for (const decl of block.declarations) {
+        for (const name of decl.names) {
+          this.hiddenInternalNames.add(name.toUpperCase());
+        }
+        for (const internal of Object.keys(decl.listRenames ?? {})) {
+          this.hiddenInternalNames.add(internal.toUpperCase());
+        }
+      }
+    }
     for (const [name, value] of Object.entries(supplied)) {
       this.globals.set(name.toUpperCase(), value);
       this.suppliedNames.add(name.toUpperCase());
     }
     this.addConstants(ast.globalVarBlocks, this.globals, this.suppliedNames, this.globalDecls);
+    const enums = [];
+    const seenDefs = /* @__PURE__ */ new Set();
     for (const type of ast.types) {
-      if (type.definition.kind === "EnumDefinition") {
-        this.enumNames.add(type.name.toUpperCase());
+      if (type.definition.kind !== "EnumDefinition")
+        continue;
+      seenDefs.add(type.definition);
+      enums.push({
+        key: type.name.toUpperCase(),
+        name: type.name,
+        named: true,
+        qualifiedOnly: type.qualifiedOnly === true,
+        def: type.definition
+      });
+    }
+    let inlineCount = 0;
+    walkAST(ast, (node) => {
+      if (node.kind !== "TypeReference")
+        return;
+      const def = node.inlineDefinition;
+      if (def?.kind !== "EnumDefinition" || seenDefs.has(def))
+        return;
+      seenDefs.add(def);
+      enums.push({
+        key: `__INLINE_ENUM_${inlineCount++}`,
+        name: "",
+        named: false,
+        qualifiedOnly: false,
+        def
+      });
+    });
+    for (const entry of enums) {
+      this.enumDefKey.set(entry.def, entry.key);
+      if (entry.named)
+        this.enumNames.add(entry.key);
+      if (!entry.named || entry.qualifiedOnly)
+        continue;
+      for (const member of entry.def.members) {
+        const upper = member.name.toUpperCase();
+        const owners = this.enumMemberOwners.get(upper) ?? /* @__PURE__ */ new Set();
+        owners.add(entry.key);
+        this.enumMemberOwners.set(upper, owners);
       }
     }
-    const members2 = ast.types.reduce((n, t) => n + (t.definition.kind === "EnumDefinition" ? t.definition.members.length : 0), 0);
+    for (const entry of enums) {
+      for (const member of entry.def.members) {
+        const upper = member.name.toUpperCase();
+        this.enumMemberExpr.set(`${entry.key}.${upper}`, member.value);
+      }
+    }
+    const members2 = enums.reduce((n, e) => n + e.def.members.length, 0);
     const limit = Math.min(1024, Math.max(16, members2 + 8));
     let changed = true;
     let unsettled;
     for (let pass = 0; pass < limit && changed; pass++) {
+      const nextValues = /* @__PURE__ */ new Map();
+      const nextFallback = /* @__PURE__ */ new Map();
+      const nextKnown = /* @__PURE__ */ new Set();
       const bare2 = /* @__PURE__ */ new Map();
+      const bareFallback = /* @__PURE__ */ new Map();
+      const bareKnown = /* @__PURE__ */ new Set();
       changed = false;
-      for (const type of ast.types) {
-        if (type.definition.kind !== "EnumDefinition")
-          continue;
-        const typeUpper = type.name.toUpperCase();
+      for (const entry of enums) {
+        this.enumContextKey = entry.key;
+        this.enumContext = new Map(entry.def.members.map((m) => [
+          m.name.toUpperCase(),
+          `${entry.key}.${m.name.toUpperCase()}`
+        ]));
         let next = 0;
-        for (const member of type.definition.members) {
-          const exact = member.value ? this.exact(member.value) : void 0;
-          const explicit = member.value ? this.evaluate(member.value) : void 0;
-          const value = exact !== void 0 && Number.isSafeInteger(Number(exact)) ? Number(exact) : explicit !== void 0 && "value" in explicit ? explicit.value : next;
-          next = value + 1;
+        let fallbackNext = 0;
+        let prevKnown = true;
+        for (const member of entry.def.members) {
           const upper = member.name.toUpperCase();
-          const key = `${typeUpper}.${upper}`;
-          if (this.enumValues.get(key) !== value) {
-            changed = true;
-            if (member.value !== void 0) {
-              unsettled = { name: type.name, span: member.value.sourceSpan };
+          const key = `${entry.key}.${upper}`;
+          let value = next;
+          let fallback = fallbackNext;
+          let known = false;
+          if (member.value === void 0) {
+            known = prevKnown;
+            fallback = fallbackNext;
+          } else {
+            const exact = this.exact(member.value);
+            const explicit = this.evaluate(member.value);
+            if (exact !== void 0 && Number.isSafeInteger(Number(exact))) {
+              value = Number(exact);
+              known = true;
+            } else if ("value" in explicit) {
+              value = explicit.value;
+              known = true;
+            }
+            this.allowFallbackEnums = true;
+            const fallbackExact = this.exact(member.value);
+            const fallbackExplicit = this.evaluate(member.value);
+            this.allowFallbackEnums = false;
+            if (fallbackExact !== void 0 && Number.isSafeInteger(Number(fallbackExact))) {
+              fallback = Number(fallbackExact);
+            } else if ("value" in fallbackExplicit) {
+              fallback = fallbackExplicit.value;
             }
           }
-          this.enumValues.set(key, value);
-          bare2.set(upper, bare2.has(upper) ? null : value);
+          next = value + 1;
+          fallbackNext = fallback + 1;
+          prevKnown = known;
+          if (known)
+            nextKnown.add(key);
+          nextValues.set(key, value);
+          nextFallback.set(key, fallback);
+          if (this.enumFallback.get(key) !== fallback) {
+            changed = true;
+            if (member.value !== void 0) {
+              unsettled = {
+                name: entry.named ? entry.name : "inline enumeration",
+                span: member.value.sourceSpan
+              };
+            }
+          }
+          if (entry.named && !entry.qualifiedOnly) {
+            const existing = bare2.get(upper);
+            if (existing !== void 0)
+              bare2.set(upper, null);
+            else
+              bare2.set(upper, value);
+            const existingFallback = bareFallback.get(upper);
+            if (existingFallback !== void 0)
+              bareFallback.set(upper, null);
+            else
+              bareFallback.set(upper, fallback);
+            if (known)
+              bareKnown.add(upper);
+          }
+        }
+        this.enumContext = void 0;
+        this.enumContextKey = void 0;
+      }
+      for (const [upper, value] of bare2) {
+        if (value === null) {
+          bareKnown.delete(upper);
+          continue;
+        }
+        const owners = this.enumMemberOwners.get(upper);
+        if (owners?.size !== 1) {
+          bareKnown.delete(upper);
+          continue;
+        }
+        const only = [...owners][0];
+        if (!nextKnown.has(`${only}.${upper}`))
+          bareKnown.delete(upper);
+      }
+      if (this.enumValues.size !== nextValues.size)
+        changed = true;
+      for (const [key, value] of nextValues) {
+        if (this.enumValues.get(key) !== value || this.enumKnown.has(key) !== nextKnown.has(key) || this.enumFallback.get(key) !== nextFallback.get(key)) {
+          changed = true;
         }
       }
+      for (const key of this.enumKnown) {
+        if (!nextKnown.has(key))
+          changed = true;
+      }
+      if (this.bareMembers.size !== bare2.size)
+        changed = true;
+      for (const [name, value] of bare2) {
+        if (this.bareMembers.get(name) !== value)
+          changed = true;
+        if (this.bareFallback.get(name) !== bareFallback.get(name)) {
+          changed = true;
+        }
+      }
+      for (const name of bareKnown) {
+        if (!this.bareKnown.has(name))
+          changed = true;
+      }
+      for (const name of this.bareKnown) {
+        if (!bareKnown.has(name))
+          changed = true;
+      }
+      this.enumValues.clear();
+      for (const [key, value] of nextValues)
+        this.enumValues.set(key, value);
+      this.enumFallback.clear();
+      for (const [key, value] of nextFallback) {
+        this.enumFallback.set(key, value);
+      }
+      this.enumKnown.clear();
+      for (const key of nextKnown)
+        this.enumKnown.add(key);
       this.bareMembers.clear();
       for (const [name, value] of bare2)
         this.bareMembers.set(name, value);
+      this.bareFallback.clear();
+      for (const [name, value] of bareFallback) {
+        this.bareFallback.set(name, value);
+      }
+      this.bareKnown.clear();
+      for (const name of bareKnown)
+        this.bareKnown.add(name);
     }
-    this.enumUnsettled = changed ? unsettled : void 0;
+    this.detectEnumCycles(enums);
+    if (this.enumUnsettled === void 0 && changed && unsettled !== void 0) {
+      this.enumUnsettled = unsettled;
+    }
+  }
+  /** Record a cycle among enum member values as the unsettled enumeration. */
+  detectEnumCycles(enums) {
+    const graph = /* @__PURE__ */ new Map();
+    for (const entry2 of enums) {
+      const ownMembers = new Set(entry2.def.members.map((m) => m.name.toUpperCase()));
+      for (const member2 of entry2.def.members) {
+        if (member2.value === void 0)
+          continue;
+        const key = `${entry2.key}.${member2.name.toUpperCase()}`;
+        const refs = /* @__PURE__ */ new Set();
+        walkAST(member2.value, (node) => {
+          if (node.kind !== "VariableExpression")
+            return;
+          const v = node;
+          if (v.subscripts.length > 0 || v.isDereference)
+            return;
+          if (v.fieldAccess.length === 1) {
+            const head2 = v.name.toUpperCase();
+            if (this.enumNames.has(head2)) {
+              const target = `${head2}.${v.fieldAccess[0].toUpperCase()}`;
+              if (this.enumValues.has(target))
+                refs.add(target);
+            }
+            return;
+          }
+          if (v.fieldAccess.length > 0)
+            return;
+          const upper = v.name.toUpperCase();
+          if (ownMembers.has(upper)) {
+            refs.add(`${entry2.key}.${upper}`);
+            return;
+          }
+          const owners = this.enumMemberOwners.get(upper);
+          if (owners?.size === 1)
+            refs.add(`${[...owners][0]}.${upper}`);
+        });
+        graph.set(key, refs);
+      }
+    }
+    const color = /* @__PURE__ */ new Map();
+    const path = [];
+    let cycleKey;
+    const visit2 = (key) => {
+      if (cycleKey !== void 0)
+        return;
+      color.set(key, 1);
+      path.push(key);
+      for (const next of graph.get(key) ?? []) {
+        const state = color.get(next);
+        if (state === 1) {
+          cycleKey = next;
+          const start = path.lastIndexOf(next);
+          if (start >= 0)
+            for (const member2 of path.slice(start))
+              this.cyclicKeys.add(member2);
+          return;
+        }
+        if (state === void 0)
+          visit2(next);
+        if (cycleKey !== void 0)
+          return;
+      }
+      path.pop();
+      color.set(key, 2);
+    };
+    for (const key of graph.keys()) {
+      if (color.has(key))
+        continue;
+      visit2(key);
+      if (cycleKey !== void 0)
+        break;
+    }
+    if (cycleKey === void 0)
+      return;
+    const dot = cycleKey.indexOf(".");
+    const enumKey = cycleKey.slice(0, dot);
+    const memberName = cycleKey.slice(dot + 1);
+    const entry = enums.find((e) => e.key === enumKey);
+    const member = entry?.def.members.find((m) => m.name.toUpperCase() === memberName);
+    if (entry === void 0 || member === void 0)
+      return;
+    const span = (member.value ?? member).sourceSpan;
+    this.enumUnsettled = {
+      name: entry.named ? entry.name : "inline enumeration",
+      span
+    };
+  }
+  /** The internal key of an enumeration definition (inline included). */
+  enumKeyFor(def) {
+    return this.enumDefKey.get(def);
+  }
+  /** Make the member names of `def` resolve to its own members; undefined clears. */
+  setEnumContext(def) {
+    if (def === void 0) {
+      this.enumContext = void 0;
+      this.enumContextKey = void 0;
+      return;
+    }
+    const key = this.enumDefKey.get(def);
+    if (key === void 0)
+      return;
+    this.enumContextKey = key;
+    this.enumContext = new Map(def.members.map((m) => [
+      m.name.toUpperCase(),
+      `${key}.${m.name.toUpperCase()}`
+    ]));
+  }
+  /** The `TYPE.MEMBER` key of a member of `def`. */
+  enumMemberKey(def, name) {
+    const key = this.enumDefKey.get(def);
+    return key === void 0 ? void 0 : `${key}.${name.toUpperCase()}`;
+  }
+  /** The declared value expression of the `TYPE.MEMBER` key. */
+  enumMemberExpression(key) {
+    return this.enumMemberExpr.get(key);
+  }
+  /** Update the known value of an enum member folded during checking. */
+  recordEnumMember(def, name, value) {
+    const key = this.enumDefKey.get(def);
+    if (key === void 0)
+      return;
+    const upper = name.toUpperCase();
+    const memberKey = `${key}.${upper}`;
+    this.enumValues.set(memberKey, value);
+    this.enumKnown.add(memberKey);
+    const owners = this.enumMemberOwners.get(upper);
+    if (owners?.size === 1 && owners.has(key)) {
+      this.bareMembers.set(upper, value);
+      this.bareKnown.add(upper);
+    }
+  }
+  /**
+   * How a variable expression names an enum member and whether it has a
+   * known value; undefined when it is no enum member reference.
+   */
+  enumReference(v) {
+    if (v.subscripts.length > 0 || v.isDereference)
+      return void 0;
+    if (v.fieldAccess.length === 1) {
+      const head2 = v.name.toUpperCase();
+      if (!this.enumNames.has(head2))
+        return void 0;
+      const key = `${head2}.${v.fieldAccess[0].toUpperCase()}`;
+      const own = head2 === this.enumContextKey;
+      if (this.enumKnown.has(key)) {
+        return { known: true, value: this.enumValues.get(key), own, key };
+      }
+      return {
+        known: false,
+        cyclic: this.cyclicKeys.has(key),
+        own,
+        key
+      };
+    }
+    if (v.fieldAccess.length > 0)
+      return void 0;
+    const upper = v.name.toUpperCase();
+    const contextKey = this.enumContext?.get(upper);
+    if (contextKey !== void 0) {
+      return this.enumKnown.has(contextKey) ? {
+        known: true,
+        value: this.enumValues.get(contextKey),
+        own: true,
+        key: contextKey
+      } : {
+        known: false,
+        cyclic: this.cyclicKeys.has(contextKey),
+        own: true,
+        key: contextKey
+      };
+    }
+    if (this.bareMembers.has(upper)) {
+      const owners = this.enumMemberOwners.get(upper);
+      const only = owners?.size === 1 ? [...owners][0] : void 0;
+      const key = only === void 0 ? void 0 : `${only}.${upper}`;
+      const cyclic = owners !== void 0 && [...owners].some((owner) => this.cyclicKeys.has(`${owner}.${upper}`));
+      return this.bareKnown.has(upper) ? {
+        known: true,
+        value: this.bareMembers.get(upper),
+        ...key !== void 0 ? { key } : {}
+      } : {
+        known: false,
+        ...cyclic ? { cyclic: true } : {},
+        ...key !== void 0 ? { key } : {}
+      };
+    }
+    if (!this.library.has(upper) && this.libraryEnum.has(upper)) {
+      const value = this.libraryEnum.get(upper);
+      return typeof value === "number" ? { known: true, value, library: true } : { known: false, library: true };
+    }
+    return void 0;
   }
   /**
    * Each name `blocks` declare: a constant's initial value (null without
@@ -31910,9 +32468,18 @@ var BoundResolver = class {
       return "none";
     return entry.shared ? "shared" : "single";
   }
-  /** Whether `name` is a bare value of an enumeration of the sources. */
+  /** Whether `name` is the name of a global variable list of the unit. */
+  namesGlobalList(name) {
+    return this.globalListNames.has(name.toUpperCase());
+  }
+  /** Whether `name` is the internal symbol of a qualified-only global. */
+  isQualifiedOnlyInternal(name) {
+    return this.hiddenInternalNames.has(name.toUpperCase());
+  }
+  /** Whether `name` is a bare value of an enumeration of the sources or libraries. */
   namesEnumValue(name) {
-    return this.bareMembers.has(name.toUpperCase());
+    const upper = name.toUpperCase();
+    return this.bareMembers.has(upper) || this.libraryEnum.has(upper);
   }
   /** Whether a variable of `name` is in scope (a local or a file-level global), hiding constants. */
   namesVariable(name) {
@@ -31936,10 +32503,20 @@ var BoundResolver = class {
    * takes the sources' own globals before the POU's names and no library's,
    * "library" is a namespace-qualified library name.
    */
-  constant(name, scope = "any") {
+  constant(name, scope = "any", allowHidden = false) {
     const upper = name.toUpperCase();
     if (scope === "library")
       return this.libraryConstant(upper, true);
+    const contextKey = this.enumContext?.get(upper);
+    if (contextKey !== void 0) {
+      if (this.enumKnown.has(contextKey)) {
+        return { value: this.enumValues.get(contextKey) };
+      }
+      if (this.allowFallbackEnums && this.enumFallback.has(contextKey)) {
+        return { value: this.enumFallback.get(contextKey) };
+      }
+      return { unknown: upper };
+    }
     const locals = this.locals.map((level, i) => ({
       table: level.constants,
       levels: this.locals.slice(0, i + 1)
@@ -31950,6 +32527,9 @@ var BoundResolver = class {
     };
     let hidden = false;
     for (const { table, levels } of scope === "global" ? [globals, ...locals] : [...locals, globals]) {
+      if (!allowHidden && table === this.globals && this.hiddenInternalNames.has(upper)) {
+        continue;
+      }
       const entry = table.get(upper);
       if (entry === void 0)
         continue;
@@ -31971,8 +32551,9 @@ var BoundResolver = class {
         result = this.evaluate(entry);
         this.locals = outer;
         this.evaluating.delete(entry);
-        if ("value" in result)
+        if ("value" in result && !this.allowFallbackEnums) {
           table.set(upper, result.value);
+        }
       }
       if (!("value" in result))
         return { unknown: upper };
@@ -31983,9 +32564,20 @@ var BoundResolver = class {
     const library = scope === "any" && !hidden && !this.bareMembers.has(upper) ? this.libraryConstant(upper, false) : void 0;
     if (library !== void 0 && "value" in library)
       return library;
+    if (scope === "any" && !hidden && !this.bareMembers.has(upper) && !this.library.has(upper) && this.libraryEnum.has(upper)) {
+      const value = this.libraryEnum.get(upper);
+      return typeof value === "number" ? { value } : { unknown: upper };
+    }
     const member = this.bareMembers.get(upper);
-    if (typeof member === "number")
-      return { value: member };
+    if (typeof member === "number") {
+      if (this.bareKnown.has(upper))
+        return { value: member };
+      if (this.allowFallbackEnums) {
+        const fallback = this.bareFallback.get(upper);
+        if (typeof fallback === "number")
+          return { value: fallback };
+      }
+    }
     return library ?? { unknown: upper };
   }
   /**
@@ -32049,7 +32641,11 @@ var BoundResolver = class {
           return void 0;
         if (expr.operator === "-")
           return -operand;
-        return expr.operator === "+" ? operand : void 0;
+        if (expr.operator === "+")
+          return operand;
+        if (expr.operator === "NOT")
+          return ~operand;
+        return void 0;
       }
       case "BinaryExpression": {
         const l = this.exact(expr.left, depth + 1);
@@ -32067,6 +32663,24 @@ var BoundResolver = class {
             return r === 0n ? void 0 : l / r;
           case "MOD":
             return r === 0n ? 0n : l % r;
+          case "AND":
+            return l & r;
+          case "OR":
+            return l | r;
+          case "XOR":
+            return l ^ r;
+          case "=":
+            return l === r ? 1n : 0n;
+          case "<>":
+            return l !== r ? 1n : 0n;
+          case "<":
+            return l < r ? 1n : 0n;
+          case ">":
+            return l > r ? 1n : 0n;
+          case "<=":
+            return l <= r ? 1n : 0n;
+          case ">=":
+            return l >= r ? 1n : 0n;
           default:
             return void 0;
         }
@@ -32087,7 +32701,17 @@ var BoundResolver = class {
           return this.exactConstant(expr.name.toUpperCase(), depth);
         }
         if (expr.fieldAccess.length === 1 && !this.enumNames.has(expr.name.toUpperCase()) && !this.namesVariable(expr.name)) {
-          return this.exactConstant(expr.fieldAccess[0].toUpperCase(), depth, "global");
+          const head2 = expr.name.toUpperCase();
+          const member = expr.fieldAccess[0].toUpperCase();
+          if (this.globalListNames.has(head2)) {
+            if (!this.namedGlobalLists)
+              return void 0;
+            const internal = `${head2}__${member}`;
+            if (this.globals.has(internal)) {
+              return this.exactConstant(internal, depth, "global", true);
+            }
+          }
+          return this.exactConstant(member, depth, "global");
         }
         return safe(this.evaluate(expr));
       }
@@ -32096,7 +32720,17 @@ var BoundResolver = class {
     }
   }
   /** The exact value of the constant `upper` names, as `constant` finds it. */
-  exactConstant(upper, depth, scope = "any") {
+  exactConstant(upper, depth, scope = "any", allowHidden = false) {
+    const contextKey = this.enumContext?.get(upper);
+    if (contextKey !== void 0) {
+      if (this.enumKnown.has(contextKey)) {
+        return BigInt(this.enumValues.get(contextKey));
+      }
+      if (this.allowFallbackEnums && this.enumFallback.has(contextKey)) {
+        return BigInt(this.enumFallback.get(contextKey));
+      }
+      return void 0;
+    }
     const tables = scope === "global" ? [] : this.locals.map((level, i) => ({
       ...level,
       levels: this.locals.slice(0, i + 1)
@@ -32107,6 +32741,9 @@ var BoundResolver = class {
       levels: []
     });
     for (const { decls, constants, levels, externals } of tables) {
+      if (!allowHidden && decls === this.globalDecls && this.hiddenInternalNames.has(upper)) {
+        continue;
+      }
       const decl = decls.get(upper);
       if (decl === VARIABLE)
         continue;
@@ -32126,7 +32763,7 @@ var BoundResolver = class {
       }
       return this.exactDeclaration(decl, levels, depth);
     }
-    return safe(this.constant(upper, scope));
+    return safe(this.constant(upper, scope, allowHidden));
   }
   /** The exact value of `decl`'s initializer, read in `levels`. */
   exactDeclaration(decl, levels, depth) {
@@ -32275,6 +32912,8 @@ var BoundResolver = class {
           return { value: -operand.value };
         if (expr.operator === "+")
           return operand;
+        if (expr.operator === "NOT")
+          return { value: ~operand.value };
         return { unknown: expr.operator };
       }
       case "BinaryExpression": {
@@ -32296,6 +32935,24 @@ var BoundResolver = class {
             return r === 0 ? { unknown: "/ 0" } : { value: Math.trunc(l / r) };
           case "MOD":
             return { value: r === 0 ? 0 : l % r };
+          case "AND":
+            return { value: l & r };
+          case "OR":
+            return { value: l | r };
+          case "XOR":
+            return { value: l ^ r };
+          case "=":
+            return { value: l === r ? 1 : 0 };
+          case "<>":
+            return { value: l !== r ? 1 : 0 };
+          case "<":
+            return { value: l < r ? 1 : 0 };
+          case ">":
+            return { value: l > r ? 1 : 0 };
+          case "<=":
+            return { value: l <= r ? 1 : 0 };
+          case ">=":
+            return { value: l >= r ? 1 : 0 };
           default:
             return { unknown: expr.operator };
         }
@@ -32313,11 +32970,25 @@ var BoundResolver = class {
         if (expr.fieldAccess.length !== 1)
           return { unknown: dotted };
         if (this.enumNames.has(head2)) {
-          const value = this.enumValues.get(dotted);
-          return value === void 0 ? { unknown: dotted } : { value };
+          if (this.enumKnown.has(dotted)) {
+            const value = this.enumValues.get(dotted);
+            return value === void 0 ? { unknown: dotted } : { value };
+          }
+          if (this.allowFallbackEnums && this.enumFallback.has(dotted)) {
+            return { value: this.enumFallback.get(dotted) };
+          }
+          return { unknown: dotted };
         }
         if (this.namesVariable(head2))
           return { unknown: dotted };
+        if (this.globalListNames.has(head2)) {
+          if (!this.namedGlobalLists)
+            return { unknown: dotted };
+          const internal = `${head2}__${member}`;
+          if (this.globals.has(internal)) {
+            return this.constant(internal, "global", true);
+          }
+        }
         const listed = this.constant(member, "global");
         return "value" in listed ? listed : { unknown: dotted };
       }
@@ -32410,7 +33081,7 @@ function inheritedScope(base, unit, libraryBase) {
 }
 function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__ */ new Map(), options = {}) {
   const errors = [];
-  const resolver = new BoundResolver(unit, supplied, libraryConstants, options.libraryFunctionParams);
+  const resolver = new BoundResolver(unit, supplied, libraryConstants, options.libraryFunctionParams, options.libraryEnumValues, options.namedGlobalLists ?? true);
   const sharedNote = (name) => `'${name}' is declared by more than one library, so it carries no value here`;
   const memberNote = (name) => `'${name}' is a constant of a library FUNCTION_BLOCK, which carries no value here`;
   const diagnostic = (expr, message, severity = "error") => ({
@@ -32681,19 +33352,152 @@ function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__
         return void 0;
     }
   };
+  const sourceDeclaration = (name, scope) => localConstant(name, scope) !== void 0 || constantInitializer(name, scope) !== void 0 || resolver.namesVariable(name) || resolver.namesLocalVariable(name) || resolver.namesLocal(name) || resolver.namesSourceGlobal(name);
+  const dependsOnEnumCycle = (expr, scope, depth = 0, seen = /* @__PURE__ */ new Set(), ownPath = /* @__PURE__ */ new Set()) => {
+    if (depth > 32)
+      return false;
+    let cyclic = false;
+    walkAST(expr, (node) => {
+      if (cyclic)
+        return false;
+      if (node.kind !== "VariableExpression")
+        return true;
+      const v = node;
+      const enumRef = resolver.enumReference(v);
+      if (enumRef !== void 0) {
+        if (!enumRef.known) {
+          if (enumRef.cyclic === true) {
+            cyclic = true;
+            return false;
+          }
+          const key = enumRef.key;
+          if (key !== void 0) {
+            if (ownPath.has(key)) {
+              cyclic = true;
+              return false;
+            }
+            const memberExpr = resolver.enumMemberExpression(key);
+            if (memberExpr !== void 0 && !seen.has(memberExpr)) {
+              const nextPath = new Set(ownPath);
+              nextPath.add(key);
+              const nextSeen = new Set(seen);
+              nextSeen.add(memberExpr);
+              if (dependsOnEnumCycle(memberExpr, scope, depth + 1, nextSeen, nextPath)) {
+                cyclic = true;
+                return false;
+              }
+            }
+          }
+        }
+        return false;
+      }
+      if (v.fieldAccess.length > 0 || v.subscripts.length > 0 || v.isDereference) {
+        return true;
+      }
+      const named2 = constantInitializer(v.name, scope);
+      if (named2 === void 0 || seen.has(named2.initial))
+        return true;
+      seen.add(named2.initial);
+      if (dependsOnEnumCycle(named2.initial, named2.scope, depth + 1, seen, ownPath)) {
+        cyclic = true;
+        return false;
+      }
+      return true;
+    });
+    return cyclic;
+  };
+  const invalidConstantName = (expr, scope, depth = 0, seen = /* @__PURE__ */ new Set()) => {
+    if (depth > 32)
+      return void 0;
+    let bad;
+    walkAST(expr, (node) => {
+      if (bad !== void 0)
+        return false;
+      if (node.kind !== "VariableExpression")
+        return true;
+      const v = node;
+      let enumRef = resolver.enumReference(v);
+      if (enumRef?.library === true && sourceDeclaration(v.name, scope)) {
+        enumRef = void 0;
+      }
+      if (enumRef !== void 0) {
+        if (!enumRef.known && enumRef.cyclic !== true) {
+          bad = v.fieldAccess.length === 1 ? `${v.name}.${v.fieldAccess[0]}` : v.name;
+          return false;
+        }
+        return false;
+      }
+      if (v.fieldAccess.length > 0 && resolver.namesGlobalList(v.name) && resolver.exact(v) === void 0) {
+        bad = [v.name, ...v.fieldAccess].join(".");
+        return false;
+      }
+      if (v.fieldAccess.length > 0 || v.subscripts.length > 0 || v.isDereference) {
+        return true;
+      }
+      const local = localConstant(v.name, scope);
+      if (local === null) {
+        bad = v.name;
+        return false;
+      }
+      let initial;
+      let initScope = scope;
+      if (local !== void 0) {
+        if ("value" in local)
+          return true;
+        initial = local.initial;
+        initScope = local.scope;
+      } else {
+        if (resolver.namesVariable(v.name) || resolver.namesLocalVariable(v.name)) {
+          bad = v.name;
+          return false;
+        }
+        initial = globalConstantInitializer(v.name);
+        initScope = [];
+        if (initial === void 0) {
+          if (resolver.namesSourceGlobal(v.name)) {
+            bad = v.name;
+            return false;
+          }
+          return true;
+        }
+      }
+      if (seen.has(initial))
+        return true;
+      seen.add(initial);
+      if (invalidConstantName(initial, initScope, depth + 1, seen) !== void 0) {
+        bad = v.name;
+        return false;
+      }
+      return true;
+    });
+    return bad;
+  };
   const reportedEnumValue = /* @__PURE__ */ new Set();
   const checkedEnums = /* @__PURE__ */ new WeakSet();
   const checkEnum = (def, where, scope = []) => {
     if (checkedEnums.has(def))
       return;
     checkedEnums.add(def);
+    resolver.setEnumContext(def);
+    let previousResolved = void 0;
+    const fold = (member, value) => {
+      member.value = literal2(member.value, value);
+      resolver.recordEnumMember(def, member.name, value);
+      previousResolved = value;
+    };
     for (const member of def.members) {
-      if (member.value === void 0)
+      if (member.value === void 0) {
+        if (previousResolved !== void 0) {
+          const value = previousResolved + 1;
+          resolver.recordEnumMember(def, member.name, value);
+          previousResolved = value;
+        }
         continue;
+      }
       resolver.usedLibrary = false;
       const result = resolver.evaluate(member.value);
       if ("value" in result && resolver.usedLibrary && Number.isSafeInteger(result.value)) {
-        member.value = literal2(member.value, result.value);
+        fold(member, result.value);
         continue;
       }
       let localVariable;
@@ -32703,6 +33507,28 @@ function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__
         if (node.kind !== "VariableExpression")
           return true;
         const v = node;
+        let enumRef = resolver.enumReference(v);
+        if (enumRef?.library === true && sourceDeclaration(v.name, scope)) {
+          enumRef = void 0;
+        }
+        if (enumRef !== void 0) {
+          if (!enumRef.known && enumRef.cyclic !== true) {
+            localVariable = v.name;
+            return false;
+          }
+          return true;
+        }
+        if (resolver.isQualifiedOnlyInternal(v.name) && localConstant(v.name, scope) === void 0) {
+          localVariable = v.name;
+          return false;
+        }
+        if (v.fieldAccess.length > 0 && resolver.namesGlobalList(v.name)) {
+          if (resolver.exact(v) === void 0) {
+            localVariable = [v.name, ...v.fieldAccess].join(".");
+            return false;
+          }
+          return true;
+        }
         if (v.fieldAccess.length > 0) {
           if (resolver.namesVariable(v.name)) {
             localVariable = v.name;
@@ -32732,16 +33558,46 @@ function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__
           reportedEnumValue.add(key);
           errors.push(diagnostic(member.value, message));
         }
+        previousResolved = void 0;
+        continue;
+      }
+      const ownKey = resolver.enumMemberKey(def, member.name);
+      const ownPath = ownKey === void 0 ? /* @__PURE__ */ new Set() : /* @__PURE__ */ new Set([ownKey]);
+      if (dependsOnEnumCycle(member.value, scope, 0, /* @__PURE__ */ new Set(), ownPath)) {
+        if (resolver.enumUnsettled === void 0) {
+          const nameMatch = /^enumeration '(.+)'$/.exec(where);
+          const enumName = nameMatch?.[1] ?? "inline enumeration";
+          const message = `The value of an enumeration member of '${enumName}' depends on itself: it has no constant value`;
+          const span = member.value.sourceSpan;
+          const key = `${span.file ?? ""}:${span.startLine}:${span.startCol}:${message}`;
+          if (!reportedEnumValue.has(key)) {
+            reportedEnumValue.add(key);
+            errors.push(diagnostic(member.value, message));
+          }
+        }
+        previousResolved = void 0;
         continue;
       }
       const exact = resolver.exact(member.value);
       if (exact !== void 0 && Number.isSafeInteger(Number(exact))) {
-        member.value = literal2(member.value, Number(exact));
+        fold(member, Number(exact));
         continue;
       }
       const folded = localInteger(member.value, scope);
       if (folded !== void 0 && Number.isSafeInteger(folded)) {
-        member.value = literal2(member.value, folded);
+        fold(member, folded);
+        continue;
+      }
+      previousResolved = void 0;
+      const invalidName = invalidConstantName(member.value, scope);
+      if (invalidName !== void 0) {
+        const message = `The value of '${member.name}' in ${where} must be a constant expression: '${invalidName}' is not a constant`;
+        const span = member.value.sourceSpan;
+        const key = `${span.file ?? ""}:${span.startLine}:${span.startCol}:${message}`;
+        if (!reportedEnumValue.has(key)) {
+          reportedEnumValue.add(key);
+          errors.push(diagnostic(member.value, message));
+        }
         continue;
       }
       const call = shiftRotateCall(member.value, scope, constantInitializer);
@@ -32789,6 +33645,7 @@ function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__
         }
       }
     }
+    resolver.setEnumContext(void 0);
   };
   const recordConstants = (fb, scope) => {
     resolver.enter(scope);
@@ -33059,7 +33916,9 @@ function resolveTestFileArrayBounds(testFile, sourceAst, libraries, options = {}
   };
   const diagnostics = resolveArrayBounds(unit, options.globalConstants ?? {}, libraryConstantTable(libraries), {
     hiddenConstantIsError: options.iec3 === true || options.strict === true,
-    libraryConstantNames: new Set(libraries.flatMap((a) => Object.keys(a.globalConstants ?? {}).map((k) => k.toUpperCase())))
+    namedGlobalLists: options.namedGlobalLists ?? true,
+    libraryConstantNames: new Set(libraries.flatMap((a) => Object.keys(a.globalConstants ?? {}).map((k) => k.toUpperCase()))),
+    libraryEnumValues: libraryEnumValueTable(libraries)
   });
   testFile.boundsResolved = true;
   return diagnostics;
@@ -38457,6 +39316,8 @@ function enumeratorInitialNames(ast) {
       const def = td?.definition;
       switch (def?.kind) {
         case "EnumDefinition":
+          if (td?.qualifiedOnly === true)
+            return void 0;
           return {
             enumType: current.name.toUpperCase(),
             members: new Set(def.members.map((m) => m.name.toUpperCase()))
@@ -38541,7 +39402,7 @@ function enumeratorInitialNames(ast) {
 function enumNameClashes(ast, library) {
   const members2 = /* @__PURE__ */ new Map();
   for (const td of ast.types) {
-    if (td.definition.kind !== "EnumDefinition" || td.inline !== void 0) {
+    if (td.definition.kind !== "EnumDefinition" || td.inline !== void 0 || td.qualifiedOnly === true) {
       continue;
     }
     for (const m of td.definition.members) {
@@ -39508,6 +40369,7 @@ function callInputsOfBlocks(blocks) {
             name,
             type: d.type,
             inOut: b.blockType === "VAR_IN_OUT",
+            ...b.blockType === "VAR_IN_OUT" && b.isConstant ? { readOnly: true } : {},
             position
           });
         }
@@ -39536,6 +40398,7 @@ function callParametersOfBlocks(blocks) {
               name,
               type: d.type,
               inOut: b.blockType === "VAR_IN_OUT",
+              ...b.blockType === "VAR_IN_OUT" && b.isConstant ? { readOnly: true } : {},
               position
             }
           }
@@ -40580,6 +41443,7 @@ var TypeChecker = class _TypeChecker {
     this.checkStructReferenceDefaults(ast);
     this.checkStructDefaultOverflow(ast);
     this.markGlobalVendorOperators(ast);
+    this.checkGlobalInterfaceInitializers(ast);
     this.warnReferenceOutputs(ast);
     if (hasFeature(this.features, FEATURES.fb_init)) {
       this.checkVarBlocks(ast.globalVarBlocks.map((b) => ({
@@ -40988,15 +41852,21 @@ var TypeChecker = class _TypeChecker {
       const deref = expr.isDereference || expr.accessChain?.some((st) => st.kind === "dereference") === true;
       const declaredBase = (this.hasMemberAccess(expr) && !deref ? void 0 : this.resultVariableType(expr.name)) ?? (sym?.kind === "variable" || sym?.kind === "constant" ? sym.declaration?.type : void 0);
       const declared = deref ? this.expandReferenceAliases(declaredBase) : declaredBase;
-      if (!declared)
+      let type;
+      if (declared !== void 0) {
+        type = this.hasMemberAccess(expr) ? resolveAccessType(declared, expr, this.memberOrPropertyLookup) : declared;
+      } else if (!deref) {
+        type = this.accessedDeclaredType(expr, scope);
+      }
+      if (!type)
         return void 0;
-      const type = this.hasMemberAccess(expr) ? resolveAccessType(declared, expr, this.accessLookup) : declared;
-      if (!type || type.referenceKind !== "none" || type.referenceChain !== void 0) {
+      const resolved = (type.referenceKind ?? "none") === "reference_to" && (type.referenceChain?.length ?? 1) === 1 ? dereferenced(type) : type;
+      if ((resolved.referenceKind ?? "none") !== "none" || resolved.referenceChain !== void 0) {
         return void 0;
       }
-      if (type.arrayDimensions !== void 0)
+      if (resolved.arrayDimensions !== void 0)
         return "array";
-      const upper = this.aliasBase(type.name);
+      const upper = this.aliasBase(resolved.name);
       if (this.isArrayTypeName(upper))
         return "array";
       if (/^__(INLINE_ARRAY_|VLA_)/.test(upper))
@@ -41389,7 +42259,10 @@ var TypeChecker = class _TypeChecker {
         return;
       seen.add(decl);
       if (decl.initialValue) {
-        this.checkInitializerElements(decl.type, decl.initialValue, context, fieldDecls.has(decl));
+        const isField = fieldDecls.has(decl);
+        const fieldKind = isField ? this.structReferenceFieldKind(decl) : "none";
+        const fieldDefaultRefused = isField && fieldKind !== "none" && !(fieldKind !== "reference_to" && isNullInitializer(decl.initialValue));
+        this.checkInitializerElements(decl.type, decl.initialValue, context, isField, fieldDefaultRefused);
         decl.initialValue = this.ltimeElementIntoTime(decl.type, decl.initialValue);
         this.typeInitializerNots(decl.type, decl.initialValue);
       }
@@ -41403,13 +42276,24 @@ var TypeChecker = class _TypeChecker {
       }
     };
     for (const fb of ast.functionBlocks) {
-      inScope(this.symbolTables.getFBScope(fb.name), () => visit2(fb, fb.name));
+      const fbScope = this.symbolTables.getFBScope(fb.name);
+      for (const method of fb.methods) {
+        inScope(this.symbolTables.getMethodScope(fb.name, method.name) ?? fbScope, () => visit2(method, fb.name));
+      }
+      inScope(fbScope, () => visit2(fb, fb.name));
     }
     for (const p of ast.programs) {
-      inScope(this.symbolTables.getProgramScope(p.name), () => visit2(p, void 0));
+      const progScope = this.symbolTables.getProgramScope(p.name);
+      for (const method of p.methods) {
+        inScope(this.symbolTables.getMethodScope(p.name, method.name) ?? progScope, () => visit2(method, void 0));
+      }
+      inScope(progScope, () => visit2(p, void 0));
     }
     for (const f of ast.functions) {
       inScope(this.symbolTables.getFunctionScope(f.name), () => visit2(f, void 0));
+    }
+    for (const c of ast.configurations) {
+      inScope(this.configurationGlobalScope(c.varBlocks), () => visit2(c, void 0));
     }
     visit2(ast, void 0);
     for (const t of ast.types) {
@@ -41420,6 +42304,38 @@ var TypeChecker = class _TypeChecker {
         this.checkCharInitialValue(t.name, t.defaultValue);
         if (t.definition.arrayDimensions === void 0) {
           this.refuseElementOfOtherKind(t.name, t.defaultValue, true);
+          this.checkEnumElementAssignment(t.name, t.defaultValue);
+        }
+        if (t.definition.arrayDimensions === void 0 && (t.definition.referenceKind ?? "none") === "none") {
+          const enumTarget = this.resolveNamedType(t.definition.name);
+          if (enumTarget.typeKind === "enum") {
+            const value = t.defaultValue;
+            this.settleBareValue(value, t.definition.name, this.symbolTables.globalScope);
+            const valueType = this.resolveExprType(value, this.symbolTables.globalScope);
+            if (valueType !== void 0) {
+              this.validateAssignment(enumTarget, valueType, {
+                kind: "VariableExpression",
+                sourceSpan: value.sourceSpan,
+                name: t.name,
+                fieldAccess: [],
+                subscripts: [],
+                isDereference: false
+              }, value);
+            }
+          }
+        }
+      }
+      if (t.defaultValue) {
+        const arrayDefaultType = t.definition.kind === "TypeReference" ? {
+          ...t.definition,
+          referenceKind: t.definition.referenceKind ?? "none"
+        } : { name: t.name, referenceKind: "none" };
+        if (this.bindingShapeOf(arrayDefaultType)?.kind === "array") {
+          if (t.defaultValue.kind === "ArrayLiteralExpression") {
+            this.checkArrayTypeDefaultEnum(arrayDefaultType, t.defaultValue);
+          } else {
+            this.checkArrayValue(void 0, arrayDefaultType, t.defaultValue, this.symbolTables.globalScope);
+          }
         }
       }
       if (t.defaultValue) {
@@ -41432,16 +42348,20 @@ var TypeChecker = class _TypeChecker {
    * function block does not have, at any depth: `(zz := 1)`, `[(zz := 1)]`,
    * `(p := (zz := 1))`. Only types whose whole EXTENDS chain is declared here.
    */
-  checkInitializerElements(type, value, context, nested = false) {
+  checkInitializerElements(type, value, context, nested = false, fieldDefault = false) {
     if (type !== void 0) {
       const scope = this.initializerScope ?? this.symbolTables.globalScope;
+      if (nested && this.isInterfaceDeclType(type)) {
+        this.checkInterfaceInitializer(type, value, scope);
+        return;
+      }
       const targetShape = this.referenceShapeOfType(type);
       const iecType = this.accessTypeToIECType(type);
       const kind = this.referenceKindOfIECType(iecType) ?? targetShape?.chain[0];
       if (nested && (kind === "ref_to" || kind === "reference_to") && this.refuseReferenceElement(iecType, value, scope)) {
         return;
       }
-      if (nested && kind === "pointer_to" && this.refusePointerElement(iecType, value, scope)) {
+      if (nested && kind === "pointer_to" && !fieldDefault && this.refusePointerElement(iecType, value, scope)) {
         return;
       }
       if (kind !== "ref_to" && kind !== "reference_to" && kind !== "pointer_to" && this.refuseRefToArrayValueUse(value, false, this.valueTargetName(type), scope)) {
@@ -41460,7 +42380,7 @@ var TypeChecker = class _TypeChecker {
             visit2(e, above - 1);
             return;
           }
-          this.checkInitializerElements(element, e, context, true);
+          this.checkInitializerElements(element, e, context, true, fieldDefault);
           list.elements[i] = this.ltimeElementIntoTime(element, e);
         });
       };
@@ -41468,18 +42388,27 @@ var TypeChecker = class _TypeChecker {
       if (value.fillRest !== void 0) {
         if (!this.checkedPadding.has(value.fillRest)) {
           this.checkedPadding.add(value.fillRest);
-          this.checkInitializerElements(element, value.fillRest, context, true);
+          this.checkInitializerElements(element, value.fillRest, context, true, fieldDefault);
         }
         value.fillRest = this.ltimeElementIntoTime(element, value.fillRest);
       }
       return;
     }
+    if (this.bindingShapeOf(type)?.kind === "array") {
+      this.checkArrayValue(void 0, type, value, this.initializerScope ?? this.symbolTables.globalScope);
+      return;
+    }
     if (value.kind !== "StructInitializerExpression" && type.arrayDimensions === void 0) {
       this.checkCharInitialValue(type.name, value);
       this.checkEnumInitialValue(type.name, value);
+      if ((type.referenceKind ?? "none") === "none" && type.referenceChain === void 0) {
+        this.checkStructElementAssignment(type.name, value);
+      }
       if (nested && !this.scalarTypeDefaults.has(value)) {
         this.refuseElementOfOtherKind(type.name, value);
       }
+      if (nested)
+        this.checkEnumElementAssignment(type.name, value);
       const elementType = this.resolveNamedType(type.name);
       this.warnConstantOverflow(elementType, value);
       if (nested)
@@ -42056,6 +42985,143 @@ var TypeChecker = class _TypeChecker {
     Object.assign(node, call);
   }
   /**
+   * Whether `value` reads an enumeration value or a variable or constant of
+   * an enumeration type.
+   */
+  isEnumValueType(type) {
+    if (type === void 0)
+      return false;
+    if (type.typeKind === "enum")
+      return true;
+    const name = typeName(type).toUpperCase();
+    return this.isEnumerationTypeName(name) || this.isEnumerationTypeName(this.aliasBase(name)) || this.symbolTables.lookupType(name)?.resolvedType?.typeKind === "enum";
+  }
+  /**
+   * Whether `value` reads an enumeration value or a variable or constant of
+   * an enumeration type.
+   */
+  readsEnumValue(value, scope) {
+    let found = false;
+    walkAST(value, (node) => {
+      if (found)
+        return false;
+      if (node.kind === "FunctionCallExpression") {
+        const call = node;
+        const fn = this.symbolTables.lookupFunction(call.functionName);
+        const method = fn === void 0 && call.functionName.includes(".") ? this.dottedMethodAnywhere(call.functionName, scope) : void 0;
+        const returnType = fn !== void 0 ? fn.returnType : method !== void 0 ? this.methodReturnType(method) : void 0;
+        if (this.isEnumValueType(returnType)) {
+          found = true;
+          return false;
+        }
+        return true;
+      }
+      if (node.kind === "MethodCallExpression") {
+        const call = node;
+        const owner = call.object.kind === "VariableExpression" ? this.accessedType(call.object, scope)?.name ?? (call.object.name.toUpperCase() === "THIS" ? this.currentFBName : void 0) : void 0;
+        const method = owner === void 0 ? void 0 : this.findMethodDeclaration(owner, call.methodName);
+        const type = method === void 0 ? void 0 : this.methodReturnType(method);
+        if (this.isEnumValueType(type)) {
+          found = true;
+          return false;
+        }
+        return true;
+      }
+      if (node.kind !== "VariableExpression")
+        return true;
+      const v = node;
+      if (v.enumType !== void 0) {
+        found = true;
+        return false;
+      }
+      if (v.fieldAccess.length === 1 && v.subscripts.length === 0 && !v.isDereference && (this.isEnumerationTypeName(v.name.toUpperCase()) || this.isEnumerationTypeName(this.aliasBase(v.name.toUpperCase())) || this.symbolTables.lookupType(v.name)?.resolvedType?.typeKind === "enum")) {
+        found = true;
+        return false;
+      }
+      if (v.fieldAccess.length === 0 && v.subscripts.length === 0 && !v.isDereference && v.accessChain === void 0) {
+        const sym = scope.lookup(v.name);
+        if (sym?.kind === "enumValue" || (sym?.kind === "variable" || sym?.kind === "constant") && sym.type?.typeKind === "enum") {
+          found = true;
+          return false;
+        }
+      }
+      const symbol = scope.lookup(v.name);
+      const declared = symbol?.kind === "variable" ? symbol.declaration?.type : void 0;
+      const access = declared === void 0 ? this.accessedType(v, scope) : resolveAccessType(declared, v, this.memberOrPropertyLookup);
+      if (access !== void 0 && (access.referenceKind ?? "none") === "none" && access.referenceChain === void 0 && access.arrayDimensions === void 0 && this.isEnumValueType(this.resolveNamedType(this.aliasBase(access.name)))) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+  /** A METHOD of source FB `owner` or an EXTENDS base, by name. */
+  findMethodDeclaration(owner, methodName) {
+    if (!this.ast)
+      return void 0;
+    const target = methodName.toUpperCase();
+    const seen = /* @__PURE__ */ new Set();
+    let current = owner.toUpperCase();
+    while (current !== void 0 && !seen.has(current)) {
+      seen.add(current);
+      const fb = this.ast.functionBlocks.find((f) => f.name.toUpperCase() === current);
+      if (fb === void 0)
+        return void 0;
+      const method = fb.methods.find((m) => m.name.toUpperCase() === target);
+      if (method !== void 0)
+        return method;
+      current = fb.extends?.toUpperCase();
+    }
+    return void 0;
+  }
+  /**
+   * An initializer element of an elementary type that reads an enumeration is
+   * checked as the assignment is, with the conversions and feature gates.
+   */
+  checkEnumElementAssignment(targetName, value) {
+    const targetType = ELEMENTARY_TYPES[canonicalElementaryName(this.subrangeBase(this.aliasBase(targetName)))];
+    if (targetType === void 0)
+      return;
+    const scope = this.initializerScope ?? this.symbolTables.globalScope;
+    if (!this.readsEnumValue(value, scope))
+      return;
+    const valueType = this.resolveExprType(value, scope);
+    if (valueType === void 0)
+      return;
+    this.validateAssignment(targetType, valueType, {
+      kind: "VariableExpression",
+      sourceSpan: value.sourceSpan,
+      name: "<element>",
+      fieldAccess: [],
+      subscripts: [],
+      isDereference: false
+    }, value);
+  }
+  /** A struct-valued initializer element is checked as the assignment is. */
+  checkStructElementAssignment(targetName, value) {
+    const target = this.aliasTarget(targetName);
+    if (!(this.isStructType(target) || this.isLibraryStructType(target)) || this.isUnionType(target)) {
+      return;
+    }
+    const scope = this.initializerScope ?? this.symbolTables.globalScope;
+    const valueType = this.resolveExprType(value, scope);
+    if (valueType === void 0)
+      return;
+    const source = this.aliasTarget(typeName(valueType));
+    if (!(this.isStructType(source) || this.isLibraryStructType(source)) || this.isUnionType(source)) {
+      return;
+    }
+    this.validateAssignment(this.resolveNamedType(targetName), valueType, {
+      kind: "VariableExpression",
+      sourceSpan: value.sourceSpan,
+      name: "<element>",
+      fieldAccess: [],
+      subscripts: [],
+      isDereference: false
+    }, value);
+  }
+  /**
    * The initial value of a variable, field or element declared with an
    * enumeration type (not an alias of one) is a value of that enumeration.
    * A value whose type is not known here is left alone.
@@ -42081,6 +43147,55 @@ var TypeChecker = class _TypeChecker {
     const known = valueType.typeKind === "enum" || valueType.typeKind === "elementary" && ELEMENTARY_TYPES[valueType.name.toUpperCase()] !== void 0;
     if (!sameEnum && known) {
       fail(`Cannot assign ${typeName(valueType)} to ${typeName(target)}`);
+    }
+  }
+  /**
+   * An ARRAY TYPE's default literal: each element is checked as an enumeration
+   * variable's initial value, so cross-enumeration elements are refused in
+   * every dialect.
+   */
+  checkArrayTypeDefaultEnum(type, value, depth = 0) {
+    if (depth > 32)
+      return;
+    const element = this.initializerElementType(type);
+    if (element === void 0)
+      return;
+    const elementIsArray = this.bindingShapeOf(element)?.kind === "array";
+    const visit2 = (e, nested) => {
+      if (elementIsArray) {
+        this.checkArrayTypeDefaultEnum(element, e, nested + 1);
+      } else {
+        this.checkArrayTypeDefaultElement(element, e, nested + 1);
+      }
+    };
+    if (value.kind === "ArrayLiteralExpression") {
+      for (const e of value.elements)
+        visit2(e, depth);
+      if (value.fillRest !== void 0)
+        visit2(value.fillRest, depth);
+      return;
+    }
+    visit2(value, depth);
+  }
+  /** A scalar element of an ARRAY TYPE's default literal, at any row depth. */
+  checkArrayTypeDefaultElement(element, value, depth) {
+    if (depth > 32)
+      return;
+    if (value.kind === "ArrayLiteralExpression") {
+      for (const e of value.elements) {
+        this.checkArrayTypeDefaultElement(element, e, depth + 1);
+      }
+      if (value.fillRest !== void 0) {
+        this.checkArrayTypeDefaultElement(element, value.fillRest, depth + 1);
+      }
+      return;
+    }
+    if (value.kind === "StructInitializerExpression") {
+      this.checkInitializerElements(element, value, void 0, true);
+      return;
+    }
+    if (this.resolveNamedType(element.name).typeKind === "enum") {
+      this.checkEnumInitialValue(element.name, value);
     }
   }
   /** A STRUCT (not a UNION) whose whole EXTENDS chain this compile declares. */
@@ -42781,7 +43896,7 @@ var TypeChecker = class _TypeChecker {
       return void 0;
     if (expr.enumType !== void 0)
       return enumNamed(expr.enumType);
-    const owners = (this.ast?.types ?? []).filter((t) => t.definition.kind === "EnumDefinition" && t.definition.members.some((m) => m.name.toUpperCase() === expr.name.toUpperCase()));
+    const owners = (this.ast?.types ?? []).filter((t) => t.definition.kind === "EnumDefinition" && t.qualifiedOnly !== true && t.definition.members.some((m) => m.name.toUpperCase() === expr.name.toUpperCase()));
     if (owners.length === 0 && symbol.kind === "enumValue") {
       return this.symbolTables.globalScope.definedByLibrary(expr.name) ? enumNamed(symbol.enumType) : void 0;
     }
@@ -43114,7 +44229,8 @@ var TypeChecker = class _TypeChecker {
     }
     const written = this.writeTargets.has(expr);
     const throughPointer = expr.accessChain.some((s) => s.kind === "dereference");
-    if ((written || this.referenceSources.has(expr)) && !throughPointer) {
+    const implicitReference = this.callResultReferenceShape(expr.call, scope)?.chain[0] === "reference_to";
+    if ((written || this.referenceSources.has(expr)) && !throughPointer && !implicitReference) {
       const span = expr.selectorSpan;
       this.addError(`A call result cannot ${written ? "be written" : "be bound to a reference"}: it is a temporary value; assign the result to a variable first`, span.startLine, span.startCol, span.file);
       return void 0;
@@ -43143,7 +44259,21 @@ var TypeChecker = class _TypeChecker {
     if (selection !== void 0 || this.callReturnsAddress(expr.call, scope)) {
       const first2 = expr.accessChain[0];
       const result = selection ?? this.callResultType(expr.call, scope);
-      if (first2?.kind === "dereference" && result !== void 0 && (result.referenceKind === "pointer_to" || result.referenceKind === "ref_to") && (result.referenceChain?.length ?? 1) === 1 && result.arrayDimensions === void 0) {
+      const resultShape = result === void 0 ? void 0 : (() => {
+        const shape2 = selection !== void 0 ? referenceShapeOf(selection) : this.referenceShapeOfType(result);
+        if (shape2 === void 0)
+          return void 0;
+        return shape2.chain.length === 0 ? this.aliasExpandedShape(shape2) : shape2;
+      })();
+      if (resultShape?.chain[0] === "reference_to" && first2?.kind !== "dereference") {
+        expr.implicitReference = true;
+        currentTypeName = resultShape.base;
+        currentType = this.resolveNamedType(resultShape.base);
+        start = 0;
+      } else if (
+        // `FP()^`: the POINTER TO / REF_TO result's target, one level, no array
+        first2?.kind === "dereference" && result !== void 0 && (result.referenceKind === "pointer_to" || result.referenceKind === "ref_to") && (result.referenceChain?.length ?? 1) === 1 && result.arrayDimensions === void 0
+      ) {
         currentTypeName = result.name;
         currentType = this.resolveNamedType(result.name);
         start = 1;
@@ -43209,10 +44339,19 @@ var TypeChecker = class _TypeChecker {
       call.resolvedType = type;
     return type;
   }
+  /** The expanded reference shape of a call result, aliases included. */
+  callResultReferenceShape(call, scope) {
+    const type = this.callResultType(call, scope);
+    if (type === void 0)
+      return void 0;
+    const shape2 = this.referenceShapeOfType(type);
+    if (shape2 === void 0)
+      return void 0;
+    return shape2.chain.length === 0 ? this.aliasExpandedShape(shape2) : shape2;
+  }
   /** The call's declared result is a REFERENCE TO, REF_TO or POINTER TO. */
   callReturnsAddress(call, scope) {
-    const type = this.callResultType(call, scope);
-    return type !== void 0 && type.referenceKind !== "none";
+    return (this.callResultReferenceShape(call, scope)?.chain.length ?? 0) > 0;
   }
   /**
    * A one-level POINTER TO / REF_TO an inline ARRAY of a plain element,
@@ -45684,7 +46823,7 @@ var TypeChecker = class _TypeChecker {
     const base = this.enumBaseName(type);
     if (base === void 0)
       return void 0;
-    const canonical = canonicalElementaryName(this.elementaryAliasName(base));
+    const canonical = canonicalElementaryName(this.subrangeBase(this.aliasBase(base)));
     return ELEMENTARY_TYPES[canonical];
   }
   /** The expression carrying an enumeration arithmetic result, through parentheses. */
@@ -45716,8 +46855,9 @@ var TypeChecker = class _TypeChecker {
     return this.isIntegerType(elementary) || this.isBitStringTarget(elementary) ? canonical : void 0;
   }
   /**
-   * TwinCAT/CODESYS assignments between an enumeration and an integer, a bit
-   * string or another enumeration; refused under iec-3 and --strict.
+   * TwinCAT/CODESYS assignments between an enumeration and an integer or a bit
+   * string, in either direction; refused under iec-3 and --strict. Different
+   * enumerations do not convert to each other.
    */
   relaxedEnumConversion(targetType, valueType, value) {
     if (this.strict || !hasFeature(this.features, FEATURES.enum_integer_ops)) {
@@ -45727,14 +46867,7 @@ var TypeChecker = class _TypeChecker {
       const targetName = typeName(targetType).toUpperCase();
       const targetBase2 = this.enumBaseName(targetType);
       if (valueType.typeKind === "enum") {
-        if (typeName(valueType).toUpperCase() === targetName)
-          return true;
-        if (targetBase2 !== void 0) {
-          value.enumBaseCast = targetBase2.toUpperCase();
-        }
-        value.enumBaseFrom = typeName(valueType).toUpperCase();
-        value.enumTargetCast = targetName;
-        return true;
+        return typeName(valueType).toUpperCase() === targetName;
       }
       if (this.integerOrBitBase(valueType) !== void 0) {
         if (targetBase2 !== void 0) {
@@ -45755,8 +46888,9 @@ var TypeChecker = class _TypeChecker {
     return true;
   }
   /**
-   * TwinCAT/CODESYS: arithmetic on an enum and comparison with an integer are
-   * checked in the enum's base integer type (refused under iec-3/--strict).
+   * TwinCAT/CODESYS: arithmetic and bitwise operations on an enum and
+   * comparison with an integer are checked in the enum's base integer type
+   * (refused under iec-3/--strict).
    */
   relaxedEnumBinary(expr, leftType, rightType) {
     if (this.strict || !hasFeature(this.features, FEATURES.enum_integer_ops)) {
@@ -45768,8 +46902,9 @@ var TypeChecker = class _TypeChecker {
       return void 0;
     const op = expr.operator;
     const arithmetic = ["+", "-", "*", "/", "MOD", "**"].includes(op);
+    const bitwise = ["AND", "OR", "XOR"].includes(op);
     const comparison = COMPARISON_OPS.has(op);
-    if (!arithmetic && !comparison)
+    if (!arithmetic && !bitwise && !comparison)
       return void 0;
     const numeric = (t) => this.integerOrBitBase(t) !== void 0;
     if (comparison) {
@@ -45798,7 +46933,7 @@ var TypeChecker = class _TypeChecker {
     if (rightEnum && right === void 0)
       return void 0;
     let resultEnum;
-    if (arithmetic) {
+    if (arithmetic || bitwise) {
       const enumTypes = [
         ...leftEnum ? [leftType] : [],
         ...rightEnum ? [rightType] : []
@@ -45813,6 +46948,54 @@ var TypeChecker = class _TypeChecker {
       right: right ?? rightType,
       ...resultEnum !== void 0 ? { resultEnum } : {}
     };
+  }
+  /**
+   * Functional AND, OR, XOR and NOT with enumeration operands under
+   * enum_integer_ops, checked and cast as the infix operators and unary NOT.
+   * Returns the result type, null when refused, undefined when not applicable.
+   */
+  relaxedEnumBitwiseCall(expr, nameUpper) {
+    if (!["AND", "OR", "XOR", "NOT"].includes(nameUpper))
+      return void 0;
+    if (this.unboundStdFunctionCalls.has(expr))
+      return void 0;
+    const args = stripEnEno([...expr.arguments]);
+    if (args.some((a) => a.isOutput))
+      return void 0;
+    const types = args.map((a) => a.value.resolvedType);
+    if (types.some((t) => t === void 0))
+      return void 0;
+    const defined = types;
+    const enumTypes = defined.filter((t) => t.typeKind === "enum");
+    if (enumTypes.length === 0)
+      return void 0;
+    const first2 = enumTypes[0];
+    if (nameUpper === "NOT" ? args.length !== 1 : args.length < 2) {
+      return null;
+    }
+    if (this.strict || !hasFeature(this.features, FEATURES.enum_integer_ops)) {
+      this.addError(enumOperatorMessage(nameUpper, first2), expr.sourceSpan.startLine, expr.sourceSpan.startCol, expr.sourceSpan.file);
+      return null;
+    }
+    const sameEnum = enumTypes.every((t) => typeName(t).toUpperCase() === typeName(first2).toUpperCase());
+    const numericOthers = defined.every((t) => t.typeKind === "enum" || this.integerOrBitBase(t) !== void 0);
+    if (!sameEnum || !numericOthers) {
+      this.addError(enumOperatorMessage(nameUpper, first2), expr.sourceSpan.startLine, expr.sourceSpan.startCol, expr.sourceSpan.file);
+      return null;
+    }
+    for (let i = 0; i < args.length; i++) {
+      const type = defined[i];
+      if (type.typeKind !== "enum")
+        continue;
+      if (this.castEnumOperand(args[i].value, type) === void 0)
+        return null;
+    }
+    const baseName2 = this.enumBaseElementary(first2)?.name ?? this.enumBaseName(first2);
+    expr.enumResultCast = typeName(first2).toUpperCase();
+    if (baseName2 !== void 0)
+      expr.enumResultBase = baseName2.toUpperCase();
+    expr.resolvedType = first2;
+    return first2;
   }
   /**
    * An enumeration is not a number: it has no arithmetic or logic, and it
@@ -46986,6 +48169,16 @@ var TypeChecker = class _TypeChecker {
     this.checkDottedMethodCall(expr, scope);
     this.checkMethodCallArgumentNames(expr, scope);
     this.checkFunctionCallArgumentNames(expr, scope);
+    const bitwiseCallName = expr.functionName.toUpperCase();
+    if (["AND", "OR", "XOR", "NOT"].includes(bitwiseCallName) && this.isStandardFunctionCall(expr, scope)) {
+      const relaxedEnum = this.relaxedEnumBitwiseCall(expr, bitwiseCallName);
+      if (relaxedEnum !== void 0) {
+        if (relaxedEnum === null)
+          return void 0;
+        expr.resolvedType = relaxedEnum;
+        return relaxedEnum;
+      }
+    }
     const inputs = this.callInputs(expr, scope) ?? this.dottedMethodInputs(expr.functionName, scope);
     const binding = this.argumentBinding(expr, scope);
     this.adaptCharArguments(inputs ?? this.anyCallInputs(expr, scope), expr.arguments, binding);
@@ -46995,7 +48188,7 @@ var TypeChecker = class _TypeChecker {
     this.refuseIntegerPointerArguments(pointerInputs, expr.arguments, scope, binding);
     this.refuseInstanceArguments(pointerInputs, expr.arguments, scope, binding);
     this.validateStructArguments(inputs ?? this.argumentInputs(expr, scope), expr.arguments, binding);
-    this.validateEnumArguments(inputs, expr.arguments, binding);
+    this.validateEnumArguments(inputs ?? this.argumentInputs(expr, scope), expr.arguments, binding);
     this.validateReferenceToArguments(inputs, expr.arguments, scope, binding);
     this.validateInOutArguments(inputs ?? this.stringInOutInputs(expr, scope), expr.arguments, scope, this.isFBInstanceCall(expr, scope), expr, binding);
     if (inputs === void 0) {
@@ -48202,6 +49395,45 @@ var TypeChecker = class _TypeChecker {
     return this.methodsOfType(sym.name)?.find((m) => m.name.toUpperCase() === upper);
   }
   /**
+   * Top-level and CONFIGURATION globals of interface type: their initial value
+   * is NULL, 0 (`interface_zero`) or an implementing FB instance / extending
+   * interface, checked as an assignment to the global is.
+   */
+  checkGlobalInterfaceInitializers(ast) {
+    const lists = [
+      { blocks: ast.globalVarBlocks, scope: this.symbolTables.globalScope },
+      ...ast.configurations.map((c) => ({
+        blocks: c.varBlocks,
+        scope: this.configurationGlobalScope(c.varBlocks)
+      }))
+    ];
+    for (const { blocks, scope } of lists) {
+      for (const decl of blocks.flatMap((b) => b.declarations)) {
+        const value = decl.initialValue;
+        if (value === void 0 || !this.isInterfaceDeclType(decl.type)) {
+          continue;
+        }
+        this.checkInterfaceInitializer(decl.type, value, scope);
+      }
+    }
+  }
+  /**
+   * An initial value of interface type `target`: NULL, 0 (`interface_zero`),
+   * an implementing FB instance or a compatible interface variable.
+   */
+  checkInterfaceInitializer(target, value, scope) {
+    if (value.kind === "LiteralExpression") {
+      if (value.literalType === "NULL")
+        return;
+      if (value.literalType === "INT" && value.typePrefix === void 0 && value.value === 0) {
+        this.checkInterfaceZero(target.name, value);
+        return;
+      }
+    }
+    const valueType = this.resolveExprType(value, scope);
+    this.checkInterfaceValue(this.interfaceNameOf(target.name) ?? target.name, valueType, value);
+  }
+  /**
    * `__ISVALIDREF` and `XSIZEOF` in a top-level or CONFIGURATION global's
    * initial value; the initial value of an elementary global is checked as
    * an assignment to the global, as a POU variable's is.
@@ -48257,10 +49489,14 @@ var TypeChecker = class _TypeChecker {
       for (const decl of block.declarations) {
         for (const name of decl.names) {
           try {
-            scope.define(block.isConstant ? { name, kind: "constant", declaration: decl } : {
+            const alias = this.aliasBase(decl.type.name);
+            const type = this.isStructType(alias) || this.isLibraryStructType(alias) || this.isUnionType(alias) ? this.accessTypeToIECType(decl.type) : void 0;
+            const typed = type !== void 0 ? { type } : {};
+            scope.define(block.isConstant ? { name, kind: "constant", declaration: decl, ...typed } : {
               name,
               kind: "variable",
               declaration: decl,
+              ...typed,
               isInput: false,
               isOutput: false,
               isInOut: false,
@@ -48538,12 +49774,17 @@ var TypeChecker = class _TypeChecker {
     if (type === void 0 || type.arrayDimensions !== void 0 || (type.referenceKind ?? "none") !== "none") {
       return void 0;
     }
-    const elementary = this.nonTextElementary(type.name);
-    if (elementary === void 0)
-      return void 0;
     const resolved = this.resolveNamedType(type.name);
-    expr.resolvedType = resolved.typeKind === "elementary" ? resolved : elementary;
-    return expr.resolvedType;
+    const aliasBaseName = this.aliasBase(type.name);
+    if (!this.isStructType(aliasBaseName) && !this.isLibraryStructType(aliasBaseName) && !this.isEnumerationTypeName(aliasBaseName.toUpperCase())) {
+      const elementary = this.nonTextElementary(type.name);
+      if (elementary === void 0)
+        return void 0;
+      expr.resolvedType = resolved.typeKind === "elementary" ? resolved : elementary;
+      return expr.resolvedType;
+    }
+    expr.resolvedType = resolved;
+    return resolved;
   }
   /** A PROPERTY of an FB of this compile whose type is elementary and no text: its type name. */
   numericPropertyType(ownerName, propertyName) {
@@ -50482,6 +51723,26 @@ var TypeChecker = class _TypeChecker {
       }
     }
   }
+  /** The reference level of a STRUCT field's type or array element; "none" otherwise. */
+  structReferenceFieldKind(field) {
+    const arrayElement = field.type.arrayDimensions !== void 0 && field.type.elementTypeName !== void 0 ? {
+      name: field.type.elementTypeName,
+      referenceKind: field.type.elementReferenceChain?.[0] ?? "none",
+      ...(field.type.elementReferenceChain?.length ?? 0) > 1 ? {
+        referenceChain: [...field.type.elementReferenceChain ?? []]
+      } : {}
+    } : this.accessLookup.arrayElement(field.type.name);
+    let arrayElementKind = arrayElement?.referenceKind;
+    if (arrayElement !== void 0 && (arrayElementKind === void 0 || arrayElementKind === "none")) {
+      const elementShape = this.referenceShapeOfType(arrayElement);
+      if (elementShape !== void 0) {
+        const expanded = elementShape.chain.length === 0 ? this.aliasExpandedShape(elementShape) : elementShape;
+        arrayElementKind = expanded.chain[0];
+      }
+    }
+    const baseKind = field.type.referenceChain?.[0] ?? field.type.referenceKind;
+    return (baseKind === void 0 || baseKind === "none" ? arrayElementKind : baseKind) ?? "none";
+  }
   /**
    * A POINTER TO, REF_TO or REFERENCE TO field of a STRUCT takes no address
    * or reference as its default: the type is created before any variable, and a copy of the
@@ -50496,25 +51757,7 @@ var TypeChecker = class _TypeChecker {
         if (this.bindReferenceInitializer(field, field.type.referenceKind === "reference_to" || this.isReferenceToAlias(field.type))) {
           continue;
         }
-        const arrayElement = field.type.arrayDimensions !== void 0 && field.type.elementTypeName !== void 0 ? {
-          name: field.type.elementTypeName,
-          referenceKind: field.type.elementReferenceChain?.[0] ?? "none",
-          ...(field.type.elementReferenceChain?.length ?? 0) > 1 ? {
-            referenceChain: [
-              ...field.type.elementReferenceChain ?? []
-            ]
-          } : {}
-        } : this.accessLookup.arrayElement(field.type.name);
-        let arrayElementKind = arrayElement?.referenceKind;
-        if (arrayElement !== void 0 && (arrayElementKind === void 0 || arrayElementKind === "none")) {
-          const elementShape = this.referenceShapeOfType(arrayElement);
-          if (elementShape !== void 0) {
-            const expanded = elementShape.chain.length === 0 ? this.aliasExpandedShape(elementShape) : elementShape;
-            arrayElementKind = expanded.chain[0];
-          }
-        }
-        const baseKind = field.type.referenceChain?.[0] ?? field.type.referenceKind;
-        const kind = (baseKind === void 0 || baseKind === "none" ? arrayElementKind : baseKind) ?? "none";
+        const kind = this.structReferenceFieldKind(field);
         const spelled3 = {
           pointer_to: "POINTER TO",
           ref_to: "REF_TO",
@@ -50605,9 +51848,14 @@ var TypeChecker = class _TypeChecker {
         if (this.isPointerAlias(decl.type)) {
           if (isUntypedZero(decl.initialValue)) {
             decl.initialValue.asNull = true;
-          } else if (this.isIntegerValue(decl.initialValue, scope)) {
-            this.addError(`An integer cannot initialise the POINTER TO '${(decl.names[0] ?? "").toUpperCase()}'; use 0 or ADR(...), or assign it in the body`, decl.initialValue.sourceSpan.startLine, decl.initialValue.sourceSpan.startCol, decl.initialValue.sourceSpan.file);
-            continue;
+          } else {
+            if (decl.initialValue.resolvedType === void 0) {
+              this.resolveExprType(decl.initialValue, scope);
+            }
+            if (this.isAddressDifference(decl.initialValue) || this.storedIntegerBase(decl.initialValue, scope) !== void 0) {
+              this.addError(`An integer cannot initialise the POINTER TO '${(decl.names[0] ?? "").toUpperCase()}'; use 0 or ADR(...), or assign it in the body`, decl.initialValue.sourceSpan.startLine, decl.initialValue.sourceSpan.startCol, decl.initialValue.sourceSpan.file);
+              continue;
+            }
           }
         }
         if ((outerKind ?? "none") === "none") {
@@ -50625,12 +51873,8 @@ var TypeChecker = class _TypeChecker {
           }
           continue;
         }
-        if (this.isInterfaceDeclType(decl.type) && isUntypedZero(decl.initialValue)) {
-          this.checkInterfaceZero(decl.type.name, decl.initialValue);
-          continue;
-        }
-        if (this.isInterfaceDeclType(decl.type) && !(decl.initialValue.kind === "LiteralExpression" && decl.initialValue.literalType === "NULL")) {
-          this.addError(`Interface initializers other than NULL are not supported; assign '${decl.names[0] ?? ""}' in the body instead`, decl.initialValue.sourceSpan.startLine, decl.initialValue.sourceSpan.startCol, decl.initialValue.sourceSpan.file);
+        if (this.isInterfaceDeclType(decl.type)) {
+          this.checkInterfaceInitializer(decl.type, decl.initialValue, scope);
           continue;
         }
         const referenceTo = outerKind === "reference_to" || this.isReferenceToAlias(decl.type);
@@ -51405,6 +52649,30 @@ var TypeChecker = class _TypeChecker {
     return resolveAccessType(declared, target, lookup);
   }
   /**
+   * The declared type a variable access reaches, resolving members and
+   * PROPERTYs of function blocks and interfaces (`fb.P`, `THIS^.P`, `s.fb.P`,
+   * a bare PROPERTY in the enclosing block).
+   */
+  accessedDeclaredType(target, scope) {
+    if (target.kind !== "VariableExpression")
+      return void 0;
+    const nameUpper = target.name.toUpperCase();
+    if (this.currentFBName !== void 0 && nameUpper === "THIS") {
+      return resolveAccessType({ name: this.currentFBName, referenceKind: "none" }, target, this.memberOrPropertyLookup);
+    }
+    if (this.currentFBName !== void 0 && nameUpper === "SUPER") {
+      const base = this.fbExtends(this.currentFBName);
+      return base === void 0 ? void 0 : resolveAccessType({ name: base, referenceKind: "none" }, target, this.memberOrPropertyLookup);
+    }
+    const direct = this.accessedType(target, scope, this.memberOrPropertyLookup);
+    if (direct !== void 0)
+      return direct;
+    if (this.currentFBName === void 0)
+      return void 0;
+    const own = this.inheritedMemberType(target.name) ?? this.fbPropertyType(this.currentFBName, target.name);
+    return own === void 0 ? void 0 : resolveAccessType(own, target, this.memberOrPropertyLookup);
+  }
+  /**
    * `p := v.pvalue` of a `__SYSTEM.AnyType` `v` (an ANY input) into any
    * POINTER TO: the descriptor's address is the value's, of whatever type its
    * type class names, so it is not checked as a POINTER TO BYTE.
@@ -51785,6 +53053,9 @@ var TypeChecker = class _TypeChecker {
         return;
       if (sym.resolvedType?.typeKind === "enum") {
         const type = sym.resolvedType;
+        if (sym.declaration?.qualifiedOnly === true || this.isQualifiedOnlyEnumType(type.name)) {
+          return;
+        }
         if ((this.symbolTables.globalScope.definedByLibrary(type.name) || this.isLibraryValueName(upper)) && type.values.some((v) => v.toUpperCase() === upper)) {
           value.enumType = type.name;
         }
@@ -52009,7 +53280,7 @@ var TypeChecker = class _TypeChecker {
   /** The enumeration of the sources that has the value `name`; undefined otherwise. */
   sourceEnumOwning(name) {
     const upper = name.toUpperCase();
-    return (this.ast?.types ?? []).find((t) => t.definition.kind === "EnumDefinition" && t.definition.members.some((m) => m.name.toUpperCase() === upper))?.name;
+    return (this.ast?.types ?? []).find((t) => t.definition.kind === "EnumDefinition" && t.qualifiedOnly !== true && t.definition.members.some((m) => m.name.toUpperCase() === upper))?.name;
   }
   /** A TYPE, FB, FUNCTION or PROGRAM of the sources has the name `name`. */
   isSourceTypeName(name) {
@@ -52036,13 +53307,49 @@ var TypeChecker = class _TypeChecker {
       if (sym === void 0)
         return false;
       if (sym.resolvedType?.typeKind === "enum") {
-        return sym.resolvedType.values.some((v) => v.toUpperCase() === upper);
+        const type = sym.resolvedType;
+        if (sym.declaration?.qualifiedOnly === true || this.isQualifiedOnlyEnumType(type.name)) {
+          return false;
+        }
+        return type.values.some((v) => v.toUpperCase() === upper);
       }
       const def = sym.declaration?.definition;
       if (def?.kind !== "TypeReference" || def.arrayDimensions !== void 0 || def.referenceKind !== "none" || def.name.toUpperCase() === current) {
         return false;
       }
       current = def.name.toUpperCase();
+    }
+    return false;
+  }
+  /** Whether enumeration TYPE `typeName` (through aliases) is qualified-only. */
+  isQualifiedOnlyEnumType(typeName2) {
+    const upper = typeName2.toUpperCase();
+    const local = this.ast?.types.find((t) => t.name.toUpperCase() === upper);
+    if (local?.qualifiedOnly === true)
+      return true;
+    const sym = this.symbolTables.lookupType(upper);
+    if (sym?.declaration?.qualifiedOnly === true) {
+      return true;
+    }
+    let current = upper;
+    const seen = /* @__PURE__ */ new Set();
+    for (let depth = 0; depth < 32 && !seen.has(current); depth++) {
+      seen.add(current);
+      const def = this.ast?.types.find((t) => t.name.toUpperCase() === current)?.definition ?? this.symbolTables.lookupType(current)?.declaration?.definition;
+      if (def?.kind !== "TypeReference")
+        return false;
+      if (def.arrayDimensions !== void 0 || def.referenceKind !== "none") {
+        return false;
+      }
+      const next = def.name.toUpperCase();
+      const nextLocal = this.ast?.types.find((t) => t.name.toUpperCase() === next);
+      if (nextLocal?.qualifiedOnly === true)
+        return true;
+      const nextSym = this.symbolTables.lookupType(next);
+      if (nextSym?.declaration?.qualifiedOnly === true) {
+        return true;
+      }
+      current = next;
     }
     return false;
   }
@@ -52251,7 +53558,7 @@ var TypeChecker = class _TypeChecker {
         if (this.refuseRefToIntoPointer(stmt.target, stmt.value, scope)) {
           break;
         }
-        if (this.warnIntegerIntoPointer(stmt.target, stmt.value, scope))
+        if (this.refuseIntegerIntoPointer(stmt.target, stmt.value, scope))
           break;
         if (this.refuseValueIntoPointerAlias(stmt.target, stmt.value, scope)) {
           break;
@@ -52275,7 +53582,7 @@ var TypeChecker = class _TypeChecker {
           break;
         }
         {
-          const declared = this.accessedType(stmt.target, scope);
+          const declared = this.accessedDeclaredType(stmt.target, scope);
           if (declared !== void 0 && this.checkArrayValue(void 0, declared, stmt.value, scope)) {
             break;
           }
@@ -53572,24 +54879,22 @@ var TypeChecker = class _TypeChecker {
       const base = canonicalElementaryName(this.aliasBase(raw)).toUpperCase();
       return INTEGER_STORAGE[base] !== void 0 || XWORD_NAMES.includes(base) || base === "PVOID";
     };
-    const integerLike = (shape2, expr) => {
-      if (shape2 !== void 0 && shape2.chain.length === 0) {
-        if (integerBase(shape2.base))
-          return true;
-      }
+    const integerElement = (shape2, expr) => {
       if (isUntypedZero(expr) || this.foldIntegerConstant(expr, scope, 0) === 0n) {
-        return true;
+        return "ok";
       }
-      if (this.integerValueBase(expr, scope) !== void 0 || this.isIntegerValue(expr, scope)) {
-        return true;
+      const shapeBase = shape2 !== void 0 && shape2.chain.length === 0 && integerBase(shape2.base) ? canonicalElementaryName(this.aliasBase(shape2.base)).toUpperCase() : void 0;
+      if (expr.resolvedType === void 0)
+        this.resolveExprType(expr, scope);
+      const difference2 = this.isAddressDifference(expr);
+      const integer = difference2 ? void 0 : this.storedIntegerBase(expr, scope) ?? shapeBase;
+      if (!difference2 && integer === void 0)
+        return "none";
+      if (integer !== void 0 && (addressFit(integer, []) === "wide" || XWORD_NAMES.includes(integer) || integer === "PVOID")) {
+        return "ok";
       }
-      let type = expr.resolvedType;
-      if (type === void 0)
-        type = this.resolveExprType(expr, scope);
-      if (type?.typeKind === "elementary") {
-        return integerBase(type.name);
-      }
-      return false;
+      this.addError(difference2 ? "A difference of two addresses is a byte count, not an address; a POINTER TO takes ADR(...), another pointer or 0" : "An integer is not an address; a POINTER TO takes ADR(...), another pointer or 0", expr.sourceSpan.startLine, expr.sourceSpan.startCol, expr.sourceSpan.file);
+      return "refuse";
     };
     const notRefMessage = (sourceText) => {
       this.addError(`Cannot assign ${sourceText} to ${describeReferenceShape(targetShape)}: a POINTER TO takes ADR(...) or a pointer, not a REF_TO`, inner.sourceSpan.startLine, inner.sourceSpan.startCol, inner.sourceSpan.file);
@@ -53608,9 +54913,15 @@ var TypeChecker = class _TypeChecker {
       });
     };
     if (inner.kind === "LiteralExpression") {
-      if (inner.literalType === "NULL" || inner.literalType === "INT") {
+      if (inner.literalType === "NULL")
         return false;
-      }
+      const integer = integerElement(void 0, inner);
+      if (integer === "ok")
+        return false;
+      if (integer === "refuse")
+        return true;
+      if (inner.literalType === "INT")
+        return false;
       return pointerMessage("a literal");
     }
     if (inner.kind === "RefExpression") {
@@ -53634,8 +54945,11 @@ var TypeChecker = class _TypeChecker {
       if (shape2?.chain[0] === "ref_to" || shape2?.chain[0] === "reference_to") {
         return notRefMessage(describeReferenceShape(shape2));
       }
-      if (integerLike(shape2, inner))
+      const integer = integerElement(shape2, inner);
+      if (integer === "ok")
         return false;
+      if (integer === "refuse")
+        return true;
       return pointerMessage(shape2 !== void 0 && shape2.chain.length > 0 ? describeReferenceShape(shape2) : "a value");
     }
     if (inner.kind === "VariableExpression") {
@@ -53648,13 +54962,19 @@ var TypeChecker = class _TypeChecker {
       if (shape2?.chain[0] === "ref_to" || shape2?.chain[0] === "reference_to") {
         return notRefMessage(describeReferenceShape(shape2));
       }
-      if (integerLike(shape2, inner))
+      const integer = integerElement(shape2, inner);
+      if (integer === "ok")
         return false;
+      if (integer === "refuse")
+        return true;
       return pointerMessage(shape2 !== void 0 ? describeReferenceShape(shape2) : "a value");
     }
     if (inner.kind === "UnaryExpression" || inner.kind === "BinaryExpression") {
-      if (integerLike(void 0, inner))
+      const integer = integerElement(void 0, inner);
+      if (integer === "ok")
         return false;
+      if (integer === "refuse")
+        return true;
       return pointerMessage("a value");
     }
     return false;
@@ -53877,6 +55197,12 @@ var TypeChecker = class _TypeChecker {
     }
     if (this.relaxedEnumConversion(targetType, valueType, value))
       return;
+    const structCopy = this.structBaseCopy(typeName(targetType), typeName(valueType));
+    if (structCopy !== void 0) {
+      value.structCopyFrom = structCopy.from;
+      value.structCopyTo = structCopy.to;
+      return;
+    }
     const related = this.structRelation(typeName(targetType), typeName(valueType));
     if (related !== void 0) {
       this.addError(`Cannot assign ${typeName(valueType)} to ${typeName(targetType)}: ${related}`, value.sourceSpan.startLine, value.sourceSpan.startCol, value.sourceSpan.file);
@@ -54056,6 +55382,15 @@ var TypeChecker = class _TypeChecker {
     }
     return ELEMENTARY_TYPES[base] ?? type;
   }
+  /** Whether interface `name` or one it extends comes from a library archive. */
+  interfaceFromLibrary(name, depth = 0) {
+    const itf = this.interfaceNamed(name);
+    if (itf === void 0 || depth > 32)
+      return false;
+    if (itf.library !== void 0)
+      return true;
+    return (itf.extends ?? []).some((base) => this.interfaceFromLibrary(base, depth + 1));
+  }
   /** The interface this compile declares under `name`, or as a bare alias of its emitted name. */
   interfaceNamed(name) {
     const upper = name.toUpperCase();
@@ -54150,6 +55485,12 @@ var TypeChecker = class _TypeChecker {
         return;
       source = this.currentFBName;
     } else if (valueType.typeKind === "reference") {
+      const ref = valueType;
+      if (!ref.isImplicitDeref) {
+        this.addError(`Cannot assign ${typeName(ref)} to ${target}`, value.sourceSpan.startLine, value.sourceSpan.startCol, value.sourceSpan.file);
+        return;
+      }
+      this.checkInterfaceValue(target, ref.referencedType, value);
       return;
     } else {
       source = typeName(valueType);
@@ -54286,6 +55627,19 @@ var TypeChecker = class _TypeChecker {
     this.addError(this.featureMessage(FEATURES.interface_zero, `Assigning 0 to interface ${target}`), value.sourceSpan.startLine, value.sourceSpan.startCol, value.sourceSpan.file);
   }
   /**
+   * A derived STRUCT stored in its base STRUCT (feature struct_extends):
+   * the canonical type names to copy the base fields between; undefined for
+   * any other pair.
+   */
+  structBaseCopy(targetName, sourceName) {
+    const target = this.aliasTarget(targetName).toUpperCase();
+    const source = this.aliasTarget(sourceName).toUpperCase();
+    if (target === source || !this.structExtendsAny(source, target)) {
+      return void 0;
+    }
+    return { from: source, to: target };
+  }
+  /**
    * Why a value of STRUCT `source` cannot be stored in STRUCT `target` when one
    * extends the other (IEC 61131-3 6.4.4.6: only the same type); else undefined.
    */
@@ -54303,9 +55657,9 @@ var TypeChecker = class _TypeChecker {
    * a library's recorded base (`TYPE LB EXTENDS LS` in an archive).
    */
   structExtendsAny(derived, base) {
-    const target = base.toUpperCase();
+    const target = this.aliasTarget(base).toUpperCase();
     const seen = /* @__PURE__ */ new Set();
-    let current = derived.toUpperCase();
+    let current = this.aliasTarget(derived).toUpperCase();
     for (; ; ) {
       if (seen.has(current))
         return false;
@@ -54318,7 +55672,7 @@ var TypeChecker = class _TypeChecker {
       }
       if (next === void 0)
         return false;
-      current = next.toUpperCase();
+      current = this.aliasTarget(next).toUpperCase();
       if (current === target)
         return true;
     }
@@ -54385,7 +55739,7 @@ var TypeChecker = class _TypeChecker {
       if (seen.has(upper))
         return current;
       seen.add(upper);
-      const def = this.ast?.types.find((t) => t.name.toUpperCase() === upper)?.definition;
+      const def = this.ast?.types.find((t) => t.name.toUpperCase() === upper)?.definition ?? this.libraryAliasDefinition(upper);
       if (def?.kind !== "TypeReference" || def.arrayDimensions !== void 0 || (def.referenceKind ?? "none") !== "none") {
         return current;
       }
@@ -54478,9 +55832,23 @@ var TypeChecker = class _TypeChecker {
     return this.ast?.types.some((t) => t.name.toUpperCase() === upper && t.definition.kind === "StructDefinition") ?? false;
   }
   /**
-   * An argument of one STRUCT type bound to a VAR_INPUT or VAR_IN_OUT of
-   * another (aliases name the same type). Only STRUCTs this compile declares.
+   * Two distinct enumeration types (through aliases, source or library) in a
+   * parameter/variable pair, as names to report; undefined for the same
+   * enumeration or anything else.
    */
+  differentEnumAssignment(paramType, argType) {
+    if ((paramType.referenceKind ?? "none") !== "none" || paramType.arrayDimensions !== void 0 || (argType.referenceKind ?? "none") !== "none" || argType.arrayDimensions !== void 0) {
+      return void 0;
+    }
+    const param = this.resolveNamedType(paramType.name);
+    const arg = this.resolveNamedType(argType.name);
+    if (param?.typeKind !== "enum" || arg?.typeKind !== "enum") {
+      return void 0;
+    }
+    const paramName = typeName(param).toUpperCase();
+    const argName = typeName(arg).toUpperCase();
+    return paramName === argName ? void 0 : { param: paramName, arg: argName };
+  }
   /**
    * An enumeration value bound to an input of another type (an integer, or
    * another enumeration), or a value of another type bound to an enumeration
@@ -54522,6 +55890,10 @@ var TypeChecker = class _TypeChecker {
       this.addError(`Cannot assign ${typeName(valueType)} to parameter '${input.name}' of type ${typeName(paramType)}`, arg.value.sourceSpan.startLine, arg.value.sourceSpan.startCol, arg.value.sourceSpan.file);
     });
   }
+  /**
+   * An argument of one STRUCT type bound to a VAR_INPUT or VAR_IN_OUT of
+   * another (aliases name the same type). Only STRUCTs this compile declares.
+   */
   validateStructArguments(inputs, args, binding) {
     if (!inputs)
       return;
@@ -54550,6 +55922,14 @@ var TypeChecker = class _TypeChecker {
       }
       const isStruct = (name) => this.isStructType(name) || this.isLibraryStructType(name);
       if (!isStruct(this.aliasTarget(source)) || !isStruct(this.aliasTarget(target))) {
+        return;
+      }
+      const structCopy = this.structBaseCopy(target, source);
+      if (structCopy !== void 0) {
+        arg.value.structCopyFrom = structCopy.from;
+        arg.value.structCopyTo = structCopy.to;
+        if (input.inOut)
+          arg.inOutCopy = true;
         return;
       }
       const related = this.structRelation(target, source);
@@ -54625,7 +56005,7 @@ var TypeChecker = class _TypeChecker {
     if (want === void 0 || want.dims.some((d) => d === null)) {
       return void 0;
     }
-    const declared = this.accessedType(source, scope);
+    const declared = this.accessedDeclaredType(source, scope);
     if (declared === void 0)
       return void 0;
     const kind = declared.referenceKind ?? "none";
@@ -54837,7 +56217,7 @@ var TypeChecker = class _TypeChecker {
       }
     }
     const valueType = value.resolvedType ?? this.resolveExprType(value, scope);
-    if (valueType === void 0 || valueType.typeKind === "enum")
+    if (valueType === void 0)
       return;
     const targetType = this.resolveNamedType(input.type.name);
     if (targetType === void 0)
@@ -54883,6 +56263,10 @@ var TypeChecker = class _TypeChecker {
         }
       }
     }
+    if (input.readOnly === true) {
+      this.validateReadOnlyInOutArgument(input, arg, scope);
+      return;
+    }
     if (input.library === true && !this.strict && hasFeature(this.features, FEATURES.library_inout_arguments) && (input.type.referenceKind ?? "none") === "none" && this.libraryInOutNeedsTemp(value, scope)) {
       arg.inOutTemp = true;
       this.validateLibraryInOutTemp(input, value, scope);
@@ -54911,12 +56295,12 @@ var TypeChecker = class _TypeChecker {
       return;
     const upper = value.name.toUpperCase();
     const sym = upper === "THIS" || upper === "SUPER" ? this.selfAccessSymbol(value) : scope.lookup(value.name);
-    if (!sym) {
-      if (value.resolvedType?.typeKind === "enum")
-        fail("an enumeration value");
+    const enumValue = value.typedLiteral === true || value.enumType !== void 0 || sym?.kind === "enumValue" || sym?.kind === "type" && value.fieldAccess.length === 1 && value.resolvedType?.typeKind === "enum";
+    if (enumValue) {
+      fail("an enumeration value");
       return;
     }
-    if (sym.kind !== "variable")
+    if (!sym || sym.kind !== "variable")
       return;
     if (sym.isInput && !sym.isGlobal && !sym.isExternal && sym.declaration?.type.referenceKind !== "reference_to") {
       const inputType = sym.declaration?.type;
@@ -54932,6 +56316,11 @@ var TypeChecker = class _TypeChecker {
     const argType = this.hasMemberAccess(value) ? resolveAccessType(declared.type, value, this.memberOrPropertyLookup) : declared.type;
     if (!argType)
       return;
+    const enumMismatch = this.differentEnumAssignment(input.type, argType);
+    if (enumMismatch !== void 0) {
+      this.addError(`Cannot assign ${enumMismatch.arg} to parameter '${input.name}' of type ${enumMismatch.param}`, value.sourceSpan.startLine, value.sourceSpan.startCol, value.sourceSpan.file);
+      return;
+    }
     this.refuseArrayBinding(`VAR_IN_OUT '${input.name}'`, input.type, value, scope, true);
     if (this.stringElementLengthsDiffer(input.type, argType)) {
       arg.inOutCopy = true;
@@ -54949,6 +56338,13 @@ var TypeChecker = class _TypeChecker {
       return;
     if (this.checkPointerInOut(input, argType, value))
       return;
+    const structCopy = this.structBaseCopy(input.type.name, argType.name);
+    if (structCopy !== void 0) {
+      value.structCopyFrom = structCopy.from;
+      value.structCopyTo = structCopy.to;
+      arg.inOutCopy = true;
+      return;
+    }
     const mismatch = this.inOutTypeMismatch(
       input.type,
       argType,
@@ -54976,6 +56372,170 @@ var TypeChecker = class _TypeChecker {
     }
     this.inOutDiagnostic(`VAR_IN_OUT '${input.name}' of type ${mismatch.param} is bound to a variable of type ${mismatch.arg}`, "it is passed by copy-in / copy-out, not by reference", value);
     arg.inOutCopy = true;
+  }
+  /**
+   * A VAR_IN_OUT CONSTANT is read-only: the caller's variable binds by
+   * reference when it has the parameter's type, and anything else (a literal,
+   * an expression, a constant, another type) is copied into a temporary for
+   * the call without any copy-back.
+   */
+  validateReadOnlyInOutArgument(input, arg, scope) {
+    if (input.library === true && !hasFeature(this.features, FEATURES.var_in_out_constant)) {
+      const span = arg.value.sourceSpan;
+      this.addError(this.featureMessage(FEATURES.var_in_out_constant, "VAR_IN_OUT CONSTANT"), span.startLine, span.startCol, span.file);
+      return;
+    }
+    const value = arg.value;
+    const byTemp = () => {
+      arg.inOutTemp = true;
+      delete arg.inOutCopy;
+      delete arg.inOutBindsTarget;
+      this.validateReadOnlyInOutTemp(input, value, scope);
+    };
+    if (value.kind !== "VariableExpression") {
+      byTemp();
+      return;
+    }
+    const steps = value.accessChain?.map((s) => s.kind === "field" ? s.name : "") ?? value.fieldAccess;
+    if (/^\d+$/.test(steps[steps.length - 1] ?? "")) {
+      byTemp();
+      return;
+    }
+    if (this.hidesGlobalAsOwnProperty(value)) {
+      byTemp();
+      return;
+    }
+    const upper = value.name.toUpperCase();
+    const sym = upper === "THIS" || upper === "SUPER" ? this.selfAccessSymbol(value) : scope.lookup(value.name);
+    if (sym === void 0) {
+      if (value.resolvedType?.typeKind === "enum")
+        byTemp();
+      return;
+    }
+    if (sym.kind !== "variable") {
+      byTemp();
+      return;
+    }
+    const constant2 = this.writeTargetInfo(value, scope);
+    if (constant2 !== void 0 && constant2.readOnlyInOut !== true) {
+      byTemp();
+      return;
+    }
+    const declared = sym.declaration;
+    if (!declared) {
+      byTemp();
+      return;
+    }
+    const argType = this.hasMemberAccess(value) ? resolveAccessType(declared.type, value, this.memberOrPropertyLookup) : declared.type;
+    if (!argType) {
+      byTemp();
+      return;
+    }
+    const errorsBefore = this.errors.length;
+    this.refuseArrayBinding(`VAR_IN_OUT '${input.name}'`, input.type, value, scope, true);
+    if (this.errors.length > errorsBefore)
+      return;
+    if (value.structCopyFrom !== void 0 && value.structCopyTo !== void 0) {
+      byTemp();
+      return;
+    }
+    if ((input.type.referenceKind ?? "none") !== "none" || (argType.referenceKind ?? "none") !== "none" || this.stringElementLengthsDiffer(input.type, argType)) {
+      byTemp();
+      return;
+    }
+    const mismatch = this.inOutTypeMismatch(input.type, argType, input.fromLibrary === true, this.hasMemberAccess(value) || this.symbolTables.globalScope.definedByLibrary(value.name));
+    if (mismatch === void 0) {
+      delete value.inOutPointee;
+      const base = this.aliasBase(argType.name).toUpperCase();
+      if (this.endsWithDereference(value) && argType.arrayDimensions === void 0 && (argType.name.toUpperCase() === base && ELEMENTARY_TYPES[base] !== void 0 || this.resolveNamedType(argType.name).typeKind === "enum")) {
+        value.inOutPointee = true;
+      }
+      return;
+    }
+    byTemp();
+  }
+  /** Type-check a value passed to a VAR_IN_OUT CONSTANT through a temporary. */
+  validateReadOnlyInOutTemp(input, value, scope) {
+    const literal2 = unparenthesized(value);
+    if (literal2.kind === "ArrayLiteralExpression" && (input.type.referenceKind ?? "none") === "none") {
+      this.validateReadOnlyArrayLiteral(input, literal2, scope);
+    }
+    const valueType = value.resolvedType ?? this.resolveExprType(value, scope);
+    const targetType = this.resolveNamedType(input.type.name);
+    if (valueType !== void 0 && targetType !== void 0 && this.isStructType(this.aliasTarget(input.type.name)) && this.isStructType(this.aliasTarget(typeName(valueType)))) {
+      return;
+    }
+    this.validateLibraryInOutTemp(input, value, scope);
+  }
+  /** Validate an array literal passed to a read-only in-out: its shape and elements. */
+  validateReadOnlyArrayLiteral(input, list, scope) {
+    const validate = (type, lst) => {
+      const shape2 = this.bindingShapeOf(type);
+      if (shape2?.kind !== "array")
+        return;
+      const span = lst.sourceSpan;
+      if (shape2.dims === void 0) {
+        if (lst.elements.length === 0 || lst.fill === true || lst.fillRest !== void 0) {
+          this.addError(`VAR_IN_OUT '${input.name}' cannot take this array literal: an ARRAY[*] parameter has no fixed bounds; store the values in an array variable first`, span.startLine, span.startCol, span.file);
+          return;
+        }
+      }
+      if (shape2.dims !== void 0 && shape2.dims.length > 0) {
+        const capacity = shape2.dims[0].end - shape2.dims[0].start + 1;
+        if (lst.fill !== true && lst.fillRest === void 0 && lst.elements.length > capacity) {
+          this.addError(`VAR_IN_OUT '${input.name}' cannot take an array literal with ${lst.elements.length} elements: the parameter has ${capacity}`, span.startLine, span.startCol, span.file);
+          return;
+        }
+      }
+      const element = this.initializerElementType(type) ?? (shape2.base === void 0 ? void 0 : {
+        name: shape2.base,
+        referenceKind: shape2.chain[0] ?? "none",
+        ...shape2.chain.length > 1 ? { referenceChain: [...shape2.chain] } : {},
+        ...input.type.elementMaxLength !== void 0 ? { maxLength: input.type.elementMaxLength } : {}
+      });
+      if (element === void 0)
+        return;
+      const elementShape = this.bindingShapeOf(element);
+      const nestedType = shape2.dims !== void 0 && shape2.dims.length > 1 ? {
+        name: `__INLINE_ARRAY_${shape2.base ?? type.name}`,
+        referenceKind: "none",
+        arrayDimensions: shape2.dims.slice(1).map((d) => ({ ...d })),
+        elementTypeName: shape2.base ?? type.elementTypeName ?? element.name,
+        ...shape2.chain.length > 0 ? { elementReferenceChain: [...shape2.chain] } : {},
+        ...input.type.elementMaxLength !== void 0 ? { elementMaxLength: input.type.elementMaxLength } : {}
+      } : elementShape?.kind === "array" ? element : void 0;
+      const validateElement = (e) => {
+        const targetType = this.accessTypeToIECType(element);
+        const valueType = this.resolveExprType(e, scope);
+        if (targetType === void 0)
+          return;
+        const target = {
+          kind: "VariableExpression",
+          sourceSpan: e.sourceSpan,
+          name: input.name,
+          subscripts: [],
+          fieldAccess: [],
+          isDereference: false,
+          resolvedType: targetType
+        };
+        this.validateAssignment(targetType, valueType, target, e);
+      };
+      for (const e of lst.elements) {
+        if (e.kind === "ArrayLiteralExpression") {
+          if (nestedType !== void 0) {
+            validate(nestedType, e);
+          } else {
+            const es = e.sourceSpan;
+            this.addError(`Cannot assign an ARRAY literal to a scalar element of VAR_IN_OUT '${input.name}'`, es.startLine, es.startCol, es.file);
+          }
+          continue;
+        }
+        validateElement(e);
+      }
+      if (lst.fillRest !== void 0)
+        validateElement(lst.fillRest);
+    };
+    validate(input.type, list);
   }
   /**
    * A VAR_IN_OUT REFERENCE TO T given a reference or a pointer: a REFERENCE TO
@@ -55508,6 +57068,9 @@ var TypeChecker = class _TypeChecker {
     }
     if (name === "ADR" && this.readOnlyConstantAddresses.has(expr))
       return;
+    if (name === "ADR" && this.writeTargetInfo(args[0].value, scope)?.readOnlyInOut === true) {
+      return;
+    }
     this.refuseConstantAddress(args[0].value, `${name}()`, scope);
   }
   /** `ADR(kc)`, `REF_LINK(kc)` and `REF(kc)` anywhere in initial value `value`. */
@@ -55833,11 +57396,15 @@ var TypeChecker = class _TypeChecker {
       output: b.blockType === "VAR_OUTPUT"
     }))));
   }
-  /** A named input assignment `o := v` bound to a VAR_OUTPUT: outputs are captured with `=>`. */
+  /**
+   * A named input assignment `o := v` bound to a VAR_OUTPUT: outputs are
+   * captured with `=>`. An omitted `Q :=` / `Q := ,` is an unconnected output.
+   */
   refuseNamedOutputInputs(outputs, args, omitted) {
     for (const arg of [...args, ...omitted ?? []]) {
-      if (arg.name === void 0 || arg.isOutput)
+      if (arg.name === void 0 || arg.isOutput || arg.omitted === true) {
         continue;
+      }
       const upper = arg.name.toUpperCase();
       if (upper === "EN" || upper === "ENO" || !outputs.has(upper))
         continue;
@@ -56041,9 +57608,10 @@ var TypeChecker = class _TypeChecker {
    * C++ conversion is an error. True when reported.
    */
   checkArrayValue(input, target, value, scope) {
-    if ((target.referenceKind ?? "none") !== "none")
+    const targetType = (target.referenceKind ?? "none") === "reference_to" && (target.referenceChain?.length ?? 1) === 1 ? dereferenced(target) : target;
+    if ((targetType.referenceKind ?? "none") !== "none")
       return false;
-    const expected = this.bindingShapeOf(target);
+    const expected = this.bindingShapeOf(targetType);
     if (expected?.kind !== "array" || expected.dims === void 0)
       return false;
     let arg;
@@ -56059,14 +57627,17 @@ var TypeChecker = class _TypeChecker {
     } else {
       if (bare2.kind !== "VariableExpression")
         return false;
-      arg = this.accessedType(bare2, scope);
+      arg = this.accessedDeclaredType(bare2, scope);
     }
     if (arg === void 0)
       return false;
-    const levels = arg.referenceChain ?? [arg.referenceKind ?? "none"];
+    const valueType = (arg.referenceKind ?? "none") === "reference_to" && (arg.referenceChain?.length ?? 1) === 1 && this.bindingShapeOf(dereferenced(arg))?.kind === "array" ? dereferenced(arg) : arg;
+    const levels = valueType.referenceChain ?? [
+      valueType.referenceKind ?? "none"
+    ];
     if (levels.some((k) => k !== "none"))
       return false;
-    const actual = this.bindingShapeOf(arg);
+    const actual = this.bindingShapeOf(valueType);
     if (actual?.kind !== "array" || actual.dims === void 0)
       return false;
     const describe = (shape2) => `ARRAY[${shape2.dims.map((d) => `${d.start}..${d.end}`).join(", ")}] OF ${describeReferenceShape({ chain: shape2.chain, base: shape2.base })}`;
@@ -56076,10 +57647,13 @@ var TypeChecker = class _TypeChecker {
     const same = actual.chain.join(" ") === expected.chain.join(" ") && tBase === vBase;
     if (dims && same)
       return false;
+    const tEnum = this.resolveNamedType(tBase);
+    const vEnum = this.resolveNamedType(vBase);
+    const distinctEnums = tEnum.typeKind === "enum" && vEnum.typeKind === "enum" && typeName(tEnum).toUpperCase() !== typeName(vEnum).toUpperCase();
     if (dims && !throughDereference && this.strict && actual.chain.length === 0 && expected.chain.length === 0 && strictIsExactWidening(vBase, tBase)) {
       return false;
     }
-    let error5 = !dims || this.strict || throughDereference && !same;
+    let error5 = !dims || this.strict || distinctEnums || throughDereference && !same;
     if (!error5) {
       const t = ELEMENTARY_TYPES[tBase];
       const v = ELEMENTARY_TYPES[vBase];
@@ -56511,7 +58085,20 @@ var TypeChecker = class _TypeChecker {
     if (ltimeIntoTime)
       this.ltimeCaptures.add(output);
     this.syntheticOutputs.add(output);
+    const pointerCapture = this.checkIntegerCaptureIntoPointer(value, paramType, scope);
+    if (pointerCapture === "refused")
+      return;
+    if (pointerCapture === "wide") {
+      arg.inOutCopy = true;
+      return;
+    }
     this.validateAssignment(boundType, paramType, value, output);
+    const captureCopy = this.structBaseCopy(typeName(boundType), paramType === void 0 ? "" : typeName(paramType));
+    if (captureCopy !== void 0) {
+      value.structCaptureFrom = captureCopy.from;
+      value.structCaptureTo = captureCopy.to;
+      arg.inOutCopy = true;
+    }
     if (ltimeIntoTime && !this.strict && !this.inOutErrors) {
       arg.ltimeIntoTime = true;
       arg.inOutCopy = true;
@@ -57378,8 +58965,7 @@ var TypeChecker = class _TypeChecker {
       const input = binding !== void 0 ? binding.get(arg)?.input : argName === void 0 ? inputs[i] : inputs.find((p) => p.name.toUpperCase() === argName);
       if (!input || input.inOut)
         return;
-      const inputShape = this.referenceShapeOfType(input.type);
-      const expanded = inputShape !== void 0 && inputShape.chain.length === 0 ? this.aliasExpandedShape(inputShape) : inputShape;
+      const expanded = this.pointerShapeOfType(input.type);
       const level = expanded?.chain[0];
       if (level !== "pointer_to" && level !== "ref_to" && !this.isPointerAlias(input.type)) {
         return;
@@ -57404,8 +58990,8 @@ var TypeChecker = class _TypeChecker {
       if (level === "ref_to" && this.refuseValueIntoRefToArgument(input, arg.value, scope)) {
         return;
       }
-      if (isUntypedZero(arg.value) || // A function result, conversion or dereference of an integer too
-      !this.isIntegerValue(arg.value, scope) && this.integerValueBase(arg.value, scope) === void 0) {
+      if (isUntypedZero(arg.value) || // A function result, conversion, dereference or difference of addresses too
+      !this.isAddressDifference(arg.value) && !this.isIntegerValue(arg.value, scope) && this.integerValueBase(arg.value, scope) === void 0) {
         return;
       }
       this.addError(level === "ref_to" ? `An integer cannot be passed to the REF_TO input '${input.name}'; pass REF(...) or 0` : `An integer cannot be passed to the POINTER TO input '${input.name}'; pass an address (ADR) or 0`, arg.value.sourceSpan.startLine, arg.value.sourceSpan.startCol, arg.value.sourceSpan.file);
@@ -57443,7 +59029,7 @@ var TypeChecker = class _TypeChecker {
     }
     const others = selected.others.filter((o) => !isUntypedZero(o));
     if (others.length > 0) {
-      if (others.some((o) => this.isIntegerValue(o, scope) || this.integerValueBase(o, scope) !== void 0)) {
+      if (others.some((o) => this.isAddressDifference(o) || this.isIntegerValue(o, scope) || this.integerValueBase(o, scope) !== void 0)) {
         this.addError(`'${name}' selects an address or an integer: an integer cannot be passed to the ${levelText} input '${input.name}'; select addresses (ADR) only`, span.startLine, span.startCol, span.file);
         this.refusedSelections.add(selection);
       }
@@ -57532,7 +59118,7 @@ var TypeChecker = class _TypeChecker {
           return false;
         if (this.isPointerAlias(type))
           return false;
-        const base = canonicalElementaryName(this.aliasBase(type.name));
+        const base = canonicalElementaryName(this.subrangeBase(this.aliasBase(type.name)));
         return INTEGER_STORAGE[base] !== void 0 || XWORD_NAMES.includes(base);
       }
       default:
@@ -57690,23 +59276,19 @@ var TypeChecker = class _TypeChecker {
   }
   /**
    * `p := i + 4` or `p := ADR(a) - ADR(b)`: an integer narrower than an
-   * address, or a byte count, stored into a POINTER TO (or its alias). C++
-   * converts it, so a warning by default, an error under iec-3 and --strict.
-   * A 64-bit integer (`p := lw`) may hold an address and is accepted (true,
-   * with no narrowing warning to the target's type).
+   * address, or a byte count, stored into a POINTER TO (or its alias) is an
+   * error in every dialect. A 64-bit integer (`p := lw`) may hold an address
+   * and is accepted (true, with no narrowing warning to the target's type).
    */
-  warnIntegerIntoPointer(target, value, scope) {
+  refuseIntegerIntoPointer(target, value, scope) {
     const alias = this.isPointerAliasTarget(target, scope);
-    const shape2 = this.declaredReferenceShape(target, scope);
+    const shape2 = this.pointerTargetShape(target, scope);
     if (shape2?.chain[0] !== "pointer_to" && !alias)
       return false;
     if (isUntypedZero(value))
       return false;
     if (this.refusedSelections.has(unparenthesized(value)))
       return true;
-    if (!alias && (shape2?.chain.length !== 1 || ELEMENTARY_TYPES[canonicalElementaryName(this.aliasBase(shape2.base))] === void 0)) {
-      return false;
-    }
     const difference2 = this.isAddressDifference(value);
     const integer = difference2 ? void 0 : this.storedIntegerBase(value, scope);
     if (!difference2 && integer === void 0)
@@ -57716,12 +59298,30 @@ var TypeChecker = class _TypeChecker {
       return true;
     }
     const message = difference2 ? "A difference of two addresses is a byte count, not an address; a POINTER TO takes ADR(...), another pointer or 0" : "An integer is not an address; a POINTER TO takes ADR(...), another pointer or 0";
-    if (this.strict || this.inOutErrors) {
-      this.addError(message, span.startLine, span.startCol, span.file);
-    } else {
-      this.addWarning(message, span.startLine, span.startCol, span.file);
-    }
+    this.addError(message, span.startLine, span.startCol, span.file);
     return true;
+  }
+  /**
+   * An integer (or address difference type) output captured with `=>` into a
+   * POINTER TO target: a narrow one is refused, a 64-bit one is accepted and
+   * skips the scalar assignment check.
+   */
+  checkIntegerCaptureIntoPointer(target, sourceType, scope) {
+    if (sourceType?.typeKind !== "elementary")
+      return "none";
+    const alias = this.isPointerAliasTarget(target, scope);
+    const shape2 = this.pointerTargetShape(target, scope);
+    if (shape2?.chain[0] !== "pointer_to" && !alias)
+      return "none";
+    const base = canonicalElementaryName(this.subrangeBase(this.aliasBase(sourceType.name)));
+    if (INTEGER_STORAGE[base] === void 0 && !XWORD_NAMES.includes(base) && base !== "PVOID") {
+      return "none";
+    }
+    if (addressFit(base, []) === "wide" || XWORD_NAMES.includes(base) || base === "PVOID") {
+      return "wide";
+    }
+    this.addError("An integer is not an address; a POINTER TO takes ADR(...), another pointer or 0", target.sourceSpan.startLine, target.sourceSpan.startCol, target.sourceSpan.file);
+    return "refused";
   }
   /**
    * `p := s` or `pp^ := t` into a POINTER TO alias (`TYPE PI : POINTER TO
@@ -57772,7 +59372,7 @@ var TypeChecker = class _TypeChecker {
     const t = value.resolvedType;
     if (t?.typeKind !== "elementary")
       return void 0;
-    const base = canonicalElementaryName(this.aliasBase(t.name));
+    const base = canonicalElementaryName(this.subrangeBase(this.aliasBase(t.name)));
     return INTEGER_STORAGE[base] !== void 0 || XWORD_NAMES.includes(base) ? base : void 0;
   }
   /**
@@ -57798,7 +59398,7 @@ var TypeChecker = class _TypeChecker {
     const t = value.resolvedType;
     if (t?.typeKind !== "elementary")
       return void 0;
-    const name = canonicalElementaryName(this.aliasBase(t.name));
+    const name = canonicalElementaryName(this.subrangeBase(this.aliasBase(t.name)));
     return INTEGER_STORAGE[name] !== void 0 || XWORD_NAMES.includes(name) ? name : void 0;
   }
   /** `target` is a variable or member declared with a POINTER TO alias of this unit (`p : PINT`). */
@@ -58597,6 +60197,34 @@ var TypeChecker = class _TypeChecker {
       arrayKey: this.arrayStorageIdentityFromType(type) ?? display
     };
   }
+  /** A POINTER TO shape, inline `POINTER TO ARRAY[...]` and TYPE aliases included. */
+  pointerShapeOfType(type) {
+    if (type.referenceKind === "pointer_to") {
+      return this.referenceArrayShape(type) ?? referenceShapeOf(type) ?? void 0;
+    }
+    const shape2 = this.referenceShapeOfType(type);
+    if (shape2 === void 0)
+      return void 0;
+    return shape2.chain.length === 0 ? this.aliasExpandedShape(shape2) : shape2;
+  }
+  /** A store target's POINTER TO shape, inline pointer arrays and aliases included. */
+  pointerTargetShape(target, scope) {
+    const shape2 = this.declaredReferenceShape(target, scope);
+    if (shape2?.chain[0] === "pointer_to")
+      return shape2;
+    if (shape2 !== void 0 && shape2.chain.length === 0) {
+      const expanded = this.aliasExpandedShape(shape2);
+      if (expanded.chain[0] === "pointer_to")
+        return expanded;
+    }
+    const declared = this.storeTargetDeclaredType(target, scope);
+    if (declared !== void 0) {
+      const fromType = this.pointerShapeOfType(declared);
+      if (fromType?.chain[0] === "pointer_to")
+        return fromType;
+    }
+    return shape2;
+  }
   /**
    * The reference shape of an inline `REF_TO ARRAY[...] OF T` or of a TYPE
    * alias of one: chain ref_to and an ARRAY key, or undefined otherwise.
@@ -59062,6 +60690,7 @@ var TypeChecker = class _TypeChecker {
             name: p.name,
             type: declared,
             inOut: p.isInOut === true,
+            ...p.isInOut === true && isInOutConstantSymbol(p) ? { readOnly: true } : {},
             lengthUnrecorded: true,
             fromLibrary: fn.stringLengthsRecorded !== true,
             library: true
@@ -59119,6 +60748,7 @@ var TypeChecker = class _TypeChecker {
                 name: member.name,
                 type,
                 inOut,
+                ...inOut && isInOutConstantSymbol(member) ? { readOnly: true } : {},
                 position: position - 1,
                 fromLibrary: base.stringLengthsRecorded !== true && base.inOutLengthsRecovered !== true,
                 library: true
@@ -59148,6 +60778,7 @@ var TypeChecker = class _TypeChecker {
                 name,
                 type: decl.type,
                 inOut: block.blockType === "VAR_IN_OUT",
+                ...block.blockType === "VAR_IN_OUT" && block.isConstant ? { readOnly: true } : {},
                 position: position - 1
               }
             });
@@ -59439,7 +61070,15 @@ var TypeChecker = class _TypeChecker {
       if (convertsLtime)
         this.ltimeCaptures.add(output);
       this.syntheticOutputs.add(output);
+      const pointerCapture = this.checkIntegerCaptureIntoPointer(arg.value, outType, scope);
+      if (pointerCapture !== "none")
+        continue;
       this.validateAssignment(boundType, outType, arg.value, output);
+      const captureCopy = this.structBaseCopy(typeName(boundType), typeName(outType));
+      if (captureCopy !== void 0) {
+        arg.value.structCaptureFrom = captureCopy.from;
+        arg.value.structCaptureTo = captureCopy.to;
+      }
     }
   }
   /** The FB type an instance call invokes: `fb(...)`, `arr[i](...)`, `s.f(...)`. */
@@ -59542,7 +61181,8 @@ var TypeChecker = class _TypeChecker {
     const fromBlocks = (blocks) => blocks.filter((b) => b.blockType === "VAR_INPUT" || b.blockType === "VAR_IN_OUT").flatMap((b) => b.declarations.flatMap((d) => d.names.map((name) => ({
       name,
       type: d.type,
-      inOut: b.blockType === "VAR_IN_OUT"
+      inOut: b.blockType === "VAR_IN_OUT",
+      ...b.blockType === "VAR_IN_OUT" && b.isConstant ? { readOnly: true } : {}
     }))));
     const typeName2 = this.aliasBase(fbTypeName).toUpperCase();
     const program = this.ast?.programs.find((p) => p.name.toUpperCase() === typeName2);
@@ -59588,6 +61228,7 @@ var TypeChecker = class _TypeChecker {
       name: m.name,
       type: m.declaration.type,
       inOut,
+      ...inOut && isInOutConstantSymbol(m) ? { readOnly: true } : {},
       fromLibrary: libraryFb.stringLengthsRecorded !== true && libraryFb.inOutLengthsRecovered !== true,
       library: true
     })));
@@ -59618,6 +61259,7 @@ var TypeChecker = class _TypeChecker {
           name: p.name,
           type,
           inOut: p.isInOut,
+          ...p.isInOut === true && isInOutConstantSymbol(p) ? { readOnly: true } : {},
           lengthUnrecorded: true,
           fromLibrary: fn.stringLengthsRecorded !== true,
           library: true
@@ -59674,6 +61316,7 @@ var TypeChecker = class _TypeChecker {
           name: p.name,
           type,
           inOut: p.isInOut,
+          ...p.isInOut === true && isInOutConstantSymbol(p) ? { readOnly: true } : {},
           lengthUnrecorded: true,
           fromLibrary: fn.stringLengthsRecorded !== true,
           library: true
@@ -59786,7 +61429,7 @@ var TypeChecker = class _TypeChecker {
       if (input.type.arrayDimensions !== void 0)
         return false;
       const upper = input.type.name.toUpperCase();
-      return isStringBase(upper) || ELEMENTARY_TYPES[upper] !== void 0 || this.libraryAliasDefinition(upper) !== void 0;
+      return isStringBase(upper) || ELEMENTARY_TYPES[upper] !== void 0 || this.libraryAliasDefinition(upper) !== void 0 || this.resolveNamedType(input.type.name)?.typeKind === "enum";
     };
     const pointer = (input) => input.inOut && (input.type.referenceKind === "pointer_to" || input.type.referenceKind === "ref_to");
     if (inputs?.some((i) => checked(i) || pointer(i)) !== true) {
@@ -62599,8 +64242,10 @@ var TypeChecker = class _TypeChecker {
     if (!itf || depth > 32)
       return void 0;
     const method = itf.methods.find((m) => m.name.toUpperCase() === methodName.toUpperCase());
-    if (method)
-      return callInputsOfBlocks(method.varBlocks);
+    if (method) {
+      const inputs = callInputsOfBlocks(method.varBlocks);
+      return this.interfaceFromLibrary(typeName2) ? inputs.map((input) => input.readOnly === true && input.library !== true ? { ...input, library: true } : input) : inputs;
+    }
     for (const base of itf.extends ?? []) {
       const found = this.interfaceMethodInputs(base, methodName, depth + 1);
       if (found)
@@ -62748,7 +64393,11 @@ var TypeChecker = class _TypeChecker {
     const actionParams = (method) => method.fromAction === true && !this.strict && hasFeature(this.features, FEATURES.action_arguments) ? this.actionCallParameters(upper) : callParametersOfBlocks(method.varBlocks);
     const local = this.lookupChainMethod(upper, methodName);
     if (typeof local === "object") {
-      return actionParams(local);
+      const params2 = actionParams(local);
+      if (this.interfaceFromLibrary(upper)) {
+        return params2?.map((param) => param.input?.readOnly === true && param.input.library !== true ? { ...param, input: { ...param.input, library: true } } : param);
+      }
+      return params2;
     }
     const prog = this.ast.programs.find((p) => p.name.toUpperCase() === upper);
     if (prog !== void 0) {
@@ -62788,6 +64437,7 @@ var TypeChecker = class _TypeChecker {
                   name,
                   type: decl.type,
                   inOut: block.blockType === "VAR_IN_OUT",
+                  ...block.blockType === "VAR_IN_OUT" && block.isConstant ? { readOnly: true } : {},
                   position: index
                 }
               }
@@ -63895,28 +65545,55 @@ function prepareGlobalLists(ast, enabled, report) {
   const lists = /* @__PURE__ */ new Map();
   const declaredBy = /* @__PURE__ */ new Map();
   const reported = /* @__PURE__ */ new Set();
+  const duplicates = /* @__PURE__ */ new Map();
+  const duplicateQualified = /* @__PURE__ */ new Map();
   const blocks = listBlocks(ast);
   for (const [block, name] of blocks) {
     const key = name.toUpperCase();
     const file = block.sourceSpan.file || void 0;
     let list = lists.get(key);
     if (!list) {
-      list = { name, variables: /* @__PURE__ */ new Map(), file };
+      list = {
+        name,
+        variables: /* @__PURE__ */ new Map(),
+        file,
+        ...block.qualifiedOnly === true ? { qualifiedOnly: true } : {}
+      };
       lists.set(key, list);
-    } else if (list.file !== file) {
-      const dupKey = `${key}\0${file ?? ""}`;
-      if (enabled && !reported.has(dupKey)) {
-        reported.add(dupKey);
-        report({
-          message: `Global variable list '${name}' is declared in both '${list.file ?? "?"}' and '${file ?? "?"}'; give one of them another list name`,
-          span: block.sourceSpan,
-          featureRefusal: false
-        });
+    } else {
+      if (block.qualifiedOnly === true)
+        list.qualifiedOnly = true;
+      if (list.file !== file) {
+        const dupKey = `${key}\0${file ?? ""}`;
+        if (enabled && !reported.has(dupKey)) {
+          reported.add(dupKey);
+          report({
+            message: `Global variable list '${name}' is declared in both '${list.file ?? "?"}' and '${file ?? "?"}'; give one of them another list name`,
+            span: block.sourceSpan,
+            featureRefusal: false
+          });
+        }
       }
     }
     for (const decl of block.declarations) {
       for (const varName of decl.names) {
-        const upper = varName.toUpperCase();
+        const original = decl.listRenames?.[varName.toUpperCase()] ?? varName;
+        const upper = original.toUpperCase();
+        const dupKey = `${key}:${upper}`;
+        const count = (duplicates.get(dupKey) ?? 0) + 1;
+        duplicates.set(dupKey, count);
+        if (block.qualifiedOnly === true)
+          duplicateQualified.set(dupKey, true);
+        if (count > 1) {
+          if (duplicateQualified.get(dupKey) === true) {
+            report({
+              message: `Symbol '${original}' already defined in scope 'global'`,
+              span: decl.sourceSpan,
+              featureRefusal: false
+            });
+          }
+          continue;
+        }
         list.variables.set(upper, varName);
         const owners = declaredBy.get(upper) ?? /* @__PURE__ */ new Set();
         owners.add(list.name.toUpperCase());
@@ -63926,24 +65603,27 @@ function prepareGlobalLists(ast, enabled, report) {
   }
   const ambiguous = /* @__PURE__ */ new Map();
   const clashing = /* @__PURE__ */ new Set();
-  if (!enabled)
-    return { lists, ambiguous, clashing };
-  for (const [upper, owners] of declaredBy) {
-    if (owners.size < 2)
-      continue;
-    ambiguous.set(upper, [...owners].map((o) => lists.get(o)?.name ?? o));
+  if (enabled) {
+    for (const [upper, owners] of declaredBy) {
+      if (owners.size < 2)
+        continue;
+      ambiguous.set(upper, [...owners].map((o) => lists.get(o)?.name ?? o));
+    }
   }
-  if (ambiguous.size === 0)
-    return { lists, ambiguous, clashing };
   const taken = declaredNames3(ast);
   for (const [block, name] of blocks) {
     const list = lists.get(name.toUpperCase());
     for (const decl of block.declarations) {
       decl.names = decl.names.map((varName) => {
-        const upper = varName.toUpperCase();
-        if (!ambiguous.has(upper))
+        const original = decl.listRenames?.[varName.toUpperCase()] ?? varName;
+        if (decl.listRenames?.[varName.toUpperCase()] !== void 0) {
           return varName;
-        const renamed2 = listQualifiedName(name, varName);
+        }
+        const upper = original.toUpperCase();
+        const ambiguousName = enabled && ambiguous.has(upper);
+        if (!ambiguousName && block.qualifiedOnly !== true)
+          return varName;
+        const renamed2 = listQualifiedName(name, original);
         if (taken.has(renamed2)) {
           clashing.add(renamed2);
           report({
@@ -63953,12 +65633,66 @@ function prepareGlobalLists(ast, enabled, report) {
           });
         }
         list?.variables.set(upper, renamed2);
-        decl.listRenames = { ...decl.listRenames, [renamed2]: varName };
+        decl.listRenames = { ...decl.listRenames, [renamed2]: original };
         return renamed2;
       });
     }
   }
   return { lists, ambiguous, clashing };
+}
+function sourceSpelling(sources, span) {
+  if (sources === void 0 || span === void 0)
+    return void 0;
+  const text = sources.get(span.file ?? "");
+  if (text === void 0)
+    return void 0;
+  const lines = text.split(/\r?\n/);
+  const line = lines[span.startLine - 1];
+  if (line === void 0)
+    return void 0;
+  const spelling = line.slice(span.startCol - 1, span.endCol).trim();
+  return isGlobalListName(spelling) ? spelling : void 0;
+}
+function renameQualifiedOnlyGlobals(ast, sources) {
+  const diagnostics = [];
+  const seen = /* @__PURE__ */ new Set();
+  const used = /* @__PURE__ */ new Set();
+  for (const block of ast.globalVarBlocks) {
+    if (block.blockType !== "VAR_GLOBAL" || block.qualifiedOnly !== true) {
+      continue;
+    }
+    const listName = block.globalListName;
+    if (listName === void 0 || !isGlobalListName(listName)) {
+      diagnostics.push({
+        message: `The global variable list '${listName ?? ""}' uses {attribute 'qualified_only'} but its list name is not an identifier; set a valid name with --global-list <file>=<name> or the globalListName option`,
+        span: block.sourceSpan,
+        featureRefusal: false
+      });
+      continue;
+    }
+    for (const decl of block.declarations) {
+      const names = [];
+      decl.names.forEach((varName, index) => {
+        if (decl.listRenames?.[varName.toUpperCase()] !== void 0) {
+          names.push(varName);
+          return;
+        }
+        const key = `${listName.toUpperCase()}:${varName.toUpperCase()}`;
+        seen.add(key);
+        const base = listQualifiedName(listName, varName);
+        let renamed2 = base;
+        for (let n = 2; used.has(renamed2); n++) {
+          renamed2 = `${base}__${n}`;
+        }
+        used.add(renamed2);
+        const spelling = sourceSpelling(sources, decl.nameSpans?.[index]) ?? varName;
+        decl.listRenames = { ...decl.listRenames, [renamed2]: spelling };
+        names.push(renamed2);
+      });
+      decl.names = names;
+    }
+  }
+  return diagnostics;
 }
 function recoverGlobalLists(ast) {
   const lists = /* @__PURE__ */ new Map();
@@ -63970,9 +65704,12 @@ function recoverGlobalLists(ast) {
       list = {
         name,
         variables: /* @__PURE__ */ new Map(),
-        file: block.sourceSpan.file || void 0
+        file: block.sourceSpan.file || void 0,
+        ...block.qualifiedOnly === true ? { qualifiedOnly: true } : {}
       };
       lists.set(key, list);
+    } else if (block.qualifiedOnly === true) {
+      list.qualifiedOnly = true;
     }
     for (const decl of block.declarations) {
       for (const varName of decl.names) {
@@ -64040,9 +65777,20 @@ var GlobalListResolver = class {
       featureRefusal: false
     });
   }
-  /** Report a VAR_EXTERNAL of a name two or more lists declare. */
+  /** Report a VAR_EXTERNAL of a name a list declares only qualified or two lists declare. */
   checkExternal(name, span) {
-    const owners = this.lists.ambiguous.get(name.toUpperCase());
+    const upper = name.toUpperCase();
+    for (const list of this.lists.lists.values()) {
+      if (list.qualifiedOnly !== true || !list.variables.has(upper))
+        continue;
+      this.report({
+        message: `VAR_EXTERNAL '${name}' names a variable of qualified-only global variable list '${list.name}'; access it as ${list.name}.${name} instead`,
+        span,
+        featureRefusal: false
+      });
+      return;
+    }
+    const owners = this.lists.ambiguous.get(upper);
     if (!owners)
       return;
     this.report({
@@ -64220,7 +65968,7 @@ var GlobalListResolver = class {
         span,
         featureRefusal: true
       });
-      return member;
+      return list.variables.get(member.toUpperCase()) ?? member;
     }
     const declared = list.variables.get(member.toUpperCase());
     if (declared === void 0) {
@@ -64417,8 +66165,28 @@ function flattenStructExtends(ast, describeExternal, report, libraryStruct = () 
       }
       return false;
     }
-    const baseDecl = byName.get(base.name.toUpperCase());
-    const library = baseDecl === void 0 ? libraryStruct(base.name.toUpperCase()) : void 0;
+    let baseDecl = byName.get(base.name.toUpperCase());
+    let library = baseDecl === void 0 ? libraryStruct(base.name.toUpperCase()) : void 0;
+    if (baseDecl !== void 0 && baseDecl.definition.kind === "TypeReference" && baseDecl.definition.arrayDimensions === void 0 && (baseDecl.definition.referenceKind ?? "none") === "none") {
+      const seenAlias = /* @__PURE__ */ new Set([base.name.toUpperCase()]);
+      let current = baseDecl.definition.name.toUpperCase();
+      for (; ; ) {
+        const local = byName.get(current);
+        if (local === void 0) {
+          const resolved = libraryStruct(current);
+          if (resolved !== void 0) {
+            baseDecl = void 0;
+            library = resolved;
+          }
+          break;
+        }
+        if (local.definition.kind !== "TypeReference" || local.definition.arrayDimensions !== void 0 || (local.definition.referenceKind ?? "none") !== "none" || seenAlias.has(current)) {
+          break;
+        }
+        seenAlias.add(current);
+        current = local.definition.name.toUpperCase();
+      }
+    }
     if (library !== void 0 && library.definition.kind === "StructDefinition") {
       const libraryName = library.name;
       const copies2 = library.definition.fields.map((f) => ({
@@ -65817,6 +67585,8 @@ var SemanticAnalyzer = class {
   globalLists;
   /** Internal name of a renamed or aliased list global → `LIST.NAME`. */
   globalListDisplayNames = /* @__PURE__ */ new Map();
+  /** Internal `LIST__NAME` identifiers of qualified-only globals. */
+  qualifiedOnlyInternalNames = /* @__PURE__ */ new Set();
   /** Type names reported undefined: `T.M` of one is not also an undeclared `T`. */
   undefinedTypes = /* @__PURE__ */ new Set();
   /** Names a reported global-list error left unresolved: not reported again as undeclared. */
@@ -65926,6 +67696,16 @@ var SemanticAnalyzer = class {
       }
     }
     this.prepareGlobalLists(ast);
+    this.qualifiedOnlyInternalNames.clear();
+    for (const block of ast.globalVarBlocks) {
+      if (block.qualifiedOnly !== true)
+        continue;
+      for (const decl of block.declarations) {
+        for (const name of decl.names) {
+          this.qualifiedOnlyInternalNames.add(name.toUpperCase());
+        }
+      }
+    }
     this.buildSymbolTables(ast);
     this.validateTypeReferences(ast);
     this.refuseVariableLengthStorage(ast);
@@ -66275,6 +68055,96 @@ var SemanticAnalyzer = class {
     this.forEachVarBlocks(ast, (blocks, scope, ctx) => {
       resolver.rewriteDeclarations(blocks, listScope(scope, ctx));
     });
+    for (const config of ast.configurations) {
+      resolver.rewriteDeclarations(config.varBlocks, listScope(globalScope, {}));
+    }
+    const qualifiedOnlyNames = /* @__PURE__ */ new Map();
+    for (const list of lists.lists.values()) {
+      if (list.qualifiedOnly !== true)
+        continue;
+      for (const upper of list.variables.keys()) {
+        qualifiedOnlyNames.set(upper, list.name);
+      }
+    }
+    if (qualifiedOnlyNames.size > 0) {
+      const configDeclared = /* @__PURE__ */ new Set();
+      for (const config of ast.configurations) {
+        for (const block of config.varBlocks) {
+          for (const decl of block.declarations) {
+            for (const n of decl.names)
+              configDeclared.add(n.toUpperCase());
+          }
+        }
+      }
+      for (const config of ast.configurations) {
+        for (const block of config.varBlocks) {
+          for (const decl of block.declarations) {
+            const values2 = [
+              ...decl.initialValue !== void 0 ? [decl.initialValue] : [],
+              ...(decl.fbInitArguments ?? []).map((a) => a.value)
+            ];
+            for (const value of values2) {
+              walkAST(value, (node) => {
+                if (node.kind !== "VariableExpression")
+                  return;
+                const v = node;
+                if (v.globalList !== void 0)
+                  return;
+                const upper = v.name.toUpperCase();
+                if (!qualifiedOnlyNames.has(upper) || configDeclared.has(upper) || globalScope.lookup(upper) !== void 0) {
+                  return;
+                }
+                this.addError(`Undeclared variable '${v.name}'`, v.sourceSpan.startLine, v.sourceSpan.startCol, v.sourceSpan.file);
+              });
+            }
+          }
+        }
+      }
+    }
+    const internalNames = /* @__PURE__ */ new Set();
+    for (const block of ast.globalVarBlocks) {
+      if (block.blockType !== "VAR_GLOBAL" || block.qualifiedOnly !== true) {
+        continue;
+      }
+      for (const decl of block.declarations) {
+        for (const name of decl.names)
+          internalNames.add(name.toUpperCase());
+      }
+    }
+    if (internalNames.size > 0) {
+      const reportInternal = (value) => {
+        if (value === void 0)
+          return;
+        walkAST(value, (node) => {
+          if (node.kind !== "VariableExpression")
+            return;
+          const v = node;
+          if (v.globalList !== void 0)
+            return;
+          if (!internalNames.has(v.name.toUpperCase()))
+            return;
+          this.addError(`Undeclared variable '${v.name}'`, v.sourceSpan.startLine, v.sourceSpan.startCol, v.sourceSpan.file);
+        });
+      };
+      for (const block of ast.globalVarBlocks) {
+        for (const decl of block.declarations) {
+          reportInternal(decl.initialValue);
+          for (const arg of decl.fbInitArguments ?? []) {
+            reportInternal(arg.value);
+          }
+        }
+      }
+      for (const config of ast.configurations) {
+        for (const block of config.varBlocks) {
+          for (const decl of block.declarations) {
+            reportInternal(decl.initialValue);
+            for (const arg of decl.fbInitArguments ?? []) {
+              reportInternal(arg.value);
+            }
+          }
+        }
+      }
+    }
     const pous = [...ast.programs, ...ast.functions, ...ast.functionBlocks];
     for (const pou of pous) {
       const blocks = [
@@ -66564,8 +68434,16 @@ var SemanticAnalyzer = class {
       if (named2(ast.functionBlocks, upper) || named2(ast.interfaces, upper) || named2(ast.functions, upper) || named2(ast.programs, upper)) {
         return void 0;
       }
-      const decl = this.symbolTables.lookupType(upper)?.declaration;
-      const def = decl?.definition;
+      const seen = /* @__PURE__ */ new Set();
+      let current = upper;
+      let decl = this.symbolTables.lookupType(current)?.declaration;
+      let def = decl?.definition;
+      while (def?.kind === "TypeReference" && def.arrayDimensions === void 0 && (def.referenceKind ?? "none") === "none" && !seen.has(current)) {
+        seen.add(current);
+        current = def.name.toUpperCase();
+        decl = this.symbolTables.lookupType(current)?.declaration;
+        def = decl?.definition;
+      }
       if (def?.kind !== "StructDefinition" || def.isUnion === true || def.fields.length === 0 || def.fields.some((f) => f.names.length !== 1)) {
         return void 0;
       }
@@ -66887,7 +68765,9 @@ var SemanticAnalyzer = class {
             continue;
           }
           if (found?.block.blockType === "VAR_OUTPUT") {
-            error5(`'${arg.name}' is a VAR_OUTPUT of PROGRAM '${P}': capture it with '=>'`, reach.span);
+            if (arg.omitted !== true) {
+              error5(`'${arg.name}' is a VAR_OUTPUT of PROGRAM '${P}': capture it with '=>'`, reach.span);
+            }
           } else if (found === void 0 || found.block.blockType !== "VAR_INPUT" && found.block.blockType !== "VAR_IN_OUT") {
             error5(`PROGRAM ${P} has no VAR_INPUT or VAR_IN_OUT '${arg.name}'`, reach.span);
           } else if (found.block.isConstant && arg.omitted !== true) {
@@ -67067,7 +68947,7 @@ var SemanticAnalyzer = class {
           declaration: typeDecl,
           resolvedType
         });
-        if (typeDecl.definition.kind === "EnumDefinition" && typeDecl.inline?.owner === void 0) {
+        if (typeDecl.definition.kind === "EnumDefinition" && typeDecl.inline?.owner === void 0 && typeDecl.qualifiedOnly !== true) {
           typeDecl.definition.members.forEach((member, index) => {
             const existing = this.symbolTables.globalScope.lookup(member.name);
             if (this.symbolTables.globalScope.hasLocal(member.name) && !(existing?.kind === "enumValue" && this.symbolTables.globalScope.definedByLibrary(member.name))) {
@@ -67091,11 +68971,11 @@ var SemanticAnalyzer = class {
       }
     }
     const ownTypes = new Set(ast.types.map((t) => t.name.toUpperCase()));
-    this.enumMemberMap = withLibraryEnumMembers(buildEnumMemberMap(ast.types.filter((t) => t.definition.kind === "EnumDefinition" && t.inline?.owner === void 0).map((t) => ({
+    this.enumMemberMap = withLibraryEnumMembers(buildEnumMemberMap(ast.types.filter((t) => t.definition.kind === "EnumDefinition" && t.inline?.owner === void 0 && t.qualifiedOnly !== true).map((t) => ({
       name: t.name,
       members: t.definition.kind === "EnumDefinition" ? t.definition.members.map((m) => m.name) : []
     }))), this.symbolTables.globalScope.getAllSymbols().flatMap((sym) => sym.kind === "type" && sym.resolvedType?.typeKind === "enum" && // the enumeration itself, not an alias of it
-    sym.resolvedType.name.toUpperCase() === sym.name.toUpperCase() && !ownTypes.has(sym.name.toUpperCase()) && this.symbolTables.globalScope.definedByLibrary(sym.name) ? [
+    sym.resolvedType.name.toUpperCase() === sym.name.toUpperCase() && sym.declaration?.qualifiedOnly !== true && !ownTypes.has(sym.name.toUpperCase()) && this.symbolTables.globalScope.definedByLibrary(sym.name) ? [
       {
         name: sym.name,
         members: sym.resolvedType.values
@@ -67268,7 +69148,7 @@ var SemanticAnalyzer = class {
         for (const name of decl.names) {
           try {
             const varType = this.resolveVarType(decl.type.name);
-            if (block.isConstant) {
+            if (block.isConstant && block.blockType !== "VAR_IN_OUT") {
               scope.define({
                 name,
                 kind: "constant",
@@ -67288,7 +69168,8 @@ var SemanticAnalyzer = class {
                 isExternal: block.blockType === "VAR_EXTERNAL",
                 isGlobal: block.blockType === "VAR_GLOBAL",
                 isRetain: block.isRetain,
-                address: decl.address
+                address: decl.address,
+                ...block.isConstant && block.blockType === "VAR_IN_OUT" ? { isInOutConstant: true } : {}
               });
               if (decl.address && !isWildcardAddress(decl.address) && !LOCATABLE_BLOCK_TYPES.has(block.blockType)) {
                 this.addError(`Variable '${name}' in ${block.blockType} cannot have a location ('AT ${decl.address}'). Only VAR and VAR_GLOBAL declarations may be located.` + (block.blockType === "VAR_EXTERNAL" ? ` A VAR_EXTERNAL references storage owned by a CONFIGURATION VAR_GLOBAL \u2014 declare the address on that VAR_GLOBAL and drop it here.` : ` Move '${name}' to a VAR block, or to CONFIGURATION VAR_GLOBAL if other POUs need it.`), decl.sourceSpan.startLine, decl.sourceSpan.startCol, decl.sourceSpan.file);
@@ -68798,7 +70679,7 @@ var SemanticAnalyzer = class {
       return;
     }
     if (block.isConstant) {
-      if (blockType !== "VAR_INPUT" && blockType !== "VAR_EXTERNAL") {
+      if (blockType !== "VAR_INPUT" && blockType !== "VAR_IN_OUT" && blockType !== "VAR_EXTERNAL") {
         for (const decl of block.declarations) {
           if (!decl.initialValue) {
             const names = decl.names.join(", ");
@@ -68809,7 +70690,7 @@ var SemanticAnalyzer = class {
       if (blockType === "VAR_OUTPUT") {
         this.addError("VAR_OUTPUT cannot be CONSTANT", block.sourceSpan.startLine, block.sourceSpan.startCol, block.sourceSpan.file);
       } else if (blockType === "VAR_IN_OUT") {
-        this.addError("VAR_IN_OUT cannot be CONSTANT", block.sourceSpan.startLine, block.sourceSpan.startCol, block.sourceSpan.file);
+        this.requireFeature(FEATURES.var_in_out_constant, "VAR_IN_OUT CONSTANT", block.sourceSpan);
       }
     }
     if (block.isRetain) {
@@ -69822,8 +71703,8 @@ var SemanticAnalyzer = class {
    * Check if an expression is a valid l-value (can have its address taken).
    */
   isLValue(expr) {
-    return expr.kind === "VariableExpression" || // `FP()^`, `F().p^.x`: what a returned pointer reaches, not the result
-    expr.kind === "CallResultAccessExpression" && expr.accessChain.some((step) => step.kind === "dereference") || expr.kind === "ParenthesizedExpression" && this.isLValue(expr.expression);
+    return expr.kind === "VariableExpression" || // `FP()^`, `F().p^.x`, or a REFERENCE TO result dereferenced implicitly
+    expr.kind === "CallResultAccessExpression" && (expr.implicitReference === true || expr.accessChain.some((step) => step.kind === "dereference")) || expr.kind === "ParenthesizedExpression" && this.isLValue(expr.expression);
   }
   /**
    * Validate standard function argument counts and special constraints (e.g., ADR l-value).
@@ -70356,25 +72237,67 @@ var SemanticAnalyzer = class {
     this.addError(`REFERENCE TO cannot be combined with other reference levels${context ? " in " + context : ""}`, typeRef2.sourceSpan.startLine, typeRef2.sourceSpan.startCol, typeRef2.sourceSpan.file);
   }
   /**
-   * `REFERENCE TO ARRAY[..] OF T` is a variable, an input or a STRUCT member:
-   * not a result, an array element or a TYPE, not `ARRAY[*]`, and not of
-   * REFERENCE TO elements.
+   * `REFERENCE TO ARRAY[..] OF T` is a variable, an input, a STRUCT member or a
+   * PROPERTY: not a FUNCTION or METHOD result, an array element or a TYPE, not
+   * `ARRAY[*]`, and not of REFERENCE TO elements. `REF_TO ARRAY` is refused as
+   * a PROPERTY too, through an alias.
    */
   refuseReferenceArrayForms(typeRef2, context) {
     const where = context ? " in " + context : "";
+    const definitionOf = (name) => this.symbolTables.lookupType(name.toUpperCase())?.declaration?.definition;
+    const vlaAlias = (name) => {
+      let current = name.toUpperCase();
+      const seen = /* @__PURE__ */ new Set();
+      for (let depth = 0; depth < 32 && !seen.has(current); depth++) {
+        seen.add(current);
+        if (current.startsWith("__VLA_"))
+          return true;
+        const def = definitionOf(current);
+        if (def === void 0)
+          return false;
+        if (def.kind === "ArrayDefinition") {
+          return def.dimensions.some((d) => d.isVariableLength);
+        }
+        if (def.kind !== "TypeReference" || (def.referenceKind ?? "none") !== "none" || def.referenceChain !== void 0) {
+          return false;
+        }
+        current = def.name.toUpperCase();
+      }
+      return false;
+    };
+    const refToArrayAlias = (name) => {
+      let current = name.toUpperCase();
+      const seen = /* @__PURE__ */ new Set();
+      for (let depth = 0; depth < 32 && !seen.has(current); depth++) {
+        seen.add(current);
+        const def = definitionOf(current);
+        if (def?.kind !== "TypeReference")
+          return false;
+        if (def.misplacedRefToArray === true || def.referenceKind === "ref_to" && def.arrayDimensions !== void 0) {
+          return true;
+        }
+        if ((def.referenceKind ?? "none") !== "none" || def.referenceChain !== void 0) {
+          return false;
+        }
+        current = def.name.toUpperCase();
+      }
+      return false;
+    };
     let message;
     if (typeRef2.misplacedReferenceArray === true) {
-      message = `REFERENCE TO ARRAY can only be declared as a variable, an input or a STRUCT member, not as a result, an array element or a TYPE${where}`;
+      message = `REFERENCE TO ARRAY can only be declared as a variable, an input, a STRUCT member or a PROPERTY, not as a FUNCTION or METHOD result, an array element or a TYPE${where}`;
     } else if (typeRef2.misplacedRefToArray === true) {
       message = `REF_TO ARRAY can only be declared as a variable, an input, a STRUCT member or a TYPE, not as a result or an array element${where}`;
     } else if (typeRef2.referenceKind === "reference_to") {
-      if (typeRef2.name.toUpperCase().startsWith("__VLA_")) {
+      if (typeRef2.name.toUpperCase().startsWith("__VLA_") || typeRef2.arrayDimensions === void 0 && vlaAlias(typeRef2.name)) {
         message = `REFERENCE TO ARRAY[*] is not supported${where}; declare a VAR_IN_OUT ARRAY[*] instead`;
       } else if (typeRef2.arrayDimensions !== void 0 && typeRef2.elementReferenceChain?.includes("reference_to") === true) {
         message = `REFERENCE TO cannot be combined with other reference levels${where}`;
       }
     } else if (typeRef2.referenceKind === "ref_to" && typeRef2.name.toUpperCase().startsWith("__VLA_")) {
       message = `REF_TO ARRAY[*] is not supported${where}; declare a VAR_IN_OUT ARRAY[*] instead`;
+    } else if ((typeRef2.referenceKind ?? "none") === "none" && typeRef2.arrayDimensions === void 0 && typeRef2.referenceChain === void 0 && context.startsWith("PROPERTY") && refToArrayAlias(typeRef2.name)) {
+      message = `REF_TO ARRAY can only be declared as a variable, an input, a STRUCT member or a TYPE, not as a result or an array element${where}`;
     }
     if (message === void 0)
       return;
@@ -70592,6 +72515,13 @@ var SemanticAnalyzer = class {
       for (const method of iface.methods) {
         if (method.returnType) {
           this.validateSingleTypeReference(method.returnType, `METHOD '${method.name}' of INTERFACE '${iface.name}' return type`);
+        }
+        if (iface.library === void 0) {
+          for (const block of method.varBlocks) {
+            if (block.isConstant && block.blockType === "VAR_IN_OUT") {
+              this.requireFeature(FEATURES.var_in_out_constant, "VAR_IN_OUT CONSTANT", block.sourceSpan);
+            }
+          }
         }
         validateVarBlocks(method.varBlocks, `METHOD '${method.name}' of INTERFACE '${iface.name}'`);
       }
@@ -71486,6 +73416,10 @@ var SemanticAnalyzer = class {
         return void 0;
       if (sym.resolvedType?.typeKind === "enum") {
         const type = sym.resolvedType;
+        const enumDecl = this.symbolTables.lookupType(type.name)?.declaration;
+        if (sym.declaration?.qualifiedOnly === true || enumDecl?.qualifiedOnly === true) {
+          return void 0;
+        }
         return this.symbolTables.globalScope.definedByLibrary(type.name) && type.values.some((v) => v.toUpperCase() === member) ? type.name : void 0;
       }
       const def = sym.declaration?.definition;
@@ -71786,7 +73720,7 @@ var SemanticAnalyzer = class {
       case "VariableExpression":
         if (expr.enumType !== void 0)
           break;
-        if (expr.libraryQualified === void 0 && !this.listRefused.has(expr) && !this.qualifiesUndefinedType(expr)) {
+        if (expr.globalList === void 0 && expr.libraryQualified === void 0 && !this.listRefused.has(expr) && !this.qualifiesUndefinedType(expr)) {
           this.checkNameDeclared(expr.name, scope, ctx, expr.sourceSpan);
         }
         this.checkInstanceAccess(expr, scope, ctx);
@@ -72335,6 +74269,14 @@ var SemanticAnalyzer = class {
    */
   checkNameDeclared(name, scope, ctx, sourceSpan) {
     const upper = name.toUpperCase();
+    if (this.qualifiedOnlyInternalNames.has(upper)) {
+      const hit = scope.lookup(upper);
+      const globalLocal = this.symbolTables.globalScope.lookupLocal(upper);
+      if (hit === void 0 || hit === globalLocal) {
+        this.addError(`Undeclared variable '${name}'`, sourceSpan.startLine, sourceSpan.startCol, sourceSpan.file);
+        return;
+      }
+    }
     const scopeHit = scope.lookup(upper);
     if (scopeHit && scopeHit.kind !== "enumValue")
       return;
@@ -72394,6 +74336,19 @@ var SemanticAnalyzer = class {
     }
     this.validateKeywordNameFeatureNames(testDeclaredNames);
     this.symbolTables = sourceSymbolTables;
+    this.qualifiedOnlyInternalNames.clear();
+    for (const block of sourceAst?.globalVarBlocks ?? []) {
+      if (block.qualifiedOnly !== true)
+        continue;
+      for (const decl of block.declarations) {
+        for (const name of decl.names) {
+          this.qualifiedOnlyInternalNames.add(name.toUpperCase());
+        }
+        for (const internal of Object.keys(decl.listRenames ?? {})) {
+          this.qualifiedOnlyInternalNames.add(internal.toUpperCase());
+        }
+      }
+    }
     sourceSymbolTables.defaultVarExternalAccess = this.defaultVarExternalAccess();
     sourceSymbolTables.getterTestFile = testFile;
     const sourceRef = sourceAst?.functions.find((f) => f.name.toUpperCase() === "REF");
@@ -72424,7 +74379,7 @@ var SemanticAnalyzer = class {
     const parameterNameErrors = lowerTestFileParameterNames(testFile, sourceAst);
     const enumDescriptors = [];
     for (const sym of sourceSymbolTables.globalScope.getAllSymbols()) {
-      if (sym.kind === "type" && sym.resolvedType?.typeKind === "enum" && sym.declaration?.inline?.owner === void 0) {
+      if (sym.kind === "type" && sym.resolvedType?.typeKind === "enum" && sym.declaration?.inline?.owner === void 0 && sym.declaration?.qualifiedOnly !== true) {
         const enumType = sym.resolvedType;
         if (enumType.name.toUpperCase() !== sym.name.toUpperCase())
           continue;
@@ -72465,7 +74420,8 @@ var SemanticAnalyzer = class {
       iec3: this.iec3Rules,
       strict: this.options.strict === true,
       globalConstants: sourceSymbolTables.globalConstants,
-      symbolTables: sourceSymbolTables
+      symbolTables: sourceSymbolTables,
+      namedGlobalLists: hasFeature(this.features, FEATURES.named_global_lists)
     })) {
       if (diagnostic.severity === "warning")
         this.warnings.push(diagnostic);
@@ -72604,6 +74560,8 @@ var SemanticAnalyzer = class {
       return true;
     });
     sourceSymbolTables.getterTestFile = void 0;
+    this.displayGlobalListNames(errors);
+    this.displayGlobalListNames(this.warnings);
     return {
       errors,
       warnings: [...this.warnings]
@@ -72618,6 +74576,13 @@ var SemanticAnalyzer = class {
     const lists = recoverGlobalLists(sourceAst);
     if (lists.lists.size === 0)
       return;
+    for (const list of lists.lists.values()) {
+      for (const [upper, declared] of list.variables) {
+        if (declared.toUpperCase() !== upper) {
+          this.globalListDisplayNames.set(declared, `${list.name}.${upper}`);
+        }
+      }
+    }
     const enabled = hasFeature(this.features, FEATURES.named_global_lists);
     const resolver = new GlobalListResolver(lists, enabled, (d) => this.reportGlobalList(d));
     this.listRefused = resolver.refused;
@@ -73157,13 +75122,13 @@ var SemanticAnalyzer = class {
         if (block.blockType === "VAR_OUTPUT") {
           this.addError("VAR_OUTPUT cannot be CONSTANT", block.sourceSpan.startLine, block.sourceSpan.startCol, block.sourceSpan.file);
         } else if (block.blockType === "VAR_IN_OUT") {
-          this.addError("VAR_IN_OUT cannot be CONSTANT", block.sourceSpan.startLine, block.sourceSpan.startCol, block.sourceSpan.file);
+          this.requireFeature(FEATURES.var_in_out_constant, "VAR_IN_OUT CONSTANT", block.sourceSpan);
         }
       }
       for (const decl of block.declarations) {
         this.refuseElementVla(decl, types);
         this.validateSingleTypeReference(decl.type, context);
-        if (block.isConstant && block.blockType !== "VAR_INPUT" && block.blockType !== "VAR_EXTERNAL" && decl.initialValue === void 0) {
+        if (block.isConstant && block.blockType !== "VAR_INPUT" && block.blockType !== "VAR_IN_OUT" && block.blockType !== "VAR_EXTERNAL" && decl.initialValue === void 0) {
           this.addWarning(`CONSTANT variable '${decl.names.join(", ")}' has no initializer; it gets the default value of its type`, decl.sourceSpan.startLine, decl.sourceSpan.startCol, decl.sourceSpan.file);
         }
       }
@@ -73178,7 +75143,7 @@ var SemanticAnalyzer = class {
       for (const decl of block.declarations) {
         for (const varName of decl.names) {
           try {
-            if (block.isConstant) {
+            if (block.isConstant && block.blockType !== "VAR_IN_OUT") {
               scope.define({
                 name: varName,
                 kind: "constant",
@@ -73191,10 +75156,11 @@ var SemanticAnalyzer = class {
                 declaration: decl,
                 isInput: false,
                 isOutput: false,
-                isInOut: false,
+                isInOut: block.blockType === "VAR_IN_OUT",
                 isExternal: false,
                 isGlobal: false,
-                isRetain: false
+                isRetain: false,
+                ...block.isConstant && block.blockType === "VAR_IN_OUT" ? { isInOutConstant: true } : {}
               });
             }
           } catch {
@@ -75394,9 +77360,12 @@ function lowerAnyParameters(method, params) {
     }
   }
 }
+function parameterBlock(p) {
+  return p.direction === "inout" && p.readOnly === true ? "VAR_IN_OUT CONSTANT" : BLOCK_OF[p.direction];
+}
 function methodSource(m) {
   const ret = m.returnType ? ` : ${typeText3(m.returnType)}` : "";
-  const params = m.parameters.map((p) => `${BLOCK_OF[p.direction]} ${p.name} : ${typeText3(p)}${p.initialValue !== void 0 ? ` := ${p.initialValue}` : ""}; END_VAR`);
+  const params = m.parameters.map((p) => `${parameterBlock(p)} ${p.name} : ${typeText3(p)}${p.initialValue !== void 0 ? ` := ${p.initialValue}` : ""}; END_VAR`);
   return [
     `METHOD ${m.visibility ?? ""} ${m.name}${ret}`,
     ...params,
@@ -75477,7 +77446,7 @@ function libraryFunctionDeclaration(fn, stringDefaultLength) {
     output: "VAR_OUTPUT",
     inout: "VAR_IN_OUT"
   };
-  const params = fn.parameters.map((p) => `${blockOf[p.direction]} ${p.name} : ${typeText3(p)}${p.initialValue !== void 0 ? ` := ${p.initialValue}` : ""}; END_VAR`);
+  const params = fn.parameters.map((p) => `${p.direction === "inout" && p.readOnly === true ? "VAR_IN_OUT CONSTANT" : blockOf[p.direction]} ${p.name} : ${typeText3(p)}${p.initialValue !== void 0 ? ` := ${p.initialValue}` : ""}; END_VAR`);
   const source = [
     `FUNCTION ${fn.name} : ${fn.returnType}`,
     ...params,
@@ -76273,6 +78242,7 @@ function makeVarSymbol(v, direction, stringDefaultLength) {
     isInput: direction === "input",
     isOutput: direction === "output",
     isInOut: direction === "inout",
+    ...v.readOnly === true && direction === "inout" ? { isInOutConstant: true } : {},
     isExternal: false,
     isGlobal: false,
     // A `VAR RETAIN` inside the library is retained in every instance of the
@@ -76484,6 +78454,7 @@ function registerLibrarySymbols(manifest, symbolTables, sharedNames = /* @__PURE
           // kept as the constraint (makeTypeRef, any-inputs.ts)
           type: p.type,
           ...p.anyInput === true ? { anyInput: true } : {},
+          ...p.readOnly === true ? { readOnly: true } : {},
           ...p.referenceKind ? { referenceKind: p.referenceKind } : {},
           // Older archives have none of these but a recovered `referenceChain`.
           ...parameterShapeOf(p),
@@ -76575,6 +78546,7 @@ function registerLibrarySymbols(manifest, symbolTables, sharedNames = /* @__PURE
       kind: "TypeDeclaration",
       sourceSpan: createDefaultSourceSpan(),
       name: t.name,
+      ...t.qualifiedOnly === true ? { qualifiedOnly: true } : {},
       // A struct with exported fields gets a REAL StructDefinition, not the
       // self-referential alias the other kinds fall back to.
       //
@@ -76628,7 +78600,7 @@ function registerLibrarySymbols(manifest, symbolTables, sharedNames = /* @__PURE
           throw e;
       }
     }
-    if (t.kind === "enum" && Array.isArray(t.members)) {
+    if (t.kind === "enum" && Array.isArray(t.members) && t.qualifiedOnly !== true) {
       let next = 0;
       t.members.forEach((m) => {
         const value = typeof m.value === "number" ? m.value : next;
@@ -77629,11 +79601,17 @@ function generateInitializerValue(value, cppTypeExpr, stTypeName, emitter, depth
     const leafCppType = rows || elementStType === void 0 ? void 0 : emitter.typeCppName?.(elementStType);
     const elementCppType = rows ? cppTypeExpr : leafCppType ?? arrayElementCppType(cppTypeExpr);
     const referenceElement = !rows && emitter.arrayElementIsReference?.(stTypeName, context?.ownerTypeName, context?.fieldName, context?.declaredType) === true;
+    const interfaceElement = !rows && emitter.arrayElementIsInterface?.(stTypeName, context?.ownerTypeName, context?.fieldName, context?.declaredType) === true;
     const elements = value.elements.map((element) => {
       if (referenceElement) {
         const bound = emitter.emitArrayReference?.(element, elementCppType);
         if (bound !== void 0)
           return bound;
+      }
+      if (interfaceElement) {
+        const wrapped = emitter.emitArrayInterface?.(element, elementCppType);
+        if (wrapped !== void 0)
+          return wrapped;
       }
       return generateInitializerValue(element, elementCppType, elementStType, emitter, depth, context);
     });
@@ -78083,6 +80061,18 @@ var TypeCodeGenerator = class {
     memberName: (fieldName, owner) => this.bitInitMember(fieldName, owner) ?? fieldName,
     fieldTypeName: (fieldName, owner) => this.bitInitFieldType(fieldName, owner),
     arrayElementTypeName: (typeName2) => this.bitInitElementType(typeName2),
+    arrayElementIsInterface: (typeName2) => {
+      const element = this.bitInitElementType(typeName2);
+      return element !== void 0 && this.options.isInterfaceType?.(element) === true;
+    },
+    emitArrayInterface: (value, elementCppType) => {
+      if (elementCppType === void 0)
+        return void 0;
+      if (value.kind === "LiteralExpression" && (value.literalType === "NULL" || value.asNull === true)) {
+        return `static_cast<${elementCppType}>(IEC_NULL)`;
+      }
+      return `static_cast<${elementCppType}>(${this.expressionToCpp(value)})`;
+    },
     typeCppName: (typeName2) => {
       const known = this.options.structCppName?.(typeName2);
       if (known !== void 0)
@@ -78139,7 +80129,7 @@ var TypeCodeGenerator = class {
       ...types.filter((t) => enumBehindAlias(types, t) !== void 0).map((t) => t.name.toUpperCase()),
       ...[...this.options.libraryEnumNames ?? []].filter((n) => !own.has(n))
     ]);
-    this.enumMemberToType = buildEnumMemberMap(enums.filter((t) => t.inline?.owner === void 0).map((t) => ({
+    this.enumMemberToType = buildEnumMemberMap(enums.filter((t) => t.inline?.owner === void 0 && t.qualifiedOnly !== true).map((t) => ({
       name: t.name,
       members: t.definition.members.map((m) => m.name)
     })));
@@ -79741,6 +81731,8 @@ var CodeGenerator = class _CodeGenerator {
   libraryFBLocalTypes = /* @__PURE__ */ new Map();
   /** `TYPE.FIELD` → field type name of a library STRUCT, for member chains (`s.f.M()`). */
   libraryStructFieldTypes = /* @__PURE__ */ new Map();
+  /** Library STRUCT fields in declaration order, by upper-case type name. */
+  libraryStructFields = /* @__PURE__ */ new Map();
   /** `TYPE.FIELD` → the type of a library STRUCT's field (an ARRAY with its shape), for a store's declared type. */
   libraryStructFieldShapes = /* @__PURE__ */ new Map();
   /** Upper-cased names of the types library manifests declare. */
@@ -80971,6 +82963,9 @@ var CodeGenerator = class _CodeGenerator {
           high: bounds.high
         });
       }
+      if (t.kind === "struct" && t.fields !== void 0) {
+        this.libraryStructFields.set(nameUpper, t.fields.map((f) => ({ name: f.name, type: f.type })));
+      }
       for (const f of t.kind === "struct" ? t.fields ?? [] : []) {
         this.libraryStructFieldTypes.set(`${nameUpper}.${f.name.toUpperCase()}`, f.type);
         this.libraryStructFieldShapes.set(`${nameUpper}.${f.name.toUpperCase()}`, {
@@ -80995,7 +82990,7 @@ var CodeGenerator = class _CodeGenerator {
         const members2 = Array.isArray(t.members) ? t.members.map((m) => m.name) : [];
         if (!this.enumTypeMembers.has(nameUpper)) {
           this.enumTypeMembers.set(nameUpper, new Set(members2.map((m) => m.toUpperCase())));
-          if (members2.length > 0) {
+          if (members2.length > 0 && t.qualifiedOnly !== true) {
             this.libraryEnums.push({ name: t.name, members: members2 });
           }
         }
@@ -81440,7 +83435,7 @@ var CodeGenerator = class _CodeGenerator {
         const memberNames2 = td.definition.members.map((m) => m.name);
         const members2 = new Set(memberNames2.map((m) => m.toUpperCase()));
         this.enumTypeMembers.set(td.name.toUpperCase(), members2);
-        if (td.inline?.owner === void 0) {
+        if (td.inline?.owner === void 0 && td.qualifiedOnly !== true) {
           enumDescriptors.push({ name: td.name, members: memberNames2 });
         }
       } else {
@@ -83380,7 +85375,7 @@ var CodeGenerator = class _CodeGenerator {
     if (prog.varDeclarations.length > 0) {
       this.emitHeader("    // Local variables");
       for (const decl of prog.varDeclarations) {
-        const constQualifier = decl.isConstant ? "const " : "";
+        const constQualifier = decl.isConstant && decl.isInOut !== true ? "const " : "";
         const baseCppType = this.mapTypeRefToCpp({
           name: decl.typeName,
           ...decl.maxLength !== void 0 ? { maxLength: decl.maxLength } : {},
@@ -84080,9 +86075,11 @@ var CodeGenerator = class _CodeGenerator {
   }
   /** One CONFIGURATION global's file-scope storage. */
   emitConfigurationGlobal(gvar) {
-    const cppType = this.mapTypeRefToCpp(this.projectVarToTypeRef(gvar));
+    const typeRef2 = this.projectVarToTypeRef(gvar);
+    const cppType = this.mapTypeRefToCpp(typeRef2);
     const rawInit = this.projectVarInitializer(gvar) ?? "";
-    const initVal = rawInit.startsWith("{") ? `${cppType}${rawInit}` : rawInit;
+    const directInterface = rawInit !== "" && (typeRef2.referenceKind ?? "none") === "none" && typeRef2.arrayDimensions === void 0 && this.isInterfaceType(typeRef2.name);
+    const initVal = rawInit === "" ? "" : directInterface ? `static_cast<${cppType}>(${rawInit})` : rawInit.startsWith("{") ? `${cppType}${rawInit}` : rawInit;
     this.emitHeader(`inline GlobalVar<${cppType}> ${globalCppName(gvar.name)}{${initVal}};`);
     if (gvar.address) {
       this.collectLocatedVarFromModel({
@@ -84545,7 +86542,7 @@ var CodeGenerator = class _CodeGenerator {
     const propWrite = this.detectPropertyWrite(stmt.target);
     if (propWrite) {
       const value2 = this.generateExpression(stmt.value);
-      this.emit(`${indent}${propWrite.objectCode}set_${propWrite.propertyName}(${value2});`);
+      this.emit(`${indent}${this.propertySetterCall(propWrite, value2)};`);
       return;
     }
     if (stmt.target.kind === "VariableExpression" && !stmt.target.isDereference && (this.compositeExternals.has(stmt.target.name.toUpperCase()) || this.indexesExternalString(stmt.target))) {
@@ -84561,6 +86558,21 @@ var CodeGenerator = class _CodeGenerator {
       const value2 = this.generateExpression(stmt.value);
       this.emit(`${indent}${this.bitStore(stmt.target, value2)}`);
       return;
+    }
+    if (stmt.target.kind === "CallResultAccessExpression") {
+      const chain = stmt.target.accessChain;
+      const last2 = chain[chain.length - 1];
+      const callBit = last2?.kind === "field" ? this.bitIndexCode(last2.name, stmt.target.namedBitIndex === true) : void 0;
+      if (callBit !== void 0) {
+        const base = this.generateCallResultAccess({
+          ...stmt.target,
+          accessChain: chain.slice(0, -1)
+        });
+        const value2 = this.generateExpression(stmt.value);
+        const tmp = `__gbv_${this.tempVarCounter++}`;
+        this.emit(`${indent}{ auto&& __gbb = ${base}; const bool ${tmp} = static_cast<bool>(${value2}); __gbb = (__gbb & ~(1ULL << ${callBit})) | ((${tmp} ? 1ULL : 0ULL) << ${callBit}); }`);
+        return;
+      }
     }
     if (stmt.target.kind === "VariableExpression" && stmt.target.fieldAccess.length === 0 && !stmt.target.isDereference && !this.indexesExternalScalar(stmt.target) && this.programExternals.has(stmt.target.name.toUpperCase())) {
       const value2 = this.generateExpression(stmt.value);
@@ -84873,7 +86885,7 @@ var CodeGenerator = class _CodeGenerator {
    * The locked store of `tmp` into a composite shared global (whole object,
    * field / element, or bit), one self-contained `with_lock`, without indent.
    */
-  compositeGlobalStore(target, tmp) {
+  compositeGlobalStore(target, tmp, copyBack) {
     const early = this.accessSteps(target).flatMap((st) => st.kind === "subscript" ? st.indices : []).filter((ix) => !this.isConstantExpression(ix) && !this.argumentSnapshots.has(ix) && this.indexTakesOtherLock(ix, target.name.toUpperCase()));
     if (early.length > 0) {
       const reads = early.map((ix) => {
@@ -84883,18 +86895,18 @@ var CodeGenerator = class _CodeGenerator {
         return `const auto ${name} = strucpp::iec_snapshot(${code}); `;
       });
       try {
-        return `[&](){ ${reads.join("")}${this.compositeGlobalStoreCore(target, tmp)} }();`;
+        return `[&](){ ${reads.join("")}${this.compositeGlobalStoreCore(target, tmp, copyBack)} }();`;
       } finally {
         for (const ix of early)
           this.argumentSnapshots.delete(ix);
       }
     }
-    return this.compositeGlobalStoreCore(target, tmp);
+    return this.compositeGlobalStoreCore(target, tmp, copyBack);
   }
-  compositeGlobalStoreCore(target, tmp) {
+  compositeGlobalStoreCore(target, tmp, copyBack) {
     const split = this.sharedMemberReference(target);
     if (split !== void 0) {
-      return this.memberReferenceStore(target, split, tmp);
+      return this.memberReferenceStore(target, split, tmp, copyBack);
     }
     const nameUpper = target.name.toUpperCase();
     const ptr = this.resolveVariableBaseName(target.name);
@@ -84925,6 +86937,9 @@ var CodeGenerator = class _CodeGenerator {
       return this.stringElementStore(target, tmp);
     }
     const lv = this.renderAccessTail(base, target, nameUpper);
+    if (copyBack !== void 0) {
+      return locked(this.structBaseCopyBackStatement(lv, tmp, copyBack.from, copyBack.to));
+    }
     return locked(`${lv} = ${tmp};`);
   }
   /** The store into `gs[i]` of a shared STRING: its index read before the lock is taken. */
@@ -85059,15 +87074,19 @@ var CodeGenerator = class _CodeGenerator {
         copyOut: copy.copyOut
       };
     }
+    const captureFrom = arg.structCaptureFrom;
+    const captureTo = arg.structCaptureTo;
+    const capture = captureFrom !== void 0 && captureTo !== void 0;
     const propWrite = property2 === true ? this.detectPropertyWrite(arg) : void 0;
     if (propWrite !== void 0 && cppType !== void 0) {
+      const outValue = capture ? this.structBaseCopyExpression(tmp, captureFrom, captureTo) : tmp;
       return {
         declaration: `${cppType} ${tmp};`,
-        copyOut: `${propWrite.objectCode}set_${propWrite.propertyName}(${tmp});`
+        copyOut: `${this.propertySetterCall(propWrite, outValue)};`
       };
     }
     const read = this.generateVariableExpression(arg);
-    const copyIn = copyArg.ltimeIntoTime === true ? `TO_LTIME(${read})` : arg.unionMember === true ? `union_value(${read})` : read;
+    const copyIn = copyArg.ltimeIntoTime === true ? `TO_LTIME(${read})` : arg.unionMember === true ? `union_value(${read})` : arg.structCopyFrom !== void 0 && arg.structCopyTo !== void 0 ? this.structBaseCopyExpression(read, arg.structCopyFrom, arg.structCopyTo) : read;
     const upper = arg.name.toUpperCase();
     if (addressInto !== void 0 && cppType !== void 0) {
       const out2 = this.addressAsInteger(addressInto, tmp);
@@ -85075,13 +87094,15 @@ var CodeGenerator = class _CodeGenerator {
       return { declaration: `${cppType} ${tmp};`, copyOut: store };
     }
     const outOf = (v) => copyArg.narrowOut !== void 0 ? `${copyArg.narrowOut}(static_cast<int64_t>(${v}))` : copyArg.widenOut !== void 0 ? `${copyArg.widenOut}(${v})` : copyArg.ltimeIntoTime === true ? `LTIME_TO_TIME_VALUE(static_cast<int64_t>(${v}))` : v;
-    const out = outOf(tmp);
+    const outRaw = outOf(tmp);
+    const out = capture ? this.structBaseCopyExpression(outRaw, captureFrom, captureTo) : outRaw;
+    const structBack = arg.structCopyFrom !== void 0 && arg.structCopyTo !== void 0 ? { from: arg.structCopyFrom, to: arg.structCopyTo } : void 0;
     const bitStore = this.bitStore(arg, out);
     const plainLvalue = bitStore === void 0 && !arg.isDereference && arg.accessChain?.some((s) => s.kind === "dereference") !== true && this.scopeRefKind(upper) !== "reference_to";
-    const copyOut = copyArg.sharedElement === true ? this.compositeGlobalStore(arg, out) : bitStore !== void 0 ? bitStore : this.compositeExternals.has(upper) || this.indexesExternalString(arg) || this.isLockedLocalReferenceStore(arg) ? this.compositeGlobalStore(arg, out) : this.programExternals.has(upper) && arg.fieldAccess.length === 0 && !this.indexesExternalScalar(arg) && !arg.isDereference ? this.externalScalarStore(arg, out) : `${read} = ${out};`;
+    const copyOut = copyArg.sharedElement === true ? this.compositeGlobalStore(arg, out, structBack) : bitStore !== void 0 ? bitStore : this.compositeExternals.has(upper) || this.indexesExternalString(arg) || this.isLockedLocalReferenceStore(arg) ? this.compositeGlobalStore(arg, out, structBack) : this.programExternals.has(upper) && arg.fieldAccess.length === 0 && !this.indexesExternalScalar(arg) && !arg.isDereference ? this.externalScalarStore(arg, out) : structBack !== void 0 ? this.structBaseCopyBackStatement(read, out, structBack.from, structBack.to) : `${read} = ${out};`;
     const narrowed = (v) => copyArg.narrowIn !== void 0 ? `${copyArg.narrowIn}(static_cast<int64_t>(${v}))` : v;
-    const declaration = cppType !== void 0 ? `${cppType} ${tmp}; ${tmp} = ${narrowed(copyIn)};` : `auto ${tmp} = ${copyIn};`;
-    if (once2 === true && plainLvalue && cppType !== void 0 && copyOut === `${read} = ${out};`) {
+    const declaration = capture && cppType !== void 0 ? `${cppType} ${tmp};` : cppType !== void 0 ? `${cppType} ${tmp}; ${tmp} = ${narrowed(copyIn)};` : `auto ${tmp} = ${copyIn};`;
+    if (!capture && once2 === true && plainLvalue && cppType !== void 0 && copyOut === `${read} = ${out};`) {
       const inOf = (v) => narrowed(copyArg.ltimeIntoTime === true ? `TO_LTIME(${v})` : v);
       return {
         declaration: `auto& ${tmp}_ref = ${read}; ${cppType} ${tmp}; ${tmp} = ${inOf(`${tmp}_ref`)};`,
@@ -85148,12 +87169,19 @@ var CodeGenerator = class _CodeGenerator {
     const propWrite = this.detectPropertyWrite(baseVar);
     if (propWrite) {
       const name = propWrite.propertyName;
+      const valueType = (get2) => propWrite.referenceProperty === true ? `typename std::remove_reference_t<decltype(${get2})>::value_type` : `decltype(${get2})`;
       if (once2 && propWrite.objectCode.endsWith(".")) {
         const get2 = `__bo.get_${name}()`;
-        return `{ auto&& __bo = ${propWrite.objectCode.slice(0, -1)}; __bo.set_${name}(static_cast<decltype(${get2})>(${bit(get2)})); }`;
+        const boundWrite = {
+          ...propWrite,
+          objectCode: "__bo.",
+          objectExpr: "__bo"
+        };
+        const set = this.propertySetterCall(boundWrite, `static_cast<${valueType(get2)}>(${bit(get2)})`);
+        return `{ auto&& __bo = ${propWrite.objectCode.slice(0, -1)}; ${set}; }`;
       }
       const read = this.generateExpression(baseVar);
-      return `${propWrite.objectCode}set_${name}(static_cast<decltype(${read})>(${bit(read)}));`;
+      return `${this.propertySetterCall(propWrite, `static_cast<${valueType(read)}>(${bit(read)})`)};`;
     }
     const baseCode = this.generateLvalue(baseVar);
     if (once2)
@@ -87395,6 +89423,9 @@ var CodeGenerator = class _CodeGenerator {
     if ((expr.kind === "FunctionCallExpression" || expr.kind === "MethodCallExpression") && expr.viewedResult === true) {
       code = `strucpp::iec_viewed_result(${code})`;
     }
+    if (expr.structCopyFrom !== void 0 && expr.structCopyTo !== void 0 && !(expr.kind === "VariableExpression" && this.globalInOutTemps.has(expr))) {
+      code = this.structBaseCopyExpression(code, expr.structCopyFrom, expr.structCopyTo);
+    }
     if (expr.enumResultCast !== void 0) {
       if (expr.enumResultBase !== void 0) {
         code = `static_cast<${this.typeCodeGen.mapTypeToCpp(expr.enumResultBase)}>(${code})`;
@@ -87488,11 +89519,23 @@ var CodeGenerator = class _CodeGenerator {
    * `F(1).n`, `fb.M()[2].a` (feature call_result_access): the selectors are
    * rendered on the call's C++ value, so the call runs once.
    */
+  /** The call written in a reference call-result fault (`FR()`, `GetParam()`). */
+  callResultName(call) {
+    if (call.kind === "FunctionCallExpression") {
+      return `${call.functionName}()`;
+    }
+    if (call.kind === "MethodCallExpression") {
+      return `${call.methodName}()`;
+    }
+    return "call result";
+  }
   generateCallResultAccess(expr) {
     const call = this.generateExpression(expr.call);
     const resultType = expr.call.resolvedType;
+    const implicitReference = expr.implicitReference === true || resultType?.typeKind === "reference" && resultType.isImplicitDeref;
     const baseType = resultType?.typeKind === "reference" ? typeName(resultType.referencedType) : resultType ? typeName(resultType) : void 0;
-    return this.generateAccessChain(`(${call})`, expr.accessChain, "", baseType, expr.namedBitIndex === true, expr);
+    const base = implicitReference && expr.accessChain[0]?.kind !== "dereference" ? this.refTarget(`(${call})`, this.callResultName(expr.call), expr) : `(${call})`;
+    return this.generateAccessChain(base, expr.accessChain, "", baseType, expr.namedBitIndex === true, expr);
   }
   /**
    * Generate C++ for a literal expression.
@@ -88809,15 +90852,20 @@ var CodeGenerator = class _CodeGenerator {
    * The store of `value` through a member reference (sharedMemberReference),
    * a bit of it included: under the lock of the global it is bound into.
    */
-  memberReferenceStore(target, split, value) {
+  memberReferenceStore(target, split, value, copyBack) {
     const args = this.memberReferenceArgs(target, split);
     const last2 = split.rest[split.rest.length - 1];
     const bit = last2?.kind === "field" ? this.bitIndexCode(last2.name, split.rest.length > 0 && target.namedBitIndex) : void 0;
     if (split.rest.length === 0) {
+      if (copyBack !== void 0) {
+        return `strucpp::iec_ref_lock(${args}, [&](auto* __glk){ ${this.structBaseCopyBackStatement("(*__glk)", value, copyBack.from, copyBack.to)} });`;
+      }
       return `strucpp::iec_ref_store(${args}, ${value});`;
     }
     if (bit === void 0) {
-      return `strucpp::iec_ref_lock(${args}, [&](auto* __glk){ ${this.memberReferenceTail(target, split)} = ${value}; });`;
+      const lv2 = this.memberReferenceTail(target, split);
+      const store = copyBack !== void 0 ? this.structBaseCopyBackStatement(lv2, value, copyBack.from, copyBack.to) : `${lv2} = ${value};`;
+      return `strucpp::iec_ref_lock(${args}, [&](auto* __glk){ ${store} });`;
     }
     const tmp = `__gbv_${this.tempVarCounter++}`;
     if (split.rest.length === 1) {
@@ -90214,6 +92262,84 @@ var CodeGenerator = class _CodeGenerator {
   charCode(e, code) {
     return this.isCharExpr(e) ? `static_cast<uint8_t>(iec_unwrap(${code}))` : code;
   }
+  /** A STRUCT's fields with their C++ member names, this compile's or a library's. */
+  structMemberEntries(typeName2) {
+    const seen = /* @__PURE__ */ new Set();
+    let current = typeName2.toUpperCase();
+    while (!seen.has(current)) {
+      seen.add(current);
+      const upper = current;
+      const def = this.ast?.types.find((t) => t.name.toUpperCase() === upper)?.definition;
+      if (def?.kind === "StructDefinition") {
+        if (def.isUnion === true)
+          return void 0;
+        return def.fields.flatMap((field) => field.names.map((name) => ({
+          name: name.toUpperCase(),
+          member: this.bitMemberPath(upper, name) ?? (this.needsFieldMangling(name, field.type.name, upper) ? `${name}_` : name)
+        })));
+      }
+      if (def?.kind === "TypeReference" && (def.referenceKind ?? "none") === "none" && def.arrayDimensions === void 0) {
+        current = def.name.toUpperCase();
+        continue;
+      }
+      break;
+    }
+    const aliasSeen = /* @__PURE__ */ new Set();
+    while (!aliasSeen.has(current)) {
+      aliasSeen.add(current);
+      const fields = this.libraryStructFields.get(current);
+      if (fields !== void 0) {
+        return fields.map((f) => ({
+          name: f.name.toUpperCase(),
+          member: this.libraryFieldCppNames.get(`${current}.${f.name.toUpperCase()}`) ?? f.name
+        }));
+      }
+      const base = this.libraryAliasBases.get(current);
+      if (base === void 0)
+        break;
+      current = base.toUpperCase();
+    }
+    return void 0;
+  }
+  /** Base-field copy pairs from a derived STRUCT to its base STRUCT. */
+  structCopyPairs(fromType, toType) {
+    const target = this.structMemberEntries(toType);
+    const source = this.structMemberEntries(fromType);
+    if (target === void 0 || source === void 0)
+      return void 0;
+    const sourceMembers = new Map(source.map((entry) => [entry.name, entry.member]));
+    const pairs = [];
+    for (const field of target) {
+      const from = sourceMembers.get(field.name);
+      if (from === void 0)
+        return void 0;
+      pairs.push({ from, to: field.member });
+    }
+    return pairs;
+  }
+  /** A derived STRUCT value copied member-wise into its base STRUCT. */
+  structBaseCopyExpression(code, fromType, toType) {
+    const pairs = this.structCopyPairs(fromType, toType);
+    if (pairs === void 0)
+      return code;
+    const n = this.tempVarCounter++;
+    const src = `__sbc_src${n}`;
+    const dst = `__sbc_dst${n}`;
+    const cppType = this.mapTypeRefToCpp({ name: toType });
+    const copies = pairs.map((pair) => `${dst}.${pair.to} = ${src}.${pair.from};`).join(" ");
+    return `[](const auto& ${src}) -> ${cppType} { ${cppType} ${dst}{}; ${copies} return ${dst}; }((${code}))`;
+  }
+  /** Assign the base fields of a base STRUCT value back into its derived variable. */
+  structBaseCopyBackStatement(target, source, fromType, toType) {
+    const pairs = this.structCopyPairs(fromType, toType);
+    if (pairs === void 0)
+      return `${target} = ${source};`;
+    const n = this.tempVarCounter++;
+    const dst = `__sbb_dst${n}`;
+    const src = `__sbb_src${n}`;
+    const copies = pairs.map((pair) => `${dst}.${pair.from} = ${src}.${pair.to};`).join(" ");
+    return `[](auto&& ${dst}, const auto& ${src}) { ${copies} }((${target}), (${source}));`;
+  }
   /** The fields of STRUCT `typeName` (through aliases), or undefined for any other type. */
   structFieldsOf(typeName2) {
     const seen = /* @__PURE__ */ new Set();
@@ -90571,7 +92697,8 @@ var CodeGenerator = class _CodeGenerator {
         } else if (arg.inOutCopy === true || arg.inOutBindsTarget === true || arg.value.kind === "VariableExpression" && arg.value.unionMember === true) {
           const tmp = `__io_${this.tempVarCounter++}`;
           this.emit(`${inner}decltype(${member})::value_type ${tmp};`);
-          this.emit(`${inner}${tmp} = ${this.generateLvalue(arg.value)};`);
+          const copyIn = arg.value.structCopyFrom !== void 0 && arg.value.structCopyTo !== void 0 ? this.structBaseCopyExpression(this.generateLvalue(arg.value), arg.value.structCopyFrom, arg.value.structCopyTo) : this.generateLvalue(arg.value);
+          this.emit(`${inner}${tmp} = ${copyIn};`);
           this.emit(`${inner}${member}.bind(${tmp});`);
           copyOuts.push({ target: arg.value, source: tmp });
           unbinds.push(`${inner}${member}.unbind();`);
@@ -90589,6 +92716,15 @@ var CodeGenerator = class _CodeGenerator {
         continue;
       }
       if (kind === "view") {
+        if (arg.inOutTemp === true) {
+          const tmp = `__io_${this.tempVarCounter++}`;
+          const type = this.inOutTypeRef(ownerType, name);
+          const decl = type !== void 0 ? this.vlaBackingDeclaration(tmp, arg.value, type) : `auto ${tmp} = ${this.generateExpression(arg.value)};`;
+          this.emit(`${inner}${decl}`);
+          this.emit(`${inner}${member} = ${tmp};`);
+          unbinds.push(`${inner}${member} = decltype(${member})();`);
+          continue;
+        }
         this.emit(`${inner}${member} = ${this.inOutBindTarget(arg.value, name, expr)};`);
         if (this.isStackRooted(arg.value)) {
           unbinds.push(`${inner}${member} = decltype(${member})();`);
@@ -90699,7 +92835,7 @@ var CodeGenerator = class _CodeGenerator {
   }
   isReferenceProperty(typeName2, prop) {
     const t = typeName2 === void 0 ? void 0 : this.propertyDeclType(typeName2, prop);
-    if (t === void 0 || t.arrayDimensions !== void 0)
+    if (t === void 0)
       return false;
     return t.referenceKind === "reference_to" || (t.referenceKind ?? "none") === "none" && this.isReferenceToAliasName(t.name);
   }
@@ -90927,6 +93063,8 @@ var CodeGenerator = class _CodeGenerator {
     for (let i = 0; i < args.length && i < paramTypes.length; i++) {
       if (i >= exprCount)
         break;
+      if (argExprs[i]?.inOutTemp === true)
+        continue;
       const expr = argExprs[i].value;
       const argType = this.inferExprType(expr);
       if (!argType)
@@ -91111,7 +93249,8 @@ var CodeGenerator = class _CodeGenerator {
     if (!["AND", "OR", "XOR"].includes(name.toUpperCase()))
       return false;
     const type = expr.resolvedType;
-    const typeName2 = type?.typeKind === "elementary" ? typeName(type).toUpperCase() : "";
+    const rawTypeName = type?.typeKind === "elementary" ? typeName(type).toUpperCase() : expr.enumResultBase?.toUpperCase() ?? "";
+    const typeName2 = this.elementaryAliasBase(rawTypeName) ?? rawTypeName;
     if (INTEGER_RANGES[typeName2] === void 0 && !["BYTE", "WORD", "DWORD", "LWORD"].includes(typeName2)) {
       return false;
     }
@@ -92029,11 +94168,39 @@ var CodeGenerator = class _CodeGenerator {
     }
     return params;
   }
-  /** A temporary copy of an expression passed to a library VAR_IN_OUT. */
+  /** A local backing array for an ARRAY[*] in-out argument whose storage must outlive the call. */
+  vlaBackingDeclaration(name, value, type) {
+    let inner = value;
+    while (inner.kind === "ParenthesizedExpression")
+      inner = inner.expression;
+    const vla = VLA_TYPE_NAME.exec(type.name);
+    if (vla !== null && vla[1] === "1" && inner.kind === "ArrayLiteralExpression" && inner.fill !== true && inner.fillRest === void 0 && inner.elements.length > 0) {
+      const elem = vla[2].toUpperCase();
+      const element = elem === "STRING" || elem === "WSTRING" ? this.typeCodeGen.mapStructFieldTypeToCpp(elem, type.elementMaxLength) : this.mapVarTypeToCpp(vla[2]);
+      return `Array1D<${element}, 0, ${inner.elements.length - 1}> ${name} = ${this.generateExpression(inner)};`;
+    }
+    return `auto ${name} = ${this.generateExpression(value)};`;
+  }
+  /** A temporary copy of an expression passed to a library or read-only VAR_IN_OUT. */
   tempInOutArgument(value, type) {
+    if (VLA_TYPE_NAME.test(type.name) && this.pendingCallTemps !== void 0) {
+      const name = `__carg_${this.tempVarCounter++}`;
+      this.pendingCallTemps.push(this.vlaBackingDeclaration(name, value, type));
+      return name;
+    }
     const code = this.generateExpression(value);
     const cppType = this.inOutParamType(type);
     return this.callTemp(cppType, code) ?? code;
+  }
+  /** The declared type of a user or library FB's VAR_IN_OUT `param`, through its bases. */
+  inOutTypeRef(fbTypeName, param) {
+    const own = this.fbInOutType(fbTypeName, param);
+    if (own !== void 0 || fbTypeName === void 0)
+      return own;
+    const key = `${fbTypeName.toUpperCase()}.${param.toUpperCase()}`;
+    const name = this.libraryFBFieldTypes.get(key);
+    const shape2 = this.libraryFBFieldTypeRefs.get(key);
+    return name === void 0 ? void 0 : { ...shape2 ?? {}, name };
   }
   /**
    * Emit the arguments of a method call. Positional calls keep source order;
@@ -93101,7 +95268,29 @@ var CodeGenerator = class _CodeGenerator {
       const base = trailingReference ? this.refTarget(generated, [baseExpr.name, ...baseExpr.fieldAccess].join("."), expr) : this.isPlainGlobalReference(baseExpr) || this.isPlainInheritedReference(baseExpr) ? this.refTarget(generated, baseExpr.name, expr) : generated;
       objectCode = this.isInterfaceType(currentType) ? `itf_ref(${base}).` : `${base}.`;
     }
-    return { objectCode, propertyName: propName };
+    const objectExpr = objectCode.endsWith(".") ? objectCode.slice(0, -1) : objectCode === "this->" || objectCode.endsWith("::") ? "*this" : objectCode;
+    const propWrite = {
+      objectCode,
+      propertyName: propName,
+      objectExpr
+    };
+    if (currentType !== void 0 && this.isReferenceProperty(currentType, propName)) {
+      propWrite.referenceProperty = true;
+    }
+    return propWrite;
+  }
+  /**
+   * A call to a property setter. A REFERENCE TO property's setter takes the
+   * reference wrapper, so the assigned value is bound through a temporary copy.
+   */
+  propertySetterCall(propWrite, value) {
+    const call = `${propWrite.objectCode}set_${propWrite.propertyName}`;
+    if (propWrite.referenceProperty !== true)
+      return `${call}(${value})`;
+    const id = this.tempVarCounter++;
+    const refType = `__pref_type_${id}`;
+    const tmp = `__pref_${id}`;
+    return `([&]() { using ${refType} = typename strucpp::setter_parameter<decltype(&std::remove_reference_t<decltype(${propWrite.objectExpr})>::set_${propWrite.propertyName})>::type; typename ${refType}::target_type ${tmp} = ${value}; ${call}(strucpp::ref_bind(${tmp})); }())`;
   }
   /**
    * Remove the last field step from an access chain (for bit access / property trim).
@@ -93896,6 +96085,13 @@ var CodeGenerator = class _CodeGenerator {
         this.warnLegacyInOutLibrary(fbTypeName, call);
         this.emit(`${indent}${member} = ${this.generateExpression(arg.value)};`);
         copyOuts.push({ target: arg.value, source: member });
+      } else if (kind === "view" && arg.inOutTemp === true) {
+        const tmp = `__io_${this.tempVarCounter++}`;
+        const type = this.inOutTypeRef(fbTypeName, param);
+        const decl = type !== void 0 ? this.vlaBackingDeclaration(tmp, arg.value, type) : `auto ${tmp} = ${this.generateExpression(arg.value)};`;
+        this.emit(`${indent}${decl}`);
+        this.emit(`${indent}${member} = ${tmp};`);
+        unbinds.push(`${member} = decltype(${member})();`);
       } else if (kind === "view" && viewHeld(binding)) {
         const tmp = `__io_${this.tempVarCounter++}`;
         const target = this.inOutBindTarget(arg.value, param, call);
@@ -93941,7 +96137,7 @@ var CodeGenerator = class _CodeGenerator {
       } else if (kind === "ref" && byCopy(binding)) {
         const tmp = `__io_${this.tempVarCounter++}`;
         const read = this.generateLvalue(arg.value);
-        const copyIn = arg.value.kind === "VariableExpression" && arg.value.unionMember === true ? `union_value(${read})` : read;
+        const copyIn = arg.value.kind === "VariableExpression" && arg.value.unionMember === true ? `union_value(${read})` : arg.value.structCopyFrom !== void 0 && arg.value.structCopyTo !== void 0 ? this.structBaseCopyExpression(read, arg.value.structCopyFrom, arg.value.structCopyTo) : read;
         const inOutType = this.fbInOutType(fbTypeName, param);
         const narrowing = inOutType === void 0 ? {} : this.temporalInOutNarrowing(inOutType, arg.value);
         const narrow = (fn, v) => fn === void 0 ? v : `${fn}(static_cast<int64_t>(${v}))`;
@@ -94310,6 +96506,20 @@ var CodeGenerator = class _CodeGenerator {
    * Used for FB VAR_IN_OUT copy-back and `=>` output capture.
    */
   emitCaptureToLvalue(target, source, indent) {
+    if (target.structCaptureFrom !== void 0 && target.structCaptureTo !== void 0) {
+      source = this.structBaseCopyExpression(source, target.structCaptureFrom, target.structCaptureTo);
+    }
+    if (target.structCopyFrom !== void 0 && target.structCopyTo !== void 0) {
+      if (target.kind === "VariableExpression" && !target.isDereference && (this.compositeExternals.has(target.name.toUpperCase()) || this.indexesExternalString(target) || this.isLockedLocalReferenceStore(target))) {
+        this.emit(`${indent}${this.compositeGlobalStore(target, source, {
+          from: target.structCopyFrom,
+          to: target.structCopyTo
+        })}`);
+        return;
+      }
+      this.emit(`${indent}${this.structBaseCopyBackStatement(this.generateLvalue(target), source, target.structCopyFrom, target.structCopyTo)}`);
+      return;
+    }
     source = this.subrangeStore(target, source) ?? source;
     if (target.kind === "VariableExpression" && !target.isDereference && (this.compositeExternals.has(target.name.toUpperCase()) || this.indexesExternalString(target))) {
       this.emit(`${indent}${this.compositeGlobalStore(target, source)}`);
@@ -94330,7 +96540,7 @@ var CodeGenerator = class _CodeGenerator {
     }
     const propWrite = this.detectPropertyWrite(target);
     if (propWrite) {
-      this.emit(`${indent}${propWrite.objectCode}set_${propWrite.propertyName}(${source});`);
+      this.emit(`${indent}${this.propertySetterCall(propWrite, source)};`);
       return;
     }
     this.emit(`${indent}${this.generateLvalue(target)} = ${source};`);
@@ -95113,10 +97323,11 @@ var CodeGenerator = class _CodeGenerator {
       return `${cppType}()`;
     }
     const referenceArrayValue = value.kind === "ArrayLiteralExpression" && this.isReferenceArrayElement(stTypeName, void 0, void 0, declaredType);
-    if (value.kind === "ArrayLiteralExpression" && value.fillRest !== void 0 && cppType !== "" && !isStructInitializerValue(value) && !referenceArrayValue && !needsTypedArrayInit(value)) {
+    const interfaceArrayValue = value.kind === "ArrayLiteralExpression" && this.isInterfaceArrayElement(stTypeName, void 0, void 0, declaredType);
+    if (value.kind === "ArrayLiteralExpression" && value.fillRest !== void 0 && cppType !== "" && !isStructInitializerValue(value) && !referenceArrayValue && !interfaceArrayValue && !needsTypedArrayInit(value)) {
       return headInitializerCpp(arrayElementCppType(cppType), this.generateExpression(value.fillRest), value.elements.map((e) => this.generateExpression(e)));
     }
-    if (!isStructInitializerValue(value) && !referenceArrayValue && !(cppType !== "" && needsTypedArrayInit(value))) {
+    if (!isStructInitializerValue(value) && !referenceArrayValue && !interfaceArrayValue && !(cppType !== "" && needsTypedArrayInit(value))) {
       return this.generateExpression(value);
     }
     if (this.externalPointerSuffix !== "" || this.externalPointerOf !== void 0 || !this.atNamespaceScope && this.namesLocalVariable(value)) {
@@ -95127,7 +97338,7 @@ var CodeGenerator = class _CodeGenerator {
   /** `value` names a variable that is neither a file-level global nor an enumeration member. */
   namesLocalVariable(value) {
     const globals = this.fileScopeGlobalNames();
-    const enumMembers3 = new Set((this.ast?.types ?? []).flatMap((t) => t.definition.kind === "EnumDefinition" ? t.definition.members.map((m) => m.name.toUpperCase()) : []));
+    const enumMembers3 = new Set((this.ast?.types ?? []).flatMap((t) => t.definition.kind === "EnumDefinition" && t.qualifiedOnly !== true ? t.definition.members.map((m) => m.name.toUpperCase()) : []));
     let found = false;
     walkAST(value, (node) => {
       if (node.kind !== "VariableExpression")
@@ -95321,6 +97532,11 @@ var CodeGenerator = class _CodeGenerator {
     }
     return this.libraryArrayElement(name);
   }
+  /** Whether an array type's element type is an interface (`IEC_ITF`). */
+  isInterfaceArrayElement(typeName2, ownerTypeName, fieldName, declaredType) {
+    const element = this.arrayElementAccess(typeName2, ownerTypeName, fieldName, declaredType);
+    return element !== void 0 && (element.referenceKind ?? "none") === "none" && this.isInterfaceType(element.name);
+  }
   /** Whether an array type's element type is REFERENCE TO (or an alias of one). */
   isReferenceArrayElement(typeName2, ownerTypeName, fieldName, declaredType) {
     const element = this.arrayElementAccess(typeName2, ownerTypeName, fieldName, declaredType);
@@ -95368,6 +97584,15 @@ var CodeGenerator = class _CodeGenerator {
           return `strucpp::iec_shared_ref_bind((${shared}).value, ${shared})`;
         }
         return `strucpp::ref_bind(${this.referenceBindTarget(value.operand)})`;
+      },
+      arrayElementIsInterface: (typeName2, ownerTypeName, fieldName, declaredType) => this.isInterfaceArrayElement(typeName2, ownerTypeName, fieldName, declaredType),
+      emitArrayInterface: (value, elementCppType) => {
+        if (elementCppType === void 0)
+          return void 0;
+        if (value.kind === "LiteralExpression" && (value.literalType === "NULL" || value.asNull === true)) {
+          return `static_cast<${elementCppType}>(IEC_NULL)`;
+        }
+        return `static_cast<${elementCppType}>(${this.generateExpression(value)})`;
       }
     };
     return this.structInitEmitter;
@@ -96863,6 +99088,16 @@ function lowerReferenceArrayAliases(unit, library = /* @__PURE__ */ new Map()) {
         pou.returnType = misplacedUse(pou.returnType, aliases) ?? pou.returnType;
         return;
       }
+      case "PropertyDeclaration": {
+        const prop = node;
+        const alias = plainUse(prop.type, aliases);
+        if (alias !== void 0) {
+          prop.type = inlineForm(alias, prop.type, false);
+          return;
+        }
+        prop.type = misplacedUse(prop.type, aliases) ?? prop.type;
+        return;
+      }
       case "TypeDeclaration": {
         const t = node;
         if (t.definition.kind === "TypeReference" && !isAlias(t)) {
@@ -96885,6 +99120,133 @@ function lowerReferenceArrayAliases(unit, library = /* @__PURE__ */ new Map()) {
     ];
   }
   unit.types = unit.types.filter((t) => !isAlias(t));
+}
+
+// dist/semantic/qualified-only.js
+var QUALIFIED_ONLY = /^\{\s*attribute\s+'qualified_only'\s*\}$/i;
+function isQualifiedOnlyAttribute(text) {
+  return QUALIFIED_ONLY.test(text);
+}
+function qualifiedOnlyPragmas(pragmas, source, file) {
+  const out = [];
+  for (const tok of pragmas) {
+    const text = pragmaSourceText(tok, source);
+    if (!isQualifiedOnlyAttribute(text))
+      continue;
+    out.push({
+      file,
+      startOffset: tok.startOffset,
+      endOffset: tok.startOffset + tok.image.length,
+      startLine: tok.startLine ?? 1,
+      startColumn: tok.startColumn ?? 1
+    });
+  }
+  return out;
+}
+function stripTrivia(text) {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    if (text.startsWith("(*", i)) {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text.startsWith("(*", i)) {
+          depth++;
+          i += 2;
+        } else if (text.startsWith("*)", i)) {
+          depth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    if (text.startsWith("/*", i)) {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 2;
+      continue;
+    }
+    if (text.startsWith("//", i)) {
+      const end = text.indexOf("\n", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      continue;
+    }
+    if (text.charAt(i) === "{") {
+      const end = text.indexOf("}", i + 1);
+      i = end < 0 ? text.length : end + 1;
+      continue;
+    }
+    if (/\s/.test(text.charAt(i))) {
+      i++;
+      continue;
+    }
+    out += text.charAt(i);
+    i++;
+  }
+  return out;
+}
+function offsetOf(source, line, column) {
+  let currentLine = 1;
+  for (let i = 0; i < source.length; i++) {
+    if (currentLine === line)
+      return i + column - 1;
+    if (source.charAt(i) === "\n")
+      currentLine++;
+  }
+  return source.length;
+}
+function markQualifiedOnly(ast, pragmas, source, tokens = []) {
+  const applied = /* @__PURE__ */ new Set();
+  if (pragmas.length === 0)
+    return applied;
+  const candidates = [];
+  for (const type of ast.types) {
+    if (type.inline?.owner !== void 0)
+      continue;
+    candidates.push({
+      kind: "type",
+      file: type.sourceSpan.file ?? "",
+      start: offsetOf(source, type.sourceSpan.startLine, type.sourceSpan.startCol),
+      mark: () => {
+        type.qualifiedOnly = true;
+      }
+    });
+  }
+  for (const block of ast.globalVarBlocks) {
+    if (block.blockType !== "VAR_GLOBAL")
+      continue;
+    candidates.push({
+      kind: "block",
+      file: block.sourceSpan.file ?? "",
+      start: offsetOf(source, block.sourceSpan.startLine, block.sourceSpan.startCol),
+      mark: () => {
+        block.qualifiedOnly = true;
+      }
+    });
+  }
+  candidates.sort((a, b) => a.start - b.start);
+  for (const pragma of pragmas) {
+    const next = candidates.find((c) => c.file === pragma.file && c.start >= pragma.endOffset);
+    if (next === void 0)
+      continue;
+    const between = stripTrivia(source.slice(pragma.endOffset, next.start));
+    if (between === "") {
+      next.mark();
+      applied.add(pragma.startOffset);
+    } else if (next.kind === "type" && /^TYPE$/i.test(between)) {
+      const endToken = tokens.find((t) => t.startOffset > next.start && t.image.toUpperCase() === "END_TYPE");
+      const end = endToken?.startOffset ?? Infinity;
+      for (const candidate of candidates) {
+        if (candidate.kind === "type" && candidate.file === pragma.file && candidate.start >= next.start && candidate.start < end) {
+          candidate.mark();
+          applied.add(pragma.startOffset);
+        }
+      }
+    }
+  }
+  return applied;
 }
 
 // dist/semantic/struct-defaults.js
@@ -96910,13 +99272,18 @@ function collect(blocks, into) {
     }
   }
 }
-function globalName(expr, globals) {
+function globalName(expr, globals, namedGlobalLists) {
   if (expr.subscripts.length > 0 || expr.isDereference)
     return void 0;
   if (expr.fieldAccess.length === 0)
     return expr.name.toUpperCase();
   if (expr.fieldAccess.length === 1 && globals.lists.has(expr.name.toUpperCase())) {
-    return (expr.fieldAccess[0] ?? "").toUpperCase();
+    if (!namedGlobalLists)
+      return void 0;
+    const list = expr.name.toUpperCase();
+    const member = (expr.fieldAccess[0] ?? "").toUpperCase();
+    const internal = `${list}__${member}`;
+    return globals.constants.has(internal) || globals.variables.has(internal) ? internal : member;
   }
   return void 0;
 }
@@ -96924,18 +99291,30 @@ var Folder = class {
   globals;
   supplied;
   errors;
+  namedGlobalLists;
   evaluating = /* @__PURE__ */ new Set();
   /** The fields of the STRUCT being folded: a bare name naming one is no global. */
   shadowed = /* @__PURE__ */ new Set();
-  constructor(globals, supplied, errors) {
+  constructor(globals, supplied, errors, namedGlobalLists = true) {
     this.globals = globals;
     this.supplied = supplied;
     this.errors = errors;
+    this.namedGlobalLists = namedGlobalLists;
   }
   /** `expr` with every global constant it names replaced by its value. */
   fold(expr, field) {
     switch (expr.kind) {
       case "VariableExpression": {
+        if (this.globals.hiddenInternal.has(expr.name.toUpperCase()) && !this.shadowed.has(expr.name.toUpperCase())) {
+          this.errors.push({
+            message: `The default of STRUCT field '${field}' must be a constant expression: '${expr.name}' is not a constant`,
+            line: expr.sourceSpan.startLine,
+            column: expr.sourceSpan.startCol,
+            severity: "error",
+            ...expr.sourceSpan.file !== void 0 ? { file: expr.sourceSpan.file } : {}
+          });
+          return expr;
+        }
         const bit = this.bitOfConstant(expr, field);
         if (bit !== void 0)
           return bit;
@@ -96945,8 +99324,19 @@ var Folder = class {
           if (!this.shadowed.has(root2) && this.globals.enumMembers.get(root2)?.has(member) === true) {
             return expr;
           }
+          if (!this.namedGlobalLists && this.globals.lists.has(root2)) {
+            const path = `${expr.name}.${expr.fieldAccess[0]}`;
+            this.errors.push({
+              message: `The default of STRUCT field '${field}' must be a constant expression: '${path}' reads a global variable list, which needs the feature named_global_lists`,
+              line: expr.sourceSpan.startLine,
+              column: expr.sourceSpan.startCol,
+              severity: "error",
+              ...expr.sourceSpan.file !== void 0 ? { file: expr.sourceSpan.file } : {}
+            });
+            return expr;
+          }
         }
-        const name = globalName(expr, this.globals);
+        const name = globalName(expr, this.globals, this.namedGlobalLists);
         if (name === void 0) {
           const root2 = expr.name.toUpperCase();
           if (expr.fieldAccess.length > 0 && this.globals.lists.has(root2)) {
@@ -97032,7 +99422,7 @@ var Folder = class {
       fieldAccess: expr.fieldAccess.slice(0, -1)
     };
     delete owner.accessChain;
-    const name = globalName(owner, this.globals);
+    const name = globalName(owner, this.globals, this.namedGlobalLists);
     if (name === void 0 || !this.globals.constants.has(name)) {
       return void 0;
     }
@@ -97103,8 +99493,9 @@ var Folder = class {
       return literal2;
     }
     if (this.globals.variables.has(name)) {
+      const written = at.fieldAccess.length > 0 ? [at.name, ...at.fieldAccess].join(".") : name;
       this.errors.push({
-        message: `The default of STRUCT field '${field}' must be a constant expression: '${name}' is a global variable, not a constant`,
+        message: `The default of STRUCT field '${field}' must be a constant expression: '${written}' is a global variable, not a constant`,
         line: at.sourceSpan.startLine,
         column: at.sourceSpan.startCol,
         severity: "error",
@@ -97194,15 +99585,28 @@ function fieldIsArray(type, unit, libraryTypes) {
   }
   return "unknown";
 }
-function foldStructFieldDefaults(unit, supplied = {}, libraries = []) {
+function foldStructFieldDefaults(unit, supplied = {}, libraries = [], namedGlobalLists = true) {
   const globals = {
     constants: /* @__PURE__ */ new Map(),
     variables: /* @__PURE__ */ new Set(),
     lists: /* @__PURE__ */ new Set(),
     types: /* @__PURE__ */ new Map(),
     functions: new Set(unit.functions.map((f) => f.name.toUpperCase())),
-    enumMembers: /* @__PURE__ */ new Map()
+    enumMembers: /* @__PURE__ */ new Map(),
+    hiddenInternal: /* @__PURE__ */ new Set()
   };
+  for (const block of unit.globalVarBlocks) {
+    if (block.qualifiedOnly !== true)
+      continue;
+    for (const decl of block.declarations) {
+      for (const name of decl.names) {
+        globals.hiddenInternal.add(name.toUpperCase());
+      }
+      for (const internal of Object.keys(decl.listRenames ?? {})) {
+        globals.hiddenInternal.add(internal.toUpperCase());
+      }
+    }
+  }
   for (const type of unit.types) {
     if (type.definition.kind !== "EnumDefinition")
       continue;
@@ -97240,7 +99644,7 @@ function foldStructFieldDefaults(unit, supplied = {}, libraries = []) {
     }
   }
   const errors = [];
-  const folder = new Folder(globals, supplied, errors);
+  const folder = new Folder(globals, supplied, errors, namedGlobalLists);
   for (const type of unit.types) {
     if (type.definition.kind !== "StructDefinition")
       continue;
@@ -98157,8 +100561,10 @@ function computeChunkDeps(kind, name, ast, ownership, fbInitGlobals, dependencie
       continue;
     const members2 = new Set(t.definition.members.map((m) => m.name.toUpperCase()));
     enumMembersOf.set(t.name.toUpperCase(), members2);
-    for (const m of members2)
-      enumOwnerOf.set(m, t.name.toUpperCase());
+    if (t.qualifiedOnly !== true) {
+      for (const m of members2)
+        enumOwnerOf.set(m, t.name.toUpperCase());
+    }
   }
   const ownDeclared = /* @__PURE__ */ new Set();
   for (const d of [
@@ -98184,6 +100590,8 @@ function computeChunkDeps(kind, name, ast, ownership, fbInitGlobals, dependencie
       const members2 = new Set((t.members ?? []).map((m) => m.name.toUpperCase()));
       if (!enumMembersOf.has(typeUpper))
         enumMembersOf.set(typeUpper, members2);
+      if (t.qualifiedOnly === true)
+        continue;
       for (const upper of members2) {
         if (!ownDeclared.has(upper) && !enumOwnerOf.has(upper)) {
           enumOwnerOf.set(upper, typeUpper);
@@ -101678,7 +104086,7 @@ function parameterStringLengths(direction, type) {
     ...byReference !== void 0 ? { maxLength: byReference } : {}
   };
 }
-function functionParameterEntry(name, direction, decl) {
+function functionParameterEntry(name, direction, decl, readOnly = false) {
   const initialValue = decl.initialValue !== void 0 && decl.defaultAtCall !== true && !containsArrayLiteral(decl.initialValue) ? serializeInitialValue(decl.initialValue) : void 0;
   const byReference = decl.type.referenceKind === "reference_to" && (decl.type.referenceChain?.length ?? 1) === 1 && decl.type.arrayDimensions === void 0;
   const generic = decl.type.anyConstraint;
@@ -101687,6 +104095,7 @@ function functionParameterEntry(name, direction, decl) {
     type: generic ?? decl.type.name,
     direction,
     ...generic !== void 0 ? { anyInput: true } : {},
+    ...readOnly && direction === "inout" ? { readOnly: true } : {},
     ...parameterStringLengths(direction, decl.type),
     // Present ⇒ optional input (default supplied); absent ⇒
     // mandatory. Preserved from user ST and CODESYS-imported ST.
@@ -101918,6 +104327,7 @@ function serializeMethod(method, cppName, declaredName) {
       return decl.names.map((name) => ({
         ...serializeVarType(declaredName?.(name) ?? name, decl.type),
         direction,
+        ...block.isConstant && direction === "inout" ? { readOnly: true } : {},
         ...initialValue !== void 0 ? { initialValue } : {},
         ...lengths
       }));
@@ -102059,7 +104469,7 @@ function buildLibraryManifest(input) {
         const direction = parameterDirection(block.blockType);
         if (direction === void 0)
           return [];
-        return block.declarations.flatMap((decl) => decl.names.map((name) => functionParameterEntry(declaredParameterName(name), direction, decl)));
+        return block.declarations.flatMap((decl) => decl.names.map((name) => functionParameterEntry(declaredParameterName(name), direction, decl, block.isConstant)));
       })
     }, fn), catByName), docByName)),
     functionBlocks: [
@@ -102111,6 +104521,8 @@ function buildLibraryManifest(input) {
           const members2 = enumMembers2(t.definition);
           if (members2 !== void 0)
             entry.members = members2;
+          if (t.qualifiedOnly === true)
+            entry.qualifiedOnly = true;
           const defaultMember = enumDefaultName(t);
           if (defaultMember !== void 0)
             entry.defaultMember = defaultMember;
@@ -102267,6 +104679,9 @@ function buildFBEntry(fb, ctx, declaredName) {
     const cppName = ctx === void 0 ? n : mangledMemberName(n, d.type.name, ctx);
     if (cppName !== n)
       entry.cppName = cppName;
+    if (blockType === "VAR_IN_OUT" && b.isConstant === true) {
+      entry.readOnly = true;
+    }
     return entry;
   })));
   return {
@@ -104234,7 +106649,7 @@ var TestCodeGenerator = class extends CodeGenerator {
         const memberNames2 = td.definition.members.map((m) => m.name);
         const members2 = new Set(memberNames2.map((m) => m.toUpperCase()));
         this.enumTypeMembers.set(td.name.toUpperCase(), members2);
-        if (td.inline?.owner === void 0) {
+        if (td.inline?.owner === void 0 && td.qualifiedOnly !== true) {
           enumDescriptors.push({ name: td.name, members: memberNames2 });
         }
       }
@@ -104601,7 +107016,8 @@ function emitTestMain(testFiles, options) {
         const diagnostics = resolveTestFileArrayBounds(tf, options.ast, options.libraryArchives ?? [], {
           iec3: tf.dialect?.id === IEC_PROFILE.id,
           globalConstants: options.symbolTables?.globalConstants,
-          symbolTables: options.symbolTables
+          symbolTables: options.symbolTables,
+          namedGlobalLists: hasFeature(tf.dialect?.features, FEATURES.named_global_lists)
         });
         boundErrors.push(...diagnostics.filter((d) => d.severity !== "warning"));
       }
@@ -105575,7 +107991,7 @@ function shakeLibraryChunks(ast, archives, shadowed, blocked = /* @__PURE__ */ n
   const enumMembers3 = /* @__PURE__ */ new Set();
   for (const archive of archives) {
     for (const t of archive.manifest.types) {
-      if (t.kind !== "enum")
+      if (t.kind !== "enum" || t.qualifiedOnly === true)
         continue;
       for (const m of t.members ?? [])
         enumMembers3.add(m.name.toUpperCase());
@@ -105591,6 +108007,8 @@ function shakeLibraryChunks(ast, archives, shadowed, blocked = /* @__PURE__ */ n
       if (!enumTypeOwners.has(typeName2)) {
         enumTypeOwners.set(typeName2, archive.manifest.name);
       }
+      if (t.qualifiedOnly === true)
+        continue;
       for (const m of t.members ?? []) {
         const key = m.name.toUpperCase();
         const owners = enumOwners.get(key) ?? [];
@@ -106390,6 +108808,7 @@ function runPipeline(source, options, continueOnError) {
   }
   fbInit = hasFeature(dialect.features, FEATURES.fb_init);
   stringDefaultLength = defaultStringLength(dialect.features);
+  const qualifiedOnlyEnabled = hasFeature(dialect.features, FEATURES.qualified_only_attribute);
   const iec3Rules = dialect.id === IEC_PROFILE.id;
   const prep = sourcePrepFor(dialect, mergedOptions.pragmaDefines);
   const pragmaHint = prep.enabled ? "" : conditionalPragmaHint(dialect);
@@ -106435,6 +108854,17 @@ function runPipeline(source, options, continueOnError) {
     [mergedOptions.fileName ?? "main.st", parseResult.tokens]
   ]);
   warnings.push(...pragmaWarnings(parseResult.pragmas, effectiveSource, mergedOptions.fileName));
+  const dropAppliedQualifiedOnlyWarnings = (pragmas, applied, file) => {
+    if (pragmas.length === 0 || applied.size === 0)
+      return;
+    const drop2 = new Set(pragmas.filter((p) => applied.has(p.startOffset)).map((p) => `${p.startLine}:${p.startColumn}`));
+    for (let i = warnings.length - 1; i >= 0; i--) {
+      const w = warnings[i];
+      if (w.file === file && w.message.startsWith("Pragma ignored:") && drop2.has(`${w.line}:${w.column}`)) {
+        warnings.splice(i, 1);
+      }
+    }
+  };
   let recovered = false;
   const parseErrorsByFile = /* @__PURE__ */ new Map();
   const echoed = [];
@@ -106466,6 +108896,11 @@ function runPipeline(source, options, continueOnError) {
   try {
     const primaryFileName = mergedOptions.fileName ?? "main.st";
     const primaryAst = buildAST(parseResult.cst, primaryFileName);
+    if (qualifiedOnlyEnabled) {
+      const qualifiedPragmas = qualifiedOnlyPragmas(parseResult.pragmas, effectiveSource, primaryFileName);
+      const applied = markQualifiedOnly(primaryAst, qualifiedPragmas, effectiveSource, parseResult.tokens);
+      dropAppliedQualifiedOnlyWarnings(qualifiedPragmas, applied, mergedOptions.fileName);
+    }
     nameGlobalLists(primaryAst, mergedOptions.globalListName ?? defaultGlobalListName(primaryFileName));
     const units = [primaryAst];
     let prepStopped = false;
@@ -106505,6 +108940,11 @@ function runPipeline(source, options, continueOnError) {
         if (addlParseResult.cst) {
           try {
             const addlAst = buildAST(addlParseResult.cst, addlSource.fileName);
+            if (qualifiedOnlyEnabled) {
+              const qualifiedPragmas = qualifiedOnlyPragmas(addlParseResult.pragmas, effectiveAddlSource, addlSource.fileName);
+              const applied = markQualifiedOnly(addlAst, qualifiedPragmas, effectiveAddlSource, addlParseResult.tokens);
+              dropAppliedQualifiedOnlyWarnings(qualifiedPragmas, applied, addlSource.fileName);
+            }
             nameGlobalLists(addlAst, addlSource.globalListName ?? defaultGlobalListName(addlSource.fileName));
             units.push(addlAst);
           } catch (e) {
@@ -106534,6 +108974,19 @@ function runPipeline(source, options, continueOnError) {
     }
     ast = mergeCompilationUnits(units);
     markImplicitParameters(ast, implicitPragmas);
+    if (qualifiedOnlyEnabled) {
+      for (const d of renameQualifiedOnlyGlobals(ast, sourcesByFile)) {
+        if (d.featureRefusal)
+          continue;
+        errors.push({
+          message: d.message,
+          line: d.span.startLine,
+          column: d.span.startCol,
+          severity: "error",
+          ...d.span.file !== void 0 ? { file: d.span.file } : {}
+        });
+      }
+    }
     const groupMetadata = mergedOptions.libraryGroup;
     {
       const libraryNames = /* @__PURE__ */ new Set();
@@ -106727,7 +109180,9 @@ function runPipeline(source, options, continueOnError) {
       }) : [],
       ...withoutWarnings(resolveArrayBounds(ast, mergedOptions.globalConstants ?? {}, libraryConstantTable(mergedOptions.libraries ?? []), {
         hiddenConstantIsError: iec3Rules || mergedOptions.strict === true,
+        namedGlobalLists: hasFeature(dialect.features, FEATURES.named_global_lists),
         libraryConstantNames: new Set((mergedOptions.libraries ?? []).flatMap((a) => Object.keys(a.globalConstants ?? {}).map((k) => k.toUpperCase()))),
+        libraryEnumValues: libraryEnumValueTable(mergedOptions.libraries ?? []),
         libraryFunctionParams: (() => {
           const map2 = /* @__PURE__ */ new Map();
           for (const archive of mergedOptions.libraries ?? []) {
@@ -106760,7 +109215,7 @@ function runPipeline(source, options, continueOnError) {
           };
         }
       }), warnings).filter((e) => !refusedAt.has(`${e.file ?? ""}:${e.line}:${e.column}`)),
-      ...foldStructFieldDefaults(ast, mergedOptions.globalConstants ?? {}, mergedOptions.libraries ?? []),
+      ...foldStructFieldDefaults(ast, mergedOptions.globalConstants ?? {}, mergedOptions.libraries ?? [], hasFeature(dialect.features, FEATURES.named_global_lists)),
       ...lowerActions(ast),
       // After the actions are methods, before any pass reads a member's name
       ...lowerStandardParameterNames(ast, mergedOptions.libraries ?? [], libraryFbFor, Object.keys(mergedOptions.globalConstants ?? {})),

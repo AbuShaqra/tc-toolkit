@@ -8,8 +8,8 @@ exception `COPYING.RUNTIME`). The extension's own licence does not cover these f
 ## Corresponding source
 
 - Repository: https://github.com/AbuShaqra/STruCpp
-- Commit: `084b4177e9ebf085fe996d7c9578733ecead90fe`
-- Source at that commit: https://github.com/AbuShaqra/STruCpp/tree/084b4177e9ebf085fe996d7c9578733ecead90fe
+- Commit: `51b76e7ffa4a8a987ba6dcd47cdbc7d97adbfc3b`
+- Source at that commit: https://github.com/AbuShaqra/STruCpp/tree/51b76e7ffa4a8a987ba6dcd47cdbc7d97adbfc3b
 - Compiler version: 0.7.0
 - Built with: `npm ci && npm run build:bundle` (Node.js 22 or newer)
 - `compiler.cjs` is that build's `dist/strucpp-bundle.cjs`, renamed; `libs/` holds two of the
@@ -29,7 +29,7 @@ from a user's program include them without the program becoming GPL-licensed.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `compiler.cjs` | 4278954 | `79c685d3d5110d48e784bd4135c1896368a5199e1e7eba62d6487af155e465c8` |
+| `compiler.cjs` | 4383016 | `2f398bad155fc45d3a7fb8a2c4823d6736bf509b159f88b99ad28b0f0c90d43e` |
 | `libs/iec-standard-fb.stlib` | 113179 | `5abe701335d0e9843b1fbb60ade74ad8adeec6c38d918e289e8ca454eeac2e57` |
 | `libs/iec-std-functions.stlib` | 31715 | `55e89aa8ff18ad7e430faba5518919663f9a64e9335cd2cd4074d18bb7750a9b` |
 | `include/debug_dispatch.hpp` | 46963 | `ab10afe2a1e1cb0238bf1b810c8b9ccba1869986197dd26a733bf902563c195d` |
@@ -46,7 +46,7 @@ from a user's program include them without the program becoming GPL-licensed.
 | `include/iec_global.hpp` | 8186 | `9b53040a2466cc9ca4d4dc70122e7ac44202786148510ca2724185bbe1fe1b31` |
 | `include/iec_located.hpp` | 7767 | `b0977c93a798453c4d2d2c202658a4e70a13aac0c88924c2f9d58a1a6cecdb48` |
 | `include/iec_memory.hpp` | 2488 | `a1f957d08c1ad0b73ee8c13f736bd510b9d43a79e6d4655debcbcfe8ae109d80` |
-| `include/iec_pointer.hpp` | 62891 | `de435af2e68860a5fb0af220662f81ae37c1d6c4891d5f764c7c43fa5d56619d` |
+| `include/iec_pointer.hpp` | 63130 | `15a08604166f46c83bd2b45bda907ca0aab3b63f8e00996e31fd269e0315230c` |
 | `include/iec_ptr.hpp` | 16084 | `9cd6b602637bc1d049fdb44cd4ad542406d24facfc424f02838a098befd7c2f0` |
 | `include/iec_retain.hpp` | 13561 | `50c76344ed8069c9accb948f65187a2497a84d86182307b26fa15e8ef8d89600` |
 | `include/iec_std_lib.hpp` | 108633 | `5b9acb3f10fc6d3033defd14203f5f13139582d8cc4e4254acc3babf81540023` |
