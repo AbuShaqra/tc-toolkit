@@ -2292,7 +2292,13 @@ as declared, not upper-cased, so `test_compile_real.js` compares names case-inse
 `22c26b0`, `95fa9e7`, `58500a6` with `library-struct-forward.patch` (2026-12-12), `76bae40` (2026-12-20; S21+S22,
 the dialect feature registry and the TwinCAT backup profile), and `084b4177` (2026-12-21; multi-library `--compile-libs`
 and shared declarations, TwinCAT compatibility fixes; profile now lists all 54 TwinCAT feature ids including
-`default_var_external_access`; no patch).
+`default_var_external_access`; no patch), and `51b76e7` (2026-12-22; 16 commits after `084b4177`: qualified-only
+enums/GVLs, enum bitwise ops and earlier-member values, derived-to-base STRUCT copies, interface FB initializers,
+`PROPERTY` returning `REFERENCE TO ARRAY`, call-result reference member access, `var_in_out_constant`,
+integer-into-`POINTER TO` and cross-enum assignment refusals, omitted named outputs, `;;` parse error and more;
+profile lists 55 TwinCAT feature ids including `var_in_out_constant`, while `qualified_only_attribute` stays off
+until the fork fixes method calls through a qualified-only GVL member (`GVL.f.M()` reports `Undeclared variable
+'GVL.f'`); no patch).
 
 ### C++ generation and the g++ build (roadmap R13)
 
