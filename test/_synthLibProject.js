@@ -160,6 +160,19 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     `<SubItem><Name>n</Name><Type>INT</Type><BitSize>16</BitSize><BitOffs>0</BitOffs></SubItem></DataType>` +
     `</DataTypes></TcModuleClass>`;
 
+/**
+ * The dump as TC Toolkit writes it from `.library` archives: with the FB_init inputs of a block of the first
+ * library (FB_SynSized; `itfSink` has a type no declaration can be written for) and of one the `.tmc` has too.
+ */
+const withFbInit = (xml) => {
+    const init = (rows) => `<TcToolkitFbInit>${[['bInitRetains', 'BOOL'], ['bInCopyCode', 'BOOL'], ...rows]
+        .map(([name, type]) => `<InitInput><Name>${name}</Name><DataType>${type}</DataType></InitInput>`).join('')}</TcToolkitFbInit>`;
+    return xml
+        .replace('<TypeSignature type="Type"><Name>T_SynOpaque</Name>', `<TypeSignature type="FunctionBlock"><Name>FB_SynSized</Name>`
+            + `<Outputs><Output><Name>bFull</Name><DataType>BOOL</DataType></Output></Outputs>${init([['nSize', 'UDINT'], ['itfSink', 'I_SynItf']])}</TypeSignature>$&`)
+        .replace('<InOuts><InOut><Name>stPos</Name><DataType>ST_SynPos</DataType></InOut></InOuts>', `$&${init([['nAxisId', 'UDINT']])}`);
+};
+
 const PLCPROJ = (objects) => `<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup><Name>SynProj_PLC</Name></PropertyGroup>
@@ -283,7 +296,9 @@ const OPAQUE_IMPL = L('bFlag := F_SynLongTime(tSpan := T#1S);');
 
 /**
  * Builds the workspace. `edit(objectName, {decl, impl})` may change an object before it is written.
- * @param {{edit?: (name: string, o: {decl: string, impl: string}) => {decl: string, impl: string}, withDump?: boolean, root?: string}} [options]
+ * `signatures` may change the dump.
+ * @param {{edit?: (name: string, o: {decl: string, impl: string}) => {decl: string, impl: string}, withDump?: boolean, root?: string,
+ *   signatures?: (xml: string) => string}} [options]
  * @returns {{ws: string, projectDir: string, files: string[], cleanup: () => void}}
  */
 function buildSynthLibProject(options = {}) {
@@ -304,11 +319,13 @@ function buildSynthLibProject(options = {}) {
     for (const [file, text] of files) fs.writeFileSync(file, text);
     fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL']));
     fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), TMC);
-    if (options.withDump !== false) fs.writeFileSync(path.join(ws, 'library-signatures.xml'), SIGNATURES);
+    if (options.withDump !== false) {
+        fs.writeFileSync(path.join(ws, 'library-signatures.xml'), options.signatures ? options.signatures(SIGNATURES) : SIGNATURES);
+    }
     const archiveDir = path.join(projectDir, '_Libraries', 'synthetic co', 'synthetic motion library', '9.9.9.9');
     fs.mkdirSync(archiveDir, { recursive: true });
     fs.writeFileSync(path.join(archiveDir, 'SynMotion.compiled-library'), archiveOf(ARCHIVE_NAMES));
     return { ws, projectDir, files: files.map(f => f[0]), cleanup: () => fs.rmSync(ws, { recursive: true, force: true }) };
 }
 
-module.exports = { buildSynthLibProject, SIGNATURES, TMC, ARCHIVE_NAMES, MAIN_DECL, MAIN_IMPL, pouXml, gvlXml, LEAK_MARKER: 'SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK' };
+module.exports = { buildSynthLibProject, withFbInit, SIGNATURES, TMC, ARCHIVE_NAMES, MAIN_DECL, MAIN_IMPL, pouXml, gvlXml, LEAK_MARKER: 'SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK' };

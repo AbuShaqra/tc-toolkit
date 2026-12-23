@@ -7,7 +7,8 @@
  *   1. reads what the user's OWN machine already holds about the project's libraries — the same
  *      sources the language server reads (src/lsp/libsymbols.js, libraries.js, parseCache.js):
  *        - the `library-signatures.xml` dump that "Update Library Definitions" writes (function
- *          signatures, function-block inputs/outputs, global lists and their constants);
+ *          signatures, function-block inputs/outputs and — from `.library` archives — a block's
+ *          FB_init inputs, global lists and their constants);
  *        - the project's `.tmc` (structs, enums, aliases, function blocks with their methods and
  *          properties, global lists with numeric initial values — for the library types the project uses);
  *        - the symbol NAMES in the `.compiled-library` / `.library` archives;
@@ -668,6 +669,12 @@ function gatherLibraryKnowledge(o) {
         if (!decls.has(key)) decls.set(key, d);
     }
 
+    /** @type {Map<string, FbInitEntry[]>} lower-cased function block → what each dump library says of its FB_init */
+    const fbInits = new Map();
+    /** @type {Map<string, string>} lower-cased block of the .tmc → its library's namespace, before the dump is merged */
+    const tmcNamespaces = new Map();
+    for (const [key, d] of decls) if (d.kind === 'fb') tmcNamespaces.set(key, d.namespace || '');
+
     /** @type {string[]} */
     const sigFiles = [];
     const seen = new Set();
@@ -685,8 +692,18 @@ function gatherLibraryKnowledge(o) {
         if (!parsed) continue;
         for (const lib of parsed.libraries) {
             addTitleNamespace(lib.name);
-            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index));
+            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index), fbInits);
         }
+    }
+    /** @type {Map<string, string>} lower-cased namespace → the version its reference pins */
+    const pinnedVersions = new Map();
+    for (const entry of libsymbols.getLibraryCatalog(index)) {
+        if (/^\d+(?:\.\d+)*$/.test(entry.version || '')) pinnedVersions.set(String(entry.namespace || '').toLowerCase(), entry.version);
+    }
+    for (const [key, entries] of fbInits) {
+        const d = decls.get(key);
+        const init = d && d.kind === 'fb' ? knownFbInit(entries, tmcNamespaces.get(key), pinnedVersions) : null;
+        if (d && init) d.methods = [...(d.methods || []).filter(m => !isFbInit(m)), { name: 'FB_init', returnType: 'BOOL', params: init }];
     }
 
     // The vendored archives' titles: a `Tc3_GlobalTypes_MC.compiled-library` under `_Libraries`
@@ -778,18 +795,55 @@ function libraryAttribution(index, decls) {
     return { libraryOf, spellingOf };
 }
 
+/** Whether a method is the block's FB_init, whose inputs a declaration `fb : FB_X(nSize := 8)` passes. */
+const isFbInit = (/** @type {{name: string}} */ m) => /^FB_init$/i.test(m.name);
+
+/**
+ * @typedef {Object} FbInitEntry One dump library's entry of a function block.
+ * @property {string} library The library's title.
+ * @property {string} version
+ * @property {string} distributor
+ * @property {string} namespace The namespace the project references the library under; '' when it does not.
+ * @property {RawMember[]|null} params The FB_init's inputs; null when the entry gives none, which means unknown.
+ */
+
+/**
+ * The FB_init inputs of a block, or null while they are not known for certain. Only entries of the library
+ * the project references for the block count, never a like-named block of another one: a `.tmc` block's
+ * library is the one of its namespace, any other block must have entries of a single, referenced library. Of
+ * several versions the pinned one decides; without a pin all must give the same inputs.
+ * @param {FbInitEntry[]} entries
+ * @param {string|undefined} tmcNamespace The namespace the `.tmc` gives the block; undefined when it has no such block.
+ * @param {Map<string, string>} pinnedVersions
+ * @returns {RawMember[]|null}
+ */
+function knownFbInit(entries, tmcNamespace, pinnedVersions) {
+    const same = (/** @type {string} */ a, /** @type {string} */ b) => a.toLowerCase() === b.toLowerCase();
+    let own = tmcNamespace === undefined ? entries : entries.filter(e => same(e.namespace, tmcNamespace));
+    if (own.length === 0 || !own[0].namespace || !own.every(e => same(e.namespace, own[0].namespace) && same(e.library, own[0].library))) return null;
+    const pinned = pinnedVersions.get(own[0].namespace.toLowerCase());
+    if (pinned) own = own.filter(e => e.version === pinned);
+    const given = own.filter(e => e.params);
+    // Of one version, an entry without FB_init (TwinCAT's own export) says nothing; another version may have none
+    const oneVersion = own.every(e => e.version !== '' && e.version === own[0].version && same(e.distributor, own[0].distributor));
+    if (given.length === 0 || (!oneVersion && given.length < own.length)) return null;
+    const inputsOf = (/** @type {FbInitEntry} */ e) => (e.params || []).map(p => `${p.name}:${p.type}`.toLowerCase()).sort().join('|');
+    return given.every(e => inputsOf(e) === inputsOf(given[0])) ? given[0].params : null;
+}
+
 /**
  * Merges one library of the dump. The dump's parameter lists are authoritative (complete), so they
  * replace a `.tmc` function block's inputs/outputs; the `.tmc` keeps its methods, properties,
  * actions and base. A global list merges both: the dump says which variables are constants, the
- * `.tmc` gives numeric initial values.
+ * `.tmc` gives numeric initial values. A block's FB_init is only collected (see knownFbInit).
  * @param {any} lib One library of parseLibrarySignaturesXml.
  * @param {Map<string, RawDecl>} decls
  * @param {Set<string>} knownNames
  * @param {string} namespace The namespace the project's `.plcproj` references this library under;
  *   '' when it does not reference it.
+ * @param {Map<string, FbInitEntry[]>} fbInits Filled: what this library says of each block's FB_init.
  */
-function mergeSignatureLibrary(lib, decls, knownNames, namespace) {
+function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits) {
     const referenced = namespace !== '';
     const add = (/** @type {RawDecl} */ d) => {
         knownNames.add(d.name.toLowerCase());
@@ -816,6 +870,10 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace) {
         add({ kind: 'fb', name: fb.name, origin: 'sig', topLevel: referenced, ioComplete: true,
             io: [...copyVars(fb.inputs, 'VAR_INPUT'), ...copyVars(fb.outputs, 'VAR_OUTPUT'), ...copyVars(fb.inouts, 'VAR_IN_OUT')],
             methods: [], properties: [], actions: [], extendsType: '' });
+        const key = fb.name.toLowerCase();
+        if (!fbInits.has(key)) fbInits.set(key, []);
+        /** @type {FbInitEntry[]} */ (fbInits.get(key)).push({ library: String(lib.name || ''), version: String(lib.version || ''),
+            distributor: String(lib.distributor || ''), namespace, params: fb.fbInit ? copyVars(fb.fbInit, 'VAR_INPUT') : null });
     }
     for (const fn of lib.functions || []) {
         // The return value is the like-named output; any other output is a VAR_OUTPUT.
@@ -879,6 +937,59 @@ function collectUserNames(inputs) {
         }
     }
     return names;
+}
+
+/**
+ * The function blocks the project itself declares, each with its base ('' for none), without a qualifier,
+ * and whether it declares an FB_init of its own.
+ * @param {Array<{unit: {stText: string}}>} inputs
+ * @returns {Map<string, {base: string, ownInit: boolean}>} Lower-cased.
+ */
+function collectUserBlocks(inputs) {
+    const blocks = new Map();
+    for (const input of inputs || []) {
+        const code = blankCommentsAndStrings(input.unit.stText);
+        const heads = [...code.matchAll(/\bFUNCTION_BLOCK\s+(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL)\s+)*([A-Za-z_]\w*)(?:\s+EXTENDS\s+([A-Za-z_][\w.]*))?/gi)];
+        heads.forEach((m, i) => blocks.set(m[1].toLowerCase(), {
+            base: String(m[2] || '').split('.').pop().toLowerCase(),
+            ownInit: /\bMETHOD\s+(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL)\s+)*FB_init\b/i.test(code.slice(m.index, (heads[i + 1] || {}).index))
+        }));
+    }
+    return blocks;
+}
+
+/**
+ * What is known of the FB_init a declaration of block `owner` passes arguments to, when it is a library's:
+ * the block's own, or the first library base's of a project block. A derived block's FB_init repeats its
+ * base's inputs in TwinCAT, so a known one is complete, and a project block's own is the one that counts.
+ * @param {string} owner
+ * @param {{decls: Map<string, RawDecl>, knownNames: Set<string>, userNames: Set<string>, userBlocks: ReturnType<typeof collectUserBlocks>}} o
+ * @returns {{owner: string, inputs: Set<string>|null}|null} The library block and its FB_init's inputs
+ *   (lower-cased; null when nothing here gives its FB_init), or null when the FB_init is
+ *   the project's own or no library block is involved.
+ */
+function libraryFbInit(owner, o) {
+    let key = String(owner || '').toLowerCase();
+    let ofProject = false;
+    const seen = new Set();
+    for (let block = o.userBlocks.get(key); block; block = o.userBlocks.get(key)) {
+        if (block.ownInit || !block.base || seen.has(key)) return null;
+        seen.add(key);
+        ofProject = true;
+        key = block.base;
+    }
+    if (o.userNames.has(key)) return null;
+    let d = o.decls.get(key);
+    // The base of a project block that nothing here knows is as unknown as its FB_init
+    if (!ofProject && !d && !o.knownNames.has(key)) return null;
+    const name = d ? d.name : key;
+    if (!d || !(d.methods || []).some(isFbInit)) return { owner: name, inputs: null };
+    const inputs = new Set();
+    for (let guard = 0; d && guard < 32; guard++) {
+        for (const m of (d.methods || []).filter(isFbInit)) for (const p of m.params) inputs.add(p.name.toLowerCase());
+        d = d.extendsType ? o.decls.get(String(d.extendsType).split('.').pop().toLowerCase()) : undefined;
+    }
+    return { owner: name, inputs };
 }
 
 /**
@@ -1193,7 +1304,7 @@ function renderDeclaration(d, c) {
             ...vars('VAR_IN_OUT', byScope(io, 'VAR_IN_OUT')), 'END_FUNCTION');
     } else if (d.kind === 'fb') {
         const base = d.extendsType ? stripNamespaces(d.extendsType, c.ns) : '';
-        // Members an ancestor already declares are not declared again.
+        // Members an ancestor already declares are not declared again, except FB_init: each block has its own.
         const inherited = new Set();
         let cursor = base ? base.toLowerCase() : '';
         for (let guard = 0; cursor && guard < 32; guard++) {
@@ -1201,7 +1312,7 @@ function renderDeclaration(d, c) {
             if (!parent || !c.included.has(cursor)) break;
             for (const m of parent.io || []) inherited.add(m.name.toLowerCase());
             for (const m of parent.locals || []) inherited.add(m.name.toLowerCase());
-            for (const m of parent.methods || []) inherited.add(m.name.toLowerCase());
+            for (const m of parent.methods || []) if (!isFbInit(m)) inherited.add(m.name.toLowerCase());
             for (const p of parent.properties || []) inherited.add(p.name.toLowerCase());
             cursor = parent.extendsType ? String(stripNamespaces(parent.extendsType, c.ns) || '').toLowerCase() : '';
         }
@@ -1219,11 +1330,14 @@ function renderDeclaration(d, c) {
         for (const m of d.methods || []) {
             const key = m.name.toLowerCase();
             if (!IDENT.test(m.name) || taken.has(key)) continue;
-            if ((m.returnType && !c.typeOk(m.returnType)) || !m.params.every(p => IDENT.test(p.name) && c.typeOk(p.type))) continue;
+            // FB_init is written with the inputs whose types resolve: its arguments are named, so one left
+            // out shifts nothing, and the filter drops the error on it (libraryFbInit).
+            const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
+            if ((m.returnType && !c.typeOk(m.returnType)) || !params.every(p => IDENT.test(p.name) && c.typeOk(p.type))) continue;
             taken.add(key);
             lines.push(`METHOD ${m.name}${m.returnType ? ` : ${c.typeText(m.returnType)}` : ''}`,
-                ...vars('VAR_INPUT', byScope(m.params, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(m.params, 'VAR_OUTPUT')),
-                ...vars('VAR_IN_OUT', byScope(m.params, 'VAR_IN_OUT')), 'END_METHOD');
+                ...vars('VAR_INPUT', byScope(params, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(params, 'VAR_OUTPUT')),
+                ...vars('VAR_IN_OUT', byScope(params, 'VAR_IN_OUT')), 'END_METHOD');
         }
         for (const p of d.properties || []) {
             const key = p.name.toLowerCase();
@@ -1270,9 +1384,10 @@ function renderDeclaration(d, c) {
  * messages: an undeclared variable or function, an undefined type, a constant that is not one, a
  * missing member of a library type this run declared partially, an internal variable of a library
  * function block read from outside (the `.tmc` lists them; whether TwinCAT allows the access is not
- * decided here), a missing global of a library list.
+ * decided here), a missing global of a library list, init arguments for a block with no FB_init or no
+ * such input of it (`input`).
  * @param {string} message
- * @returns {{kind: 'undeclared'|'undefined-type'|'member'|'internal'|'io'|'global'|'cascade', name: string, owner?: string}|null}
+ * @returns {{kind: 'undeclared'|'undefined-type'|'member'|'internal'|'io'|'global'|'init'|'cascade', name: string, owner?: string, input?: string}|null}
  */
 function classifyMessage(message) {
     const s = String(message || '');
@@ -1290,7 +1405,9 @@ function classifyMessage(message) {
     if (m) return { kind: 'member', name: m[2], owner: m[1] };
     m = /^([A-Za-z_]\w*) has no input or output named ([A-Za-z_]\w*)$/.exec(s);
     if (m) return { kind: 'io', name: m[2], owner: m[1] };
-    m = /\bgot ([A-Za-z_]\w*)$/.exec(s);
+    m = /^'([^']+)' has no FB_init (?:method to take init arguments|input '([^']+)')$/.exec(s);
+    if (m) return { kind: 'init', name: 'FB_init', owner: m[1], ...(m[2] ? { input: m[2] } : {}) };
+    m = /\bgot ([A-Za-z_]\w*)$/.exec(s) || /^Init arguments need a FUNCTION_BLOCK instance, but '[^']*' is of type '([^']+)'$/.exec(s);
     if (m) return { kind: 'cascade', name: m[1] };
     return null;
 }
@@ -1331,12 +1448,15 @@ function bareLibraryName(name, o) {
  * known library name the project does not declare itself. A missing member, or an internal variable
  * read from outside, is dropped only on a library type this run declared (the `.tmc` and dump member
  * lists can be partial) and only when the member's name is a known library name; a missing call parameter only on a function block whose
- * parameter list came from the `.tmc` alone; a "got X" cascade only when X's own "undefined type"
- * error was dropped. Everything else — every warning, every user symbol, every unknown name — stays.
+ * parameter list came from the `.tmc` alone; init arguments only when the FB_init they go to is a
+ * library block's that nothing here gives, or has the input but no type for it could be declared; a
+ * "got X" cascade (or init arguments of type X) only when X's own "undefined type" error was dropped.
+ * Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>,
- *   partialIo?: Set<string>, namespaces?: Set<string>}} o Lower-cased sets. `namespaces`: the
- *   .plcproj and virtual namespaces, so a qualified name the stripper missed is dropped when its
- *   tail is a known library name (see bareLibraryName).
+ *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>}} o
+ *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
+ *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
+ *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
  * @returns {LibraryFilter}
  */
 function createLibraryFilter(o) {
@@ -1362,10 +1482,14 @@ function createLibraryFilter(o) {
                 }
                 else if (c.kind === 'member' || c.kind === 'internal') drop = o.owners.has(String(c.owner).toLowerCase()) && library(c.name);
                 else if (c.kind === 'io') drop = !!o.partialIo && o.partialIo.has(String(c.owner).toLowerCase()) && library(c.name);
+                else if (c.kind === 'init') {
+                    const init = o.fbInitOf ? o.fbInitOf(String(c.owner)) : null;
+                    drop = !!init && (!init.inputs || !c.input || init.inputs.has(c.input.toLowerCase()));
+                }
                 else if (c.kind === 'global') drop = o.globalLists.has(String(c.owner).toLowerCase()) && library(c.name);
                 if (drop) dropped.add(d);
             }
-            for (const { d, c } of later) if (droppedTypes.has(c.name.toLowerCase())) dropped.add(d);
+            for (const { d, c } of later) if (droppedTypes.has(bareLibraryName(c.name, o).toLowerCase())) dropped.add(d);
             return dropped;
         }
     };
@@ -1478,7 +1602,9 @@ function prepareLibraryCheck(o) {
         if (!compilerNames.has(upper) && !isConversionName(upper)) continue;
         if (!substitutes.has(upper)) substitutes.set(upper, { name: q.name, library: libraryOf(q.namespace) });
     }
-    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo,
+    const userBlocks = collectUserBlocks(inputs);
+    const fbInitOf = (/** @type {string} */ owner) => libraryFbInit(owner, { decls: knowledge.decls, knownNames: knowledge.knownNames, userNames, userBlocks });
+    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf,
         namespaces: new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]) };
     const filter = createLibraryFilter(filters);
     // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
@@ -1617,6 +1743,9 @@ function prepareLibraryCheck(o) {
             // The summary names the bare library symbol, as the filter does (a qualifier the stripper missed).
             const bare = bareLibraryName(c.name, filters);
             if (bare !== c.name) c = { ...c, name: bare };
+            // The library block whose FB_init is not known, not the project's block that extends it.
+            const init = c.kind === 'init' ? fbInitOf(String(c.owner)) : null;
+            if (init) c = { ...c, owner: init.owner };
             const use = attributeUse(knowledge, c, { libraryOf, spellingOf, declared: set.declared });
             const key = use.name.toLowerCase();
             if (!out.has(key)) out.set(key, use);

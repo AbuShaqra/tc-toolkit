@@ -126,9 +126,22 @@ function sectionXml(outer, inner, rows) {
 }
 
 /**
+ * A block's `FB_init` inputs, in an element of TC Toolkit's own: TwinCAT's export writes no methods, and a
+ * reader that does not know the element skips it. Nothing is written for an `FB_init` that is not inputs only
+ * or has an input without a type, so that a reader takes it as unknown.
+ */
+function initXml(methods) {
+    const init = (methods || []).find((m) => /^FB_init$/i.test(m.name));
+    if (!init || (init.outputs || []).length || (init.in_out || []).length) return '';
+    if (!(init.inputs || []).every((r) => r.name && r.type)) return '';
+    return sectionXml('TcToolkitFbInit', 'InitInput', init.inputs);
+}
+
+/**
  * The `<Library>` block TwinCAT's signature export would write for one `.library` archive's records.
  * Enumerations are written as self-typed `VarGlobal` lists (what `toRegistryTypes` reads as enums),
- * as the XAE dump does; struct/union/alias/program/interface entries are name-only.
+ * as the XAE dump does; struct/union/alias/program/interface entries are name-only. A block's `FB_init` that
+ * takes init arguments is written too, which TwinCAT's export never does (`initXml`).
  * @param {string} library Library title.
  * @param {string} version Library version.
  * @param {string} distributor Distributor/company.
@@ -153,7 +166,8 @@ function signatureXmlForRecords(library, version, distributor, records) {
             signatures.push(`<TypeSignature type="FunctionBlock"><Name>${name}</Name>`
                 + sectionXml('Inputs', 'Input', r.inputs)
                 + sectionXml('Outputs', 'Output', r.outputs)
-                + sectionXml('InOuts', 'InOut', r.in_out) + '</TypeSignature>');
+                + sectionXml('InOuts', 'InOut', r.in_out)
+                + initXml(r.methods) + '</TypeSignature>');
         } else if (r.kind === 'INTERFACE') {
             signatures.push(`<TypeSignature type="Interface"><Name>${name}</Name></TypeSignature>`);
         } else if (r.kind === 'enum') {
