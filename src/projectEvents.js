@@ -62,8 +62,7 @@ function systemProjectsOf(projectDir) {
         const parent = path.dirname(dir);
         if (parent === dir) break;
         dir = parent;
-        /** @type {string[]} */
-        let names = [];
+        let names;
         try { names = fs.readdirSync(dir).filter((n) => /\.(?:tsproj|tspproj)$/i.test(n)).sort(); } catch { continue; }
         const holding = names.map((n) => path.join(dir, n))
             .filter((file) => plcProjectsOfSystemProject(file).some((p) => path.dirname(p).toLowerCase() === own));
