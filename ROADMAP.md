@@ -442,17 +442,13 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 - **MCP discovery under a broad implicit root (R16 follow-up):** the implicit-root *check* is bounded, but once a
   working directory passes it (e.g. a large `~/src` with a `.plcproj` within 6 levels) project discovery walks
   that whole tree, again each 30 s cache window. Paths stay confined; cost only. `--root` avoids it.
-- **`TC_EVENTS` from the `.tmc`:** R16 phase 1b silences `TC_EVENTS` / `TC_EVENT_CLASSES` (never flagged, members unchecked)
-  rather than resolving them; resolving needs one real `.tmc` export that contains Event Logger classes. Library
-  (`.tmc`) enum values are always accepted unprefixed, since the `.tmc` does not reliably mark `qualified_only`.
+- **Compile Project does not use the stub packs** (measured 2026-12-23): the check takes its library declarations from the signature dump, the `.tmc` and the installed archives (`libraryDecls`), and by design (R30) none from a pack; a pack only says which names a library has. On a real project with 12 referenced libraries the check gave 222 errors, 2 of them real: the rest are members, base blocks and enumeration values those sources do not record. The compiler alone, given the same project with every library's pack (`-L`, local packs included), gave the 2. Proposed: pass the packs the check already knows about to the compiler and keep the declarations for libraries without one. Large: name clashes between a pack and the project, packs of another version than the installed library, and the check without packs (setting `off`) each need a rule. The user decides.
+- **Library declarations, found on the same project:** the values of an enumeration that the signature dump lists only as constants (`VarGlobal`) are lost; library namespaces are blanked out of the source, so a value name two libraries share is ambiguous.
 - **Windows checks owed (v0.11.0):** the Start/Stop PLC toggle, the ADS DLL path settings and the new editor header;
   a run of `test-activation-target.ps1` plus one real stale-target refusal (`b5b2544`); the NetId-trust PowerShell test script (`c95d52b`).
 - **Start/Stop in an Error/Exception state:** offer Start or Stop there (disabled today)? The user decides.
 - **A confirmed user-mode NetId could be a remote system's** (found 2026-11-16): the ADS confirmation trusts a stale file
   NetId if another system answers at it through a route. Unlikely; a check against the router's route list would close it.
-- **Newer elementary types in library declarations** (found by the release N pin): `src/libraryDecls.js` ELEMENTARY lacks
-  LTIME, LDATE, LTOD, LDT, CHAR, WCHAR, PVOID, XINT, UXINT, XWORD, __XINT, __UXINT, so library declarations using them are
-  left out. Needs the "no usable declaration" fixtures moved to a type still refused (ANY, HRESULT).
 - **R14 phase 2** (each needs a Windows probe): remote targets (routes), build one project of a multi-project solution,
   and the Build-pane line numbering inside methods/actions ("approximate" today). The boot project shipped with R15.
 - **R2 phase 2: Create New Project through XAE** where TwinCAT is installed (as
