@@ -2,7 +2,7 @@
   "name": "twincat-plc-toolkit",
   "displayName": "TC Toolkit",
   "description": "Structured Text editor, language server, build and online monitoring for Beckhoff TwinCAT 3 PLC projects.",
-  "version": "0.15.0",
+  "version": "0.14.0",
   "publisher": "a-abushaqra",
   "license": "AGPL-3.0-or-later",
   "icon": "media/marketplace-icon.png",
@@ -412,7 +412,7 @@
       },
       {
         "command": "twincat.updateLibraryDefinitions",
-        "title": "Update Library Definitions (requires TwinCAT)",
+        "title": "Update Library Definitions",
         "category": "TC Toolkit",
         "icon": "$(cloud-download)"
       },
@@ -1151,7 +1151,7 @@
             "type": "boolean",
             "default": true,
             "scope": "application",
-            "markdownDescription": "Offer **Update Library Definitions** in the message shown after a library reference is added or its version is changed. The message's *Don't show again* button turns this off. Windows only: the update needs an XAE installation."
+            "markdownDescription": "Offer **Update Library Definitions** in the message shown after a library reference is added or its version is changed. The message's *Don't show again* button turns this off. The offer is made on Windows only."
           },
           "tcToolkit.libraries.tcpkgPath": {
             "type": "string",
@@ -1364,7 +1364,7 @@
               "Always use the 32-bit TcXaeShell (TcXaeShell.DTE.15.0)."
             ],
             "default": "ask",
-            "markdownDescription": "Which TwinCAT XAE Shell **Update Library Definitions** should drive. A library's signatures can differ between the 32-bit and 64-bit shell — visualisation libraries especially — so this defaults to asking. Set it if you always build with the same one. If the chosen shell is not installed, you are asked anyway rather than given the wrong signatures."
+            "markdownDescription": "Which TwinCAT XAE Shell **Update Library Definitions** should drive when a referenced library needs XAE (one that is not installed as a `.library` archive; those are read directly, with no shell). A library's signatures can differ between the 32-bit and 64-bit shell — visualisation libraries especially — so this defaults to asking. Set it if you always build with the same one. If the chosen shell is not installed, you are asked anyway rather than given the wrong signatures."
           },
           "twincat.libraryDefinitions.shell": {
             "type": "string",

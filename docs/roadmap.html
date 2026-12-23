@@ -147,7 +147,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       <div class="eyebrow">VS Code extension · twincat-plc-toolkit</div>
       <h1>TC Toolkit Roadmap</h1>
       <div class="meta">
-        <span>Updated <b>2026-12-22</b></span>
+        <span>Updated <b>2026-12-23</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
         <span>Next <b>R33</b></span>
@@ -1199,7 +1199,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     <details class="card" id="backlog">
       <summary>
         <div class="card-top"><span>Backlog</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Not scheduled · 34 items</div>
+        <div class="card-title">Not scheduled · 35 items</div>
       </summary>
       <div class="body">
         <div class="block wide"><h4>Toolkit</h4>
@@ -1241,6 +1241,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         </div>
         <div class="block wide"><h4>Fork</h4>
           <ul>
+            <li><b>Probe and test scratch off <code>/tmp</code></b> (your call, Dec 23): the fork's probes and compiled test programs write to a folder on disk, not <code>/tmp</code>, and remove it when the probe or test ends.</li>
                         <li><b>Manual test of S13</b> owed by you (fork rule): the new errors and warnings — argument types, pointer stores, <code>ARRAY[*]</code>, global initial values, FOR control variables.</li>
             <li><b>Lifecycle methods for dynamic instances</b> (your call Nov 15, after release N): <code>__NEW</code> runs FB_init and <code>__DELETE</code> runs FB_exit; today both are skipped. FB_exit at program stop stays open.</li>
             <li><b>"Accepted means it builds" test</b> (your call, Nov 14): programs the checker accepts must also build and run under g++ with sanitizers.</li>
