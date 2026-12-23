@@ -53,13 +53,13 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
  * Elementary types the bundled compiler accepts under the twincat3 profile (probed one by one).
- * TwinCAT's LTIME, LDATE, LTOD, LDT, CHAR, WCHAR, PVOID, XINT, UXINT, XWORD, BIT and ANY are not
- * among them: a library declaration that needs one is not written.
+ * ANY and HRESULT are not among them: a library declaration that needs one is not written.
  */
 const ELEMENTARY = new Set([
     'BOOL', 'BYTE', 'WORD', 'DWORD', 'LWORD', 'SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT',
     'ULINT', 'REAL', 'LREAL', 'STRING', 'WSTRING', 'TIME', 'DATE', 'TOD', 'TIME_OF_DAY', 'DT',
-    'DATE_AND_TIME', '__XWORD'
+    'DATE_AND_TIME', 'LTIME', 'LDATE', 'LTOD', 'LTIME_OF_DAY', 'LDT', 'LDATE_AND_TIME', 'CHAR', 'WCHAR', 'BIT',
+    'PVOID', 'XINT', 'UXINT', 'XWORD', '__XINT', '__UXINT', '__XWORD'
 ]);
 
 /** How many declaration files one run may pass before declarations are grouped (command length). */
