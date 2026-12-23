@@ -173,7 +173,7 @@ const withFbInit = (xml) => {
         .replace('<InOuts><InOut><Name>stPos</Name><DataType>ST_SynPos</DataType></InOut></InOuts>', `$&${init([['nAxisId', 'UDINT']])}`);
 };
 
-const PLCPROJ = (objects) => `<?xml version="1.0" encoding="utf-8"?>
+const PLCPROJ = (objects, references = []) => `<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup><Name>SynProj_PLC</Name></PropertyGroup>
   <ItemGroup>
@@ -184,7 +184,11 @@ ${objects.map(o => `    <Compile Include="${o.replace(/\//g, '\\')}"><SubType>Co
       <DefaultResolution>Synthetic Motion Library, * (Synthetic Co)</DefaultResolution>
       <Namespace>SynMotion</Namespace>
     </PlaceholderReference>
-  </ItemGroup>
+${references.map(([title, ns]) => `    <PlaceholderReference Include="${title}">
+      <DefaultResolution>${title}, * (Synthetic Co)</DefaultResolution>
+      <Namespace>${ns}</Namespace>
+    </PlaceholderReference>
+`).join('')}  </ItemGroup>
 </Project>
 `;
 
@@ -296,9 +300,9 @@ const OPAQUE_IMPL = L('bFlag := F_SynLongTime(tSpan := T#1S);');
 
 /**
  * Builds the workspace. `edit(objectName, {decl, impl})` may change an object before it is written.
- * `signatures` may change the dump.
+ * `signatures` may change the dump, `tmc` the .tmc; `references` are further libraries of the .plcproj ([title, namespace]).
  * @param {{edit?: (name: string, o: {decl: string, impl: string}) => {decl: string, impl: string}, withDump?: boolean, root?: string,
- *   signatures?: (xml: string) => string}} [options]
+ *   signatures?: (xml: string) => string, tmc?: (xml: string) => string, references?: Array<[string, string]>}} [options]
  * @returns {{ws: string, projectDir: string, files: string[], cleanup: () => void}}
  */
 function buildSynthLibProject(options = {}) {
@@ -317,8 +321,8 @@ function buildSynthLibProject(options = {}) {
         [path.join(projectDir, 'GVLs', 'GVL_User.TcGVL'), gvlXml('GVL_User', GVL_DECL)]
     ];
     for (const [file, text] of files) fs.writeFileSync(file, text);
-    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL']));
-    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), TMC);
+    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL'], options.references));
+    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), options.tmc ? options.tmc(TMC) : TMC);
     if (options.withDump !== false) {
         fs.writeFileSync(path.join(ws, 'library-signatures.xml'), options.signatures ? options.signatures(SIGNATURES) : SIGNATURES);
     }

@@ -540,6 +540,91 @@ function assert(cond, msg) {
         i = await ownInit('fbMine : FB_UserOwnName(nMien := 1);');
         assert(i.errors.length === 1 && /nMien/i.test(i.errors[0].message), 'FB_INIT: a wrong argument name of it IS reported');
 
+        // ── What a library's sources say, as the compiler takes it ───────────────────────────────
+        const libRun = async (/** @type {string} */ decl, /** @type {string} */ impl, /** @type {any} */ options = {}) => {
+            const run = await runSynth({ ...editMain(decl, impl), ...options });
+            for (const d of [...run.result.diagnostics, ...run.result.general, ...run.result.libraryMessages]) console.log(`    ${show(d)}`);
+            return { errors: libErrs(run), result: run.result, extra: run.result.filteredLibraryDiagnostics - ok.result.filteredLibraryDiagnostics };
+        };
+        const clean = (/** @type {any} */ run, /** @type {number} */ filtered, /** @type {string} */ what) => assert(run.result.status === 'done' && run.result.errors === 0 && run.extra === filtered && run.result.libraryMessages.length === 0,
+            `LIB: ${what} (${run.result.errors} error(s), ${run.extra} filtered of ${filtered}, ${run.result.libraryMessages.length} on declarations)`);
+        const reports = (/** @type {any} */ run, /** @type {RegExp} */ message, /** @type {string} */ what) => assert(run.errors.length === 1 && message.test(run.errors[0].message), `LIB: ${what} IS reported (${run.errors.map((/** @type {any} */ d) => d.message).join(' | ')})`);
+        const addTypes = (/** @type {string} */ types) => (/** @type {string} */ xml) => xml.replace('</DataTypes>', `${types}</DataTypes>`);
+        const member = (/** @type {string} */ name, /** @type {string} */ type, attrs = '', rest = '') => `<SubItem><Name>${name}</Name><Type${attrs}>${type}</Type><BitSize>64</BitSize>${rest}</SubItem>`;
+        const value = (/** @type {string} */ v) => `<Default><Value>${v}</Value></Default>`;
+        const holder = { tmc: addTypes('<DataType><Name Namespace="SynMotion">ST_SynHolder</Name><BitSize>64</BitSize>'
+            + member('pp', 'BYTE', ' PointerTo="2"') + member('rp', 'BYTE', ' ReferenceTo="true" PointerTo="1"') + member('p1', 'BYTE', ' PointerTo="1"', value('0')) + member('r1', 'BYTE', ' ReferenceTo="true"', value('0'))
+            + member('nRange', 'INT (2..100)', '', value('5')) + member('nHex', 'UINT (1..16#7FFF)') + member('idObject', 'OTCID') + member('eState', 'E_SynState', '', value('1'))
+            + '</DataType><DataType><Name Namespace="SynMotion">FB_SynResults</Name><BitSize>64</BitSize><Method><Name>GetRef</Name><ReturnType ReferenceTo="true">DINT</ReturnType></Method>'
+            + '<Method><Name>GetRange</Name><ReturnType>INT (0..5)</ReturnType></Method><Method><Name>__getpName</Name><ReturnType PointerTo="1">STRING(80)</ReturnType></Method>'
+            + '<Properties><Property><Name>PouType</Name><Value>FunctionBlock</Value></Property></Properties></DataType>') };
+        const holderDecl = '\tstHolder : ST_SynHolder;\r\n\tfbResults : FB_SynResults;\r\n\tnByte : BYTE;\r\n\tpByte : POINTER TO BYTE;\r\n\tppByte : POINTER TO POINTER TO BYTE;\r\n\tpName : POINTER TO STRING(80);';
+        clean(await libRun(holderDecl, 'pByte := ADR(nByte);\r\nstHolder.p1 := pByte;\r\nppByte := stHolder.pp;\r\nstHolder.pp := ADR(pByte);\r\npByte := stHolder.pp^;\r\nstHolder.nRange := 7;\r\nstHolder.nHex := 5;\r\n'
+            + 'stHolder.idObject := 16#01010010;\r\npName := fbResults.pName;\r\nnSum := fbResults.GetRef();\r\nnSum := fbResults.GetRange();', holder), 0, 'pointer levels, subranges, OTCID and initial values of the .tmc compile');
+        reports(await libRun(holderDecl, 'stHolder.pp := 5;', holder), /not an address/, 'a wrong value for a pointer to a pointer');
+
+        const list = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynMore</Name><SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize></SubItem></DataType>') };
+        clean(await libRun('', 'fDist := GVL_SynMore.cSynGain;', list), 1, 'a name that two library lists declare is filtered');
+
+        const libFn = (/** @type {string} */ name, /** @type {Array<[string, string, string?]>} */ inputs, /** @type {string} */ ret) => `<TypeSignature type="Function"><Name>${name}</Name><Inputs>${inputs
+            .map(([n, t, d]) => `<Input><Name>${n}</Name><DataType>${t}</DataType>${d === undefined ? '' : d ? `<Default>${d}</Default>` : '<Default/>'}</Input>`).join('')}</Inputs><Outputs><Output><Name>${name}</Name><DataType>${ret}</DataType></Output></Outputs></TypeSignature>`;
+        const before1 = (/** @type {string} */ anchor, /** @type {string} */ entries) => (/** @type {string} */ xml) => xml.replace(`<TypeSignature type="Function"><Name>${anchor}</Name>`, `${entries}$&`);
+        // A subrange in every position a call or an assignment binds a variable of the base type to
+        const io = (/** @type {string} */ name, /** @type {string} */ type, /** @type {string} */ item, attrs = '') => member(name, type, attrs, `<Properties><Property><Name>ItemType</Name><Value>${item}</Value></Property></Properties>`);
+        const parameter = (/** @type {string} */ name, /** @type {string} */ type, attrs = '', item = '') => `<Parameter><Name>${name}</Name><Type${attrs}>${type}</Type><BitSize>32</BitSize>${item ? `<Properties><Property><Name>ItemType</Name><Value>${item}</Value></Property></Properties>` : ''}</Parameter>`;
+        const ranges = { tmc: addTypes('<DataType><Name Namespace="SynMotion">ST_SynRanges</Name><BitSize>64</BitSize>' + member('rSub', 'USINT (1..16)', ' ReferenceTo="true"') + member('pSub', 'INT (0..10)', ' PointerTo="1"') + member('nSub', 'INT (0..10)')
+            + '</DataType><DataType><Name Namespace="SynMotion">FB_SynRanges</Name><BitSize>64</BitSize>' + io('nIn', 'INT (0..10)', 'Input') + io('rIn', 'INT (0..10)', 'Input', ' ReferenceTo="true"') + io('pIn', 'INT (0..10)', 'Input', ' PointerTo="1"')
+            + io('nOut', 'UINT (0..10)', 'Output') + io('nIo', 'DINT (0..10)', 'InOut') + io('pIo', 'INT (0..10)', 'InOut', ' PointerTo="1"')
+            + '<Method><Name>MRanges</Name><ReturnType>BOOL</ReturnType>' + parameter('rP', 'INT (0..10)', ' ReferenceTo="true"') + parameter('nPio', 'DINT (0..10)', '', 'InOut') + '</Method>'
+            + '<Properties><Property><Name>PouType</Name><Value>FunctionBlock</Value></Property></Properties></DataType>'),
+        signatures: (/** @type {string} */ xml) => before1('F_SynAdd', libFn('F_SynRange', [['nA', 'INT (0..10)'], ['rA', 'REFERENCE TO INT (0..10)'], ['pA', 'POINTER TO INT (0..10)']], 'INT (0..10)').replace('</TypeSignature>', '<InOuts><InOut><Name>nFio</Name><DataType>DINT (0..10)</DataType></InOut></InOuts></TypeSignature>'))(xml) };
+        const rangesDecl = '\tstRanges : ST_SynRanges;\r\n\tfbRanges : FB_SynRanges;\r\n\tnI : INT;\r\n\tnU : UINT;\r\n\tnUs : USINT;\r\n\tnD : DINT;\r\n\tpI : POINTER TO INT;';
+        for (const [what, body] of [['a REFERENCE TO member', 'stRanges.rSub REF= nUs;'], ['a POINTER TO member', 'stRanges.pSub := ADR(nI);\r\nstRanges.pSub := pI;\r\npI := stRanges.pSub;\r\nnI := stRanges.pSub^;'], ['a member', 'stRanges.nSub := nI;\r\nnI := stRanges.nSub + 1;'],
+            ['the inputs and outputs of a block', 'fbRanges(nIn := nI, rIn := nI, pIn := ADR(nI), nIo := nD, pIo := pI, nOut => nU);\r\nfbRanges.rIn REF= nI;\r\nfbRanges.pIn := pI;'],
+            ['the parameters of a method', 'IF fbRanges.MRanges(rP := nI, nPio := nD) THEN nI := 1; END_IF'], ['the parameters of a function', 'nI := F_SynRange(nA := nI, rA := nI, pA := pI, nFio := nD);']]) {
+            const run = await libRun(rangesDecl, body, ranges);
+            clean(run, 0, `a subrange as ${what} takes a variable of its base type`);
+            assert(run.result.warnings === 0, `LIB: with no warning (${run.result.warnings})`);
+        }
+
+        const rounds = { signatures: before1('F_SynAdd', libFn('ROUND', [['fIn', 'REAL'], ['nDigits', 'INT']], 'REAL') + libFn('DAY_OF_WEEK', [['dtIn', 'DATE']], 'INT')) };
+        clean(await libRun('\tfR : REAL;\r\n\tnDay : INT;', 'fR := ROUND(fR, 2);\r\nfR := ROUND(fIn := fR, nDigits := 2);\r\nfR := SynMotion.ROUND(fR, 2);\r\nnDay := DAY_OF_WEEK(dtIn := D#2020-1-1);', rounds), 5,
+            'calls of a library function named like one of the compiler\'s are filtered');
+        reports(await libRun('\tfR : REAL;', 'fR := ROUND(fR, 2, 3);', rounds), /'ROUND' requires 1/, 'a call that fits neither');
+        const marked = { signatures: (/** @type {string} */ xml) => rounds.signatures(xml).replace(/<TypeSignatures>/g, '<TcToolkitDefaults/>$&') };
+        clean(await libRun('\tfR : REAL;', 'fR := ROUND(fIn := fR, nDigits := 2);\r\nfR := ROUND(\r\n\tfIn := fR,\r\n\tnDigits := 2);\r\nfR := ROUND(fIn := ABS(fR), nDigits := 2);\r\nfR := ROUND(fR, 2);\r\nfR := ROUND(ROUND(fR, 1), 2);', marked), 9, 'right calls stay filtered when the defaults are known, over several lines and with a call inside too');
+        reports(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', marked), /'ROUND' has no parameter named 'NDIGITS'/, 'a call that leaves out an input the library function requires');
+        clean(await libRun('\tfR : REAL;', 'fR := ROUND(\r\n\tnDigits := 2);', marked), 1, 'the same over two lines, which is not read, is filtered');
+        clean(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', rounds), 1, 'the same while the defaults are not known is filtered');
+        reports(await libRun('\tfR : REAL;', 'fR := ROUND();', marked), /'ROUND' requires 1 argument\(s\), got 0/, 'a call with no argument to a function whose inputs have no default');
+        clean(await libRun('\tfR : REAL;', 'fR := ROUND();', rounds), 1, 'the same while the defaults are not known is filtered');
+        clean(await libRun('\tfR : REAL;', 'fR := ROUND(fR);', marked), 0, 'not checked: one argument for the library\'s two, which the compiler takes as its own function\'s');
+        reports(await libRun('\tfR : REAL;', 'fR := ABS(fR, 2);', rounds), /'ABS' requires 1/, 'a wrong call of another compiler function');
+        reports(await libRun('\tfR : REAL;', 'fR := ROUND(fR, 2);'), /'ROUND' requires 1/, 'the same call without such a library');
+
+        clean(await libRun('', 'nSum := F_SynAdd(nA := 1);'), 1, 'a missing input of a library function is filtered when the dump gives no defaults');
+        const defaults = (/** @type {string|undefined} */ d) => ({ signatures: (/** @type {string} */ xml) => before1('F_SynAdd', libFn('F_SynScale', [['nIn', 'DINT'], ['nGain', 'DINT', d]], 'DINT'))(xml).replace(/<TypeSignatures>/g, '<TcToolkitDefaults/>$&') });
+        clean(await libRun('', 'nSum := F_SynScale(1);\r\nnSum := F_SynScale(nIn := 1);', defaults('5')), 0, 'one with a default the dump gives needs no filter');
+        clean(await libRun('', 'nSum := F_SynScale(1);', defaults('')), 1, 'one whose default the dump could not write is filtered');
+        reports(await libRun('', 'nSum := F_SynScale(1);', defaults(undefined)), /missing required input: NGAIN/i, 'one the dump knows to have no default');
+        const ownFunction = { signatures: undefined, edit: (/** @type {string} */ name, /** @type {any} */ o) => (name === 'FB_UserOwnName' ? { decl: `${o.decl}\r\nEND_FUNCTION_BLOCK\r\nFUNCTION F_UserOwn : DINT\r\nVAR_INPUT\r\n\ta : DINT;\r\n\tb : DINT;\r\nEND_VAR\r\nF_UserOwn := a + b;\r\nEND_FUNCTION\r\nFUNCTION_BLOCK FB_UserLast`, impl: '' }
+            : name === 'MAIN' ? { decl: o.decl, impl: `${o.impl}\r\nnSum := F_UserOwn(a := 1);` } : o) };
+        reports(await libRun('', '', ownFunction), /missing required input: B/i, 'a missing input of the project\'s own function');
+
+        const likeNamed = before1('F_SynOtherOnly', '<TypeSignature type="FunctionBlock"><Name>FB_SynAxis</Name><Inputs><Input><Name>nLevel</Name><DataType>INT</DataType></Input></Inputs></TypeSignature>');
+        clean(await libRun('', '', { signatures: likeNamed }), 0, 'a like-named block of a library the project does not reference changes nothing of a .tmc block');
+        clean(await libRun('', '', { signatures: (/** @type {string} */ xml) => `<LibrarySignatures>${(likeNamed(xml).match(/<Library>[\s\S]*?<\/Library>/g) || []).reverse().join('')}</LibrarySignatures>` }), 0, 'nor when the dump lists that library first');
+
+        const twoLibraries = { references: [['Synthetic Other Library', 'SynOther']], signatures: before1('F_SynOtherOnly', libFn('F_SynAdd', [['fX', 'LREAL']], 'LREAL')
+            + '<TypeSignature type="FunctionBlock"><Name>FB_SynLogger</Name><Inputs><Input><Name>nLevel</Name><DataType>INT</DataType></Input></Inputs></TypeSignature>') };
+        const extending = (/** @type {string} */ body) => ({ ...twoLibraries, edit: (/** @type {string} */ name, /** @type {any} */ o) => (name === 'FB_UserOwnName' ? { decl: o.decl.replace('FB_UserOwnName', 'FB_UserOwnName EXTENDS FB_SynLogger'), impl: body }
+            : name === 'MAIN' ? { decl: o.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\nEND_VAR'), impl: `${o.impl}\r\nfDist := SynOther.F_SynAdd(fX := 1.5);\r\nfbMine(bMine := TRUE, nLevel := 3);` } : o) });
+        let two = await libRun('', '', extending('nLevel := 3;\r\nsMessage := \'x\';'));
+        assert(two.result.errors === 0 && two.extra === 7 && two.result.libraryMessages.length === 0, `LIB: a function and a block two referenced libraries declare differently give no error (${two.result.errors}, ${two.extra} filtered of 7)`);
+        two = await libRun('', '', extending('nLevle := 3;'));
+        reports(two, /nLevle/, 'a typo in a block that extends such a block');
+        reports(await libRun('', 'fDist := F_SynDistance(stFrom := stLimits, stTo := stPos);', twoLibraries), /ST_SYNLIMITS/i, 'a wrong argument of another library function beside them');
+
         // ── R30 D/C: an unverified namespace-qualified type is Information, never green ───────────
         g = await runSynth(editMain('\tstUnknown : GLOBAL.T_SynUnknown;', ''));
         for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);

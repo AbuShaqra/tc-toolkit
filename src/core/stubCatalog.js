@@ -24,8 +24,16 @@ const fs = require('fs');
 
 const DIRECTION_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
+/** The names of the types, blocks and interfaces a manifest declares itself, upper-cased. */
+function declaredTypeNames(manifest) {
+    const lists = ['types', 'functionBlocks', 'interfaces'].map((k) => (Array.isArray(manifest[k]) ? manifest[k] : []));
+    return new Set(lists.flat().map((t) => String((t && t.name) || '').toUpperCase()));
+}
+
 /**
- * Upper-cased identifier → its first spelling in the pack's sources.
+ * Upper-cased identifier → its first spelling in the pack's sources. A type two libraries of one compile both
+ * have is named `T_X__LIBRARY` by the compiler: it is spelled `T_X`, when the suffix is the pack's own name or
+ * a dependency's and the pack has no type of that whole name.
  * @param {any} stlib
  * @returns {(name: string) => string}
  */
@@ -44,14 +52,30 @@ function spellingOf(stlib) {
         const key = String(t.name).toUpperCase();
         if (key.startsWith('__INLINE') && t.kind === 'alias' && t.baseType) map.set(key, map.get(String(t.baseType).toUpperCase()) || String(t.baseType));
     }
-    return (name) => map.get(String(name).toUpperCase()) || String(name);
+    const manifest = stlib.manifest || {};
+    const declared = declaredTypeNames(manifest);
+    const suffixes = [manifest.name, ...(Array.isArray(stlib.dependencies) ? stlib.dependencies : []).map((d) => d && d.name)]
+        .filter(Boolean).map((n) => `__${String(n).replace(/\W/g, '_').toUpperCase()}`);
+    return (name) => {
+        const key = String(name).toUpperCase();
+        const suffix = map.has(key) || declared.has(key) ? undefined : suffixes.find((s) => key.length > s.length && key.endsWith(s));
+        const plain = suffix ? String(name).slice(0, -suffix.length) : String(name);
+        return map.get(plain.toUpperCase()) || plain;
+    };
+}
+
+const LEVELS = { pointer_to: 'POINTER TO ', reference_to: 'REFERENCE TO ' };
+
+/** The `POINTER TO` / `REFERENCE TO` levels of a manifest row, outermost first. */
+function levelsText(chain) {
+    return (Array.isArray(chain) ? chain : []).map((level) => LEVELS[level] || '').join('');
 }
 
 /** The text of an array row, which the manifest spells with a name of the compiler's own; '' for any other row. */
 function arrayText(v, spell) {
     if (!/^__INLINE_ARRAY/i.test(String(v.type || '')) || !v.elementTypeName || !Array.isArray(v.arrayDimensions)) return '';
     const bounds = v.arrayDimensions.map((d) => `${d.start}..${d.end}`).join(', ');
-    return `ARRAY [${bounds}] OF ${typeText(v.elementMaxLength ? { type: v.elementTypeName, maxLength: v.elementMaxLength } : v.elementTypeName, spell)}`;
+    return `ARRAY [${bounds}] OF ${levelsText(v.elementReferenceChain)}${typeText(v.elementMaxLength ? { type: v.elementTypeName, maxLength: v.elementMaxLength } : v.elementTypeName, spell)}`;
 }
 
 /**
@@ -70,7 +94,8 @@ function typeText(t, spell) {
 /** @param {any} v @param {(name: string) => string} spell @param {string} [scope] */
 function variable(v, spell, scope) {
     const type = arrayText(v, spell) || typeText(v.maxLength ? v : v.type, spell);
-    const ref = v.referenceKind === 'reference_to' ? 'REFERENCE TO ' : v.referenceKind === 'pointer_to' ? 'POINTER TO ' : '';
+    // One level is in `referenceKind` alone; more are listed in `referenceChain`.
+    const ref = levelsText(Array.isArray(v.referenceChain) && v.referenceChain.length > 0 ? v.referenceChain : [v.referenceKind]);
     return { name: spell(v.name), type: ref + type, ...(scope ? { scope } : {}) };
 }
 

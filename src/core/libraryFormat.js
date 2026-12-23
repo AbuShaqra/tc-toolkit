@@ -786,7 +786,7 @@ class StDeclarationParser {
 
     /** The VAR…END_VAR sections that follow a POU/method header. */
     parseSections() {
-        const out = { inputs: [], outputs: [], in_out: [], locals: [] };
+        const out = { inputs: [], outputs: [], in_out: [], locals: [], constants: [] };
         for (;;) {
             this.collect();
             const t = this.toks[this.i];
@@ -816,8 +816,8 @@ class StDeclarationParser {
             if (heading === 'VAR_INPUT') out.inputs.push(...rows);
             else if (heading === 'VAR_OUTPUT') out.outputs.push(...rows);
             else if (heading === 'VAR_IN_OUT') out.in_out.push(...rows);
-            else if (heading === 'VAR' && !constant) out.locals.push(...rows);
-            // VAR CONSTANT, VAR_TEMP, VAR_STAT, VAR_INST, VAR_EXTERNAL: a stub keeps none
+            else if (heading === 'VAR') (constant ? out.constants : out.locals).push(...rows);
+            // VAR_TEMP, VAR_STAT, VAR_INST, VAR_EXTERNAL: a stub keeps none
         }
         return out;
     }
@@ -1090,7 +1090,8 @@ function stEnumNext(text, next) {
  * and enum member carries its `doc` text and every global row its list's `listDoc`. With
  * `options.derivable` a block also keeps what a project can use of it beyond the public signature: an
  * `FB_init` with only the compiler flags, its protected methods and properties (`visibility`), its `VAR` rows
- * (`locals`, which a block that extends it reads) and what `hide` keeps out of completion lists only.
+ * (`locals`, which a block that extends it reads), its `VAR CONSTANT` rows (`constants`, which its array bounds
+ * name) and what `hide` keeps out of completion lists only. A list's record has its `qualified_only` mark.
  */
 function recordsLibrary(lib, options = {}) {
     const docs = Boolean(options && options.docs);
@@ -1212,7 +1213,10 @@ function recordsLibrary(lib, options = {}) {
                 methods: members.methods.filter(kept),
                 properties: members.properties.filter((pr) => IDENT.test(pr.name)),
             };
-            if (derivable && decl.kind === 'FUNCTION_BLOCK') record.locals = rowsOut(decl.sections.locals);
+            if (derivable && decl.kind === 'FUNCTION_BLOCK') {
+                record.locals = rowsOut(decl.sections.locals);
+                record.constants = rowsOut(decl.sections.constants);
+            }
             if (docs) record.doc = decl.doc || '';
             entries.set(upper(decl.name), { name: decl.name, category: 'pou', ...flags, record });
         } else if (type === LIB_DUT || type === LIB_DUT_CODESYS) {
@@ -1239,7 +1243,7 @@ function recordsLibrary(lib, options = {}) {
             const name = meta.Name;
             if (!IDENT.test(name)) continue;
             const flags = flagOf(decl);
-            lists.set(upper(name), { name, ...flags });
+            lists.set(upper(name), { name, ...flags, qualified_only: stPragmaAttrs(decl.pragmas).has('qualified_only') });
             if (flags.hidden) continue;
             const listDoc = docs ? decl.doc || '' : '';
             for (const v of decl.vars) {

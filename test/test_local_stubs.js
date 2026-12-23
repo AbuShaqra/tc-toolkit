@@ -79,6 +79,34 @@ assert(/VAR\n\s+_n : INT := 4;\n\s+_text : STRING\(20\);/.test(derivedSt), 'emit
 assert(derivedSt.includes('_a_Entry_stub : ST_Entry;') && derivedSt.includes("_a : FB_Clocked(Name := 'a, b', Entry := _a_Entry_stub);"),
     'an init argument from elsewhere in the library becomes a variable of the input\'s type');
 assert(!derivedSt.includes('_b :'), 'a variable with an init argument of unknown type is left out');
+// Initial values the compiler reads: durations, dates and typed literals too; never one it refuses
+const valued = (rows) => local.stubSource('DemoLib', { globals: [], entries: new Map([['F_VALUED', { name: 'F_Valued', category: 'pou', hidden: false, internal: false,
+    record: { name: 'F_Valued', kind: 'FUNCTION', returns: 'BOOL', outputs: [], in_out: [], inputs: rows.map(([name, type, value]) => ({ name, type, default: value })) } }]]) });
+const valuedSt = valued([['a', 'TIME', 'T#1S'], ['b', 'TIME', 't#1h30m'], ['c', 'LTIME', 'LTIME#5US'], ['d', 'DATE', 'D#2020-1-1'], ['e', 'DT', 'DT#2020-1-1-0:0:0'],
+    ['f', 'TOD', 'TOD#1:2:3'], ['g', 'INT', 'INT#5'], ['h', 'WORD', '16#FF'], ['i', 'BYTE', 'BYTE#16#FF'], ['j', 'REAL', '5.'], ['k', 'STRING', "'x'"], ['l', 'POINTER TO INT', '0'],
+    ['m', 'TIME', 'T#1.5s'], ['n', 'TIME', 'T#1.125h'], ['o', 'LTIME', 'T#5ms']]);
+for (const want of ['a : TIME := T#1S;', 'b : TIME := t#1h30m;', 'c : LTIME := LTIME#5US;', 'd : DATE := D#2020-1-1;', 'e : DT := DT#2020-1-1-0:0:0;', 'f : TOD := TOD#1:2:3;',
+    'g : INT := INT#5;', 'h : WORD := 16#FF;', 'i : BYTE := BYTE#16#FF;', 'j : REAL := 5.0;', "k : STRING := 'x';", 'l : POINTER TO INT := 0;', 'm : TIME := T#1.5s;', 'n : TIME := T#1.125h;', 'o : LTIME := T#5ms;']) {
+    assert(valuedSt.includes(want), `keeps the initial value of ${want}`);
+}
+const refusedSt = valued([['a', 'REFERENCE TO INT', '0'], ['b', 'POINTER TO INT', '5'], ['c', 'INT', 'cSynMax'], ['d', 'TIME', 'T#0'], ['e', 'TIME', '5'], ['f', 'TIME', 'T#5us'], ['g', 'TIME', 'T#1ms5us'],
+    ['h', 'TIME', 'T#1.5ms'], ['i', 'TIME', 'T#1.0005s'], ['j', 'LTIME', 'T#5us']]);
+assert(!refusedSt.includes(':='), `leaves out an initial value the compiler refuses (${(/VAR_INPUT[\s\S]*END_VAR/.exec(refusedSt) || [''])[0]})`);
+// BIT is the type of a STRUCT member only
+const typed = (kind) => local.stubSource('DemoLib', { globals: [], entries: new Map([['ST_BITS', { name: 'ST_Bits', category: 'type', hidden: false, internal: false,
+    record: { name: 'ST_Bits', kind, fields: [{ name: 'bLow', type: 'BIT', default: 'TRUE' }, { name: 'bHigh', type: 'BIT', default: '1' }] } }]]) });
+assert(typed('struct').includes('bLow : BIT := TRUE;') && typed('struct').includes('bHigh : BIT := 1;'), 'keeps the initial value of a BIT member of a struct');
+assert(!typed('union').includes(':=') && !valued([['a', 'BIT', 'TRUE']]).includes(':='), 'writes none for a BIT anywhere else');
+const compilerFile = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
+if (fs.existsSync(compilerFile) && Number(process.versions.node.split('.')[0]) >= 22) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tctk-valued-'));
+    fs.writeFileSync(path.join(dir, 'v.st'), valuedSt + refusedSt.replace(/F_Valued/g, 'F_Refused') + typed('struct'));
+    const run = spawnSync(process.execPath, [compilerFile, '--check', '--json', 'v.st', '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json')],
+        { cwd: dir, encoding: 'utf8', windowsHide: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+    const messages = JSON.parse(run.stdout).diagnostics.map((d) => `${d.severity}: ${d.message}`);
+    assert(messages.length === 0, `the compiler takes every one of them (${messages.join(' | ')})`);
+}
 assert(st.includes('PROPERTY Count : UINT') && st.includes('GET') && st.includes('SET'), 'emits a property with its accessors');
 assert(st.includes('TYPE E_Mode :') && st.includes('TYPE ST_Demo :') && st.includes('VAR_GLOBAL CONSTANT'), 'emits types and the global list');
 assert(!st.includes('vendor text') && !st.includes('vendor method') && !st.includes('vendor property'), 'copies no vendor comment text');
@@ -281,6 +309,15 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 // A variable named like a type the compiler does not know is not that type
                 ['GVL_Own', TOP, 'ffbfa93a-b94d-45fc-a329-229860183b1d', 'VAR_GLOBAL\n  Clock : CLOCK;\n  nPlain : INT;\nEND_VAR']
             ]);
+            // An array bound that is one of the block's own constants
+            const ownBound = await stubOf('OwnBound', [
+                ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Fifo\nVAR_INPUT\n  aIn : ARRAY[0..n] OF INT;\nEND_VAR\nVAR\n  fifo : ARRAY[0..n] OF DWORD;\n  nPlain : INT;\nEND_VAR\nVAR CONSTANT\n  n : UINT := 5;\n  tUnused : TIME := T#1S;\n  nLost : UINT := F_Any();\nEND_VAR']
+            ]);
+            assert(ownBound.ok, `a pack builds with a bound that is the block's own constant (${ownBound.note})`);
+            if (ownBound.ok) {
+                const source = JSON.parse(fs.readFileSync(ownBound.file, 'utf8')).sources.map((s) => s.source).join('\n');
+                assert(/VAR CONSTANT\n\s*n : UINT := 5;\n\s*END_VAR/.test(source) && /fifo : ARRAY/.test(source), 'the constant the bound names is kept, no other');
+            }
             // An alias with no base is not written, so what uses it cannot stay either
             const noBase = await stubOf('NoBase', [
                 ['a', TOP, STRUCTURE, 'TYPE T_Empty : ;\nEND_TYPE'],

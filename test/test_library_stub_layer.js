@@ -18,6 +18,7 @@ const { pathToFileURL } = require('url');
 const { scanWorkspace } = require('../src/lsp/workspaceScan');
 const { createIndexLibraries } = require('../src/lsp/libraryIndex');
 const { applyLibraryStubs } = require('../src/lsp/libraryStubs');
+const { stlibTypes } = require('../src/core/stubCatalog');
 const { parseAndIndexDocument } = require('../src/lsp/parser');
 const { registerLibrarySymbolNodes, getLibraryCatalog, ensureLibraryRegistry, getQualifiedLibraryNode } = require('../src/lsp/libsymbols');
 const { getLibraryNamespaces, isLibraryNamespace } = require('../src/lsp/libraries');
@@ -246,6 +247,40 @@ try {
     fs.writeFileSync(path.join(TMP, 'ws', 'ProjA', 'ProjA.tmc'), '<TcModuleClass><DataTypes><DataType><Name Namespace="Some.Dep">ST_Axis</Name><BitSize>64</BitSize><SubItem><Name>nReal</Name><Type>LREAL</Type><BitSize>64</BitSize><BitOffs>0</BitOffs></SubItem></DataType></DataTypes></TcModuleClass>');
     const unattributed = at(scan(files), uriA, 'st : ST_Axis;', 'st.|');
     assert(has(unattributed, 'nReal') && !has(unattributed, 'fPos'), 'a type the .tmc describes under no referenced namespace keeps its real fields');
+
+    // --- pointers in a pack's manifest: every level, on an array's elements too, and no name the compiler made up ---
+    {
+        const file = pack('Tc3_SynPtr', {
+            types: [{ name: 'ST_SYNSTATUS', kind: 'struct', fields: [{ name: 'N', type: 'INT' }] }, { name: 'T_A__B', kind: 'alias', baseType: 'INT' },
+                { name: 'ST_SYNPTRS', kind: 'struct', fields: [
+                    { name: 'APTR', type: '__INLINE_ARRAY_BYTE', arrayDimensions: [{ start: 0, end: 2 }], elementTypeName: 'BYTE', elementReferenceChain: ['pointer_to'] },
+                    { name: 'APTR2', type: '__INLINE_ARRAY_STRING', arrayDimensions: [{ start: 0, end: 2 }], elementTypeName: 'STRING', elementMaxLength: 80, elementReferenceChain: ['pointer_to', 'pointer_to'] },
+                    { name: 'PARR', type: '__INLINE_ARRAY_BYTE', arrayDimensions: [{ start: 0, end: 2 }], elementTypeName: 'BYTE', referenceKind: 'pointer_to' },
+                    { name: 'PP', type: 'BYTE', referenceKind: 'pointer_to', referenceChain: ['pointer_to', 'pointer_to'] },
+                    { name: 'RP', type: 'BYTE', referenceKind: 'reference_to', referenceChain: ['reference_to', 'pointer_to'] },
+                    { name: 'P1', type: 'BYTE', referenceKind: 'pointer_to' },
+                    { name: 'POWN', type: 'ST_SYNSTATUS__TC3_SYNPTR', referenceKind: 'pointer_to' },
+                    { name: 'OWN', type: 'ST_SYNSTATUS__TC3_SYNPTR' },
+                    { name: 'PDEP', type: 'ST_SYNOTHER__SYN_DEP', referenceKind: 'pointer_to' },
+                    { name: 'PNONE', type: 'ST_SYNOTHER__NOWHERE', referenceKind: 'pointer_to' },
+                    { name: 'PREAL', type: 'T_A__B', referenceKind: 'pointer_to' }] }]
+        }, 'ST_SynStatus ST_SynPtrs aPtr aPtr2 pArr pp rp p1 pOwn Own pDep pNone pReal ST_SynOther T_A__B');
+        const stlib = JSON.parse(fs.readFileSync(file, 'utf8'));
+        stlib.dependencies = [{ name: 'Syn.Dep' }];
+        const fields = new Map(stlibTypes(stlib).find((t) => t.name === 'ST_SynPtrs').members.map((m) => [m.name, m.type]));
+        const reads = (name, want) => assert(fields.get(name) === want, `stub manifest: ${name} reads ${want} (${fields.get(name)})`);
+        reads('aPtr', 'ARRAY [0..2] OF POINTER TO BYTE');
+        reads('aPtr2', 'ARRAY [0..2] OF POINTER TO POINTER TO STRING(80)');
+        reads('pArr', 'POINTER TO ARRAY [0..2] OF BYTE');
+        reads('pp', 'POINTER TO POINTER TO BYTE');
+        reads('rp', 'REFERENCE TO POINTER TO BYTE');
+        reads('p1', 'POINTER TO BYTE');
+        reads('pOwn', 'POINTER TO ST_SynStatus');
+        reads('Own', 'ST_SynStatus');
+        reads('pDep', 'POINTER TO ST_SynOther');
+        reads('pNone', 'POINTER TO ST_SYNOTHER__NOWHERE');
+        reads('pReal', 'POINTER TO T_A__B');
+    }
 } finally {
     fs.rmSync(TMP, { recursive: true, force: true });
 }

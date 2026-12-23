@@ -61,6 +61,16 @@
 - **Build Project reported "has no FB_init method to take init arguments"** for a declaration such as
   `fb : FB_LibraryBlock(arg := 1)`. For a library installed as a `.library` file, run **Update Library Definitions**
   once: the arguments are then checked by name. For other libraries the message is no longer shown.
+- **False errors from library declarations in Build Project**, on correct code:
+  - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
+  - a library function with defaulted inputs ("is missing required inputs");
+  - a library function named like a built-in one, such as OSCAT's `ROUND(in, N)` ("requires 1 argument(s), got 2");
+  - one function name in two referenced libraries, such as `CEIL` in Tc2_Math and OSCAT;
+  - one name in two library global lists, such as `PI` ("is declared in lists …").
+  In the last three cases the call is not checked against the library.
+- **PLC Libraries, hover and completion** showed a stub's array of pointers and pointer to pointer with a level
+  missing.
+- **Local stubs** for OSCAT and Tc3_Mc3PlanarMotion can be built.
 
 ### Known issues
 - `{attribute 'qualified_only'}` on a global variable list is not enforced by Build Project: unqualified access

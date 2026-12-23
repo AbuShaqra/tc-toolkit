@@ -27,10 +27,10 @@ const { spawn } = require('child_process');
 const libraryFormat = require('./libraryFormat');
 const { discoverInstalledLibraries } = require('./libraryReferences');
 const { parseProjectInfo } = require('./libraryProjectInfo');
+const { plainLiteral, literalFits } = require('./stLiterals');
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENUM_BASES = new Set(['SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT', 'ULINT', 'BYTE', 'WORD', 'DWORD', 'LWORD']);
-const SAFE_DEFAULT = /^(?:[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|\d+#[0-9A-Fa-f_]+|'[^']*'|TRUE|FALSE)$/i;
 /** The notice written into every generated local stub pack: provenance and a local-use disclaimer, not a license. */
 const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file installed on this machine. '
     + 'Declarations only (names, types, parameters, default values); every function block, function and method has an empty body. '
@@ -39,7 +39,7 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
 /** Written into the sidecar; raised when the generated declarations change, so that older packs are made again. */
-const STUB_REVISION = 3;
+const STUB_REVISION = 4;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
@@ -88,10 +88,14 @@ function localDocsReady(packName, cacheDir) {
     }
 }
 
-/** The simple initial values a stub can carry without pulling in the library's own functions. */
-function safeDefault(value) {
+/**
+ * The initial value a stub can carry without pulling in the library's own functions, or '': a plain literal or a
+ * string, when the compiler takes it for a variable of `type` (not given: any), or for a STRUCT member of it.
+ */
+function safeDefault(value, type = '', structMember = false) {
     const text = String(value == null ? '' : value).trim();
-    return text && SAFE_DEFAULT.test(text) ? text : '';
+    const literal = /^'[^']*'$/.test(text) ? text : plainLiteral(text);
+    return literal && literalFits(type, literal, structMember) ? literal : '';
 }
 
 /** `VAR_*` block lines of a declaration's input/output/in_out rows. */
@@ -101,7 +105,7 @@ function sectionLines(keyword, rows) {
     return [
         keyword,
         ...usable.map((r) => {
-            const def = safeDefault(r.default);
+            const def = safeDefault(r.default, r.type);
             return `    ${r.name} : ${r.type}${def ? ` := ${def}` : ''};`;
         }),
         'END_VAR'
@@ -169,6 +173,14 @@ function stubLocals(rows, records) {
     return out;
 }
 
+/** A block's own constants with a plain value that a type of its variables or members names (an array bound). */
+function neededConstants(d) {
+    const rows = [d, ...(d.methods || [])].flatMap((o) => [...(o.inputs || []), ...(o.outputs || []), ...(o.in_out || []), { type: o.returns }]);
+    const types = [...rows, ...(d.locals || []), ...(d.properties || [])].map((r) => String(r.type || '')).join(' ').toUpperCase();
+    const named = new Set(types.match(/[A-Z_]\w*/g) || []);
+    return (d.constants || []).filter((r) => named.has(String(r.name).toUpperCase()) && safeDefault(r.default, r.type));
+}
+
 /** A method's declaration lines (empty body). */
 function methodLines(m) {
     return [
@@ -211,7 +223,7 @@ function recordLines(entry, records) {
             `TYPE ${name}${d.extends ? ` EXTENDS ${d.extends}` : ''} :`,
             word,
             ...fields.map((f) => {
-                const def = safeDefault(f.default);
+                const def = safeDefault(f.default, f.type, word === 'STRUCT');
                 return `    ${f.name} : ${f.type}${def ? ` := ${def}` : ''};`;
             }),
             `END_${word}`,
@@ -250,6 +262,7 @@ function recordLines(entry, records) {
     const impl = (d.implements || []).length ? ` IMPLEMENTS ${d.implements.join(', ')}` : '';
     return [
         `FUNCTION_BLOCK ${name}${ext}${impl}`,
+        ...sectionLines('VAR CONSTANT', neededConstants(d)),
         ...sectionLines('VAR_INPUT', d.inputs),
         ...sectionLines('VAR_OUTPUT', d.outputs),
         ...sectionLines('VAR_IN_OUT', d.in_out),
@@ -287,7 +300,7 @@ function stubSource(library, records) {
         const [list, constant] = key.split('\u0000');
         lines.push(`(* Global list: ${list} *)`, `VAR_GLOBAL${constant === '1' ? ' CONSTANT' : ''}`);
         for (const g of rows) {
-            const def = safeDefault(g.value);
+            const def = safeDefault(g.value, g.type);
             lines.push(`    ${g.name} : ${g.type}${def ? ` := ${def}` : ''};`);
         }
         lines.push('END_VAR', '');
@@ -540,7 +553,7 @@ function pruneRecords(records, missing) {
         }
         // A call passes a function's parameters by position: without one of them the rest would shift
         if (d.kind === 'FUNCTION' && lacksParameter(d, missing)) { records.entries.delete(key); changed = true; continue; }
-        for (const k of ['inputs', 'outputs', 'in_out', 'locals']) {
+        for (const k of ['inputs', 'outputs', 'in_out', 'locals', 'constants']) {
             const before = (d[k] || []).length;
             d[k] = (d[k] || []).filter((r) => !mentions(r.type, missing));
             if (d[k].length !== before) changed = true;

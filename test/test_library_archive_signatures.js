@@ -88,6 +88,23 @@ assert(sized.inputs.length === 0 && sized.outputs.length === 0 && sized.inouts.l
     'the FB_init inputs are not read as inputs of the block');
 assert(!/<(?:Inputs|Input|Methods?)>/.test((/<Name>FB_Sized<\/Name>([\s\S]*?)<\/TypeSignature>/.exec(xml) || ['', '<Input>'])[1]),
     'the FB_init element holds none of the elements an older reader looks for');
+// Default values: an input with one may be left out of a call, so the dump says which have one
+const row = (name, type, def = '') => ({ name, type, default: def });
+const defaultsXml = signatureXmlForRecords('LibA', '1.0', 'Acme', { globals: [], entries: new Map([
+    ['F_SCALE', { name: 'F_Scale', record: { name: 'F_Scale', kind: 'FUNCTION', returns: 'REAL', outputs: [], in_out: [], inputs: [
+        row('nIn', 'DWORD'), row('nSign', 'BYTE', '255'), row('fHigh', 'REAL', '10.'), row('tWait', 'TIME', 'T#5S'), row('nMask', 'WORD', '16#FF'),
+        row('nCount', 'INT', 'cSynMax'), row('sText', 'STRING', "'vendor text'"), row('rVal', 'REFERENCE TO INT', '0')] } }],
+    ['FB_WAIT', { name: 'FB_Wait', record: { name: 'FB_Wait', kind: 'FUNCTION_BLOCK', outputs: [], in_out: [], inputs: [row('bRun', 'BOOL', 'TRUE')],
+        methods: [{ name: 'FB_init', inputs: [row('bInitRetains', 'BOOL'), row('bInCopyCode', 'BOOL'), row('nSize', 'UDINT', '8')], outputs: [], in_out: [], returns: 'BOOL' }] } }]
+]) });
+const defaults = parseLibrarySignaturesXml(defaultsXml).libraries[0];
+const defaultsOf = (rows) => rows.map((r) => `${r.name}=${r.default === undefined ? '-' : r.default}`).join();
+assert(defaults.defaultsKnown === true && defaultsOf(defaults.functions[0].inputs) === 'nIn=-,nSign=255,fHigh=10.0,tWait=T#5S,nMask=16#FF,nCount=,sText=,rVal=',
+    `writes a literal default, marks one it cannot write, says nothing of an input without one (${defaultsOf(defaults.functions[0].inputs)})`);
+assert(!defaultsXml.includes('vendor text') && !defaultsXml.includes('cSynMax'), 'copies no string or expression of the library');
+assert(defaultsOf(defaults.functionBlocks[0].inputs) === 'bRun=TRUE' && defaultsOf(defaults.functionBlocks[0].fbInit) === 'bInitRetains=-,bInCopyCode=-,nSize=8',
+    'a block\'s inputs and its FB_init\'s carry theirs');
+assert(defaultsOf(defaults.functions[0].outputs) === 'F_Scale=-' && defaults.functions[0].returnType === 'REAL', 'a return value has none');
 const escaped = signatureXmlForRecords('Lib&<', '1&2', 'A <B>', { entries: new Map(), globals: [] });
 assert(escaped.includes('<LibraryName>Lib&amp;&lt;</LibraryName>') && escaped.includes('<Version>1&amp;2</Version>')
     && escaped.includes('<Distributor>A &lt;B&gt;</Distributor>') && !escaped.includes('<LibraryName>Lib&<'),

@@ -98,6 +98,20 @@ assert(derivedBase.methods.map((m) => `${m.visibility || ''}${m.name}`).join(','
     `derivable adds FB_init, protected and hidden methods, never private ones (${derivedBase.methods.map((m) => m.name)})`);
 assert(derivedBase.locals.map((l) => l.name).join(',') === '_count,_mode', `derivable adds the VAR rows, hidden ones too (${derivedBase.locals.map((l) => l.name)})`);
 
+assert((derivedBase.constants || []).map((l) => `${l.name}:${l.type}:${l.default}`).join(',') === 'cMax:INT:3' && publicBase.constants === undefined,
+    `derivable keeps the block's own constants apart, the public signature none (${JSON.stringify(derivedBase.constants)})`);
+
+// A list marked qualified_only: its variables are only ever written `GVL_X.n`
+const listLib = {
+    nodes: new Map([
+        node('GVL_Q', NO_PARENT, 'ffbfa93a-b94d-45fc-a329-229860183b1d', "{attribute 'qualified_only'}\nVAR_GLOBAL CONSTANT\n  PI : REAL := 3.14;\nEND_VAR"),
+        node('GVL_P', NO_PARENT, 'ffbfa93a-b94d-45fc-a329-229860183b1d', 'VAR_GLOBAL CONSTANT\n  PI : LREAL := 3.14;\nEND_VAR')
+    ])
+};
+const flaggedLists = lf.recordsLibrary(listLib).lists;
+assert(flaggedLists.get('GVL_Q').qualified_only === true && flaggedLists.get('GVL_P').qualified_only === false,
+    `a list keeps its qualified_only mark (${JSON.stringify([...flaggedLists.values()])})`);
+
 // `fb : FB_X(nSize := 8)` needs the block's FB_init when it takes an argument beside the two compiler flags
 const BLOCK_TYPE = '6f9dac99-8de1-4efc-8465-68ac443b7d08';
 const FLAGS = '  bInitRetains : BOOL;\n  bInCopyCode : BOOL;\n';
