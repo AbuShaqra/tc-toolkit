@@ -110,7 +110,8 @@ function inputsOf(project) {
         assert(t('string[80]') === 'STRING(80)|' && t('WSTRING') === 'WSTRING|' && t('dint') === 'DINT|', 'TYPE: strings and elementary types');
         assert(t('ARRAY [0..cMax] OF INT') === null && t('STRING(MAX_LEN)') === null && t('Other.T_X') === null && t('') === null,
             'TYPE: a constant bound or length, a foreign qualifier, nothing — refused, never guessed');
-        assert(t('LTIME') === 'LTIME|ltime', 'TYPE: a type the compiler lacks stays a dependency, which then resolves to nothing');
+        assert(t('LTIME') === 'LTIME|' && t('PVOID') === 'PVOID|', 'TYPE: the long time types and PVOID are elementary');
+        assert(t('HRESULT') === 'HRESULT|hresult', 'TYPE: a type the compiler lacks stays a dependency, which then resolves to nothing');
         // A library integer constant whose value the sources give is written as that value.
         const k = new Map([['csynmax', '15'], ['gvl_synconst.csynmax', '15'], ['clen', '40']]);
         const tk = (s) => { const r = ld.readType(s, ns, k); return r ? r.text : null; };
@@ -174,7 +175,7 @@ function inputsOf(project) {
     assert(/VAR_INPUT\n\tbExecute : BOOL;\n\tfTarget : LREAL;\n\tsAxisName : T_SynName;\nEND_VAR\nVAR_OUTPUT\n\tbDone : BOOL;\n\teState : E_SynState;\nEND_VAR\nVAR_IN_OUT\n\tstPos : ST_SynPos;\nEND_VAR/.test(axis.text) &&
         /METHOD MSynReset : BOOL\nVAR_INPUT\n\tbHard : BOOL;\nEND_VAR\nEND_METHOD/.test(axis.text) && /PROPERTY nSynCount : DINT\nGET\nEND_GET\nEND_PROPERTY/.test(axis.text) &&
         /ACTION ActSynHome\nEND_ACTION/.test(axis.text) && /END_VAR\nVAR\n\tnInternal : DINT;\nEND_VAR\nMETHOD/.test(axis.text) && !/tSynSpan/.test(axis.text),
-        'DECL: a function block with its parameters, its own variables (a derived block may use them; an LTIME one is left out), a method, a property and an action — no body');
+        'DECL: a function block with its parameters, its own variables (a derived block may use them; an HRESULT one is left out), a method, a property and an action — no body');
     assert(!!fileOf('TYPE ST_SynPose EXTENDS ST_SynPos :\nSTRUCT\n\tfAngle : LREAL;\nEND_STRUCT\nEND_TYPE'), 'DECL: a struct with EXTENDS');
     assert(!!fileOf('TYPE E_SynState :\n(eSynIdle := 0, eSynMoving := 1, eSynFault := 9) INT;\nEND_TYPE'), 'DECL: an enumeration with values and base type');
     assert(!!fileOf('TYPE E_SynDir :\n(eSynForward, eSynBackward);\nEND_TYPE'), 'DECL: the dump\'s enumeration (a self-typed global list)');
@@ -186,7 +187,7 @@ function inputsOf(project) {
     assert(!/FUNCTION_BLOCK TON|FUNCTION CONCAT/.test(text) && prep.stats.skippedCompiler >= 1, 'CONFLICT: TON and CONCAT are the compiler\'s own — not redeclared');
     assert(!/FB_UserOwnName/.test(text) && prep.stats.skippedUser >= 1, 'CONFLICT: a name the project declares is not redeclared — the user\'s own wins');
     assert(!/F_SynLongTime|T_SynOpaque|I_SynItf|F_SynOtherOnly/.test(text) && prep.stats.unresolved >= 1,
-        'DECL: an LTIME parameter, an opaque type, an interface, an unreferenced library — nothing is guessed');
+        'DECL: an HRESULT parameter, an opaque type, an interface, an unreferenced library — nothing is guessed');
     assert(!!fileOf('FUNCTION F_SynBounded : BOOL\nVAR_INPUT\n\taData : ARRAY [0..15] OF INT;\nEND_VAR\nEND_FUNCTION'),
         'DECL: an array bound that is a library constant is written as the constant\'s value (.tmc), so the function is declared');
     {
@@ -218,21 +219,21 @@ function inputsOf(project) {
         const conflicted = ld.buildDeclarations(k, { texts: ['x : FB_SynNeedsOther;'], userNames: new Set(['st_synotheronly']), compilerNames: new Set() });
         assert(!conflicted.declared.has('fb_synneedsother'), 'CONFLICT: a declaration that needs a type the project redefines is dropped');
         // A FUNCTION named like a type (the standard library's LTIME() clock) is no type: a library
-        // declaration typed LTIME stays unwritten, while a manifest's types and FBs do resolve.
+        // declaration typed HRESULT stays unwritten, while a manifest's types and FBs do resolve.
         const fakeCompiler = path.join(SCRATCH, 'fake-compiler', 'c.cjs');
         fs.mkdirSync(path.join(path.dirname(fakeCompiler), 'libs'), { recursive: true });
         fs.writeFileSync(path.join(path.dirname(fakeCompiler), 'libs', 'k.stlib'), JSON.stringify({ manifest: {
-            functions: [{ name: 'LTIME' }], functionBlocks: [{ name: 'FB_KFb' }], types: [{ name: 'T_KType' }], globals: [{ name: 'gK' }] } }));
+            functions: [{ name: 'HRESULT' }], functionBlocks: [{ name: 'FB_KFb' }], types: [{ name: 'T_KType' }], globals: [{ name: 'gK' }] } }));
         const kNames = ld.compilerProvidedNames(fakeCompiler);
         const kTypes = ld.compilerProvidedTypeNames(fakeCompiler);
-        assert(kNames.has('LTIME') && !kTypes.has('LTIME') && !kTypes.has('GK') && kTypes.has('FB_KFB') && kTypes.has('T_KTYPE') && kTypes.has('DINT'),
+        assert(kNames.has('HRESULT') && !kTypes.has('HRESULT') && !kTypes.has('GK') && kTypes.has('FB_KFB') && kTypes.has('T_KTYPE') && kTypes.has('DINT'),
             'COMPILER: a manifest FUNCTION or global is a compiler name but not a type; its types and FBs are both');
-        assert(!ld.compilerProvidedTypeNames(BUNDLED).has('LTIME'), 'COMPILER: the bundled LTIME() function does not make LTIME a type');
-        k.decls.set('f_synltimein', { kind: 'function', name: 'F_SynLtimeIn', origin: 'sig', topLevel: true, ioComplete: true, returnType: 'BOOL', io: [{ name: 'tIn', type: 'LTIME', scope: 'VAR_INPUT' }] });
+        assert(!ld.compilerProvidedTypeNames(BUNDLED).has('LEN') && ld.compilerProvidedTypeNames(BUNDLED).has('LTIME'), 'COMPILER: a bundled function is no type; LTIME is one');
+        k.decls.set('f_synltimein', { kind: 'function', name: 'F_SynLtimeIn', origin: 'sig', topLevel: true, ioComplete: true, returnType: 'BOOL', io: [{ name: 'tIn', type: 'HRESULT', scope: 'VAR_INPUT' }] });
         k.decls.set('f_synktypein', { kind: 'function', name: 'F_SynKTypeIn', origin: 'sig', topLevel: true, ioComplete: true, returnType: 'BOOL', io: [{ name: 'k', type: 'T_KType', scope: 'VAR_INPUT' }] });
         const lt = ld.buildDeclarations(k, { texts: ['F_SynLtimeIn F_SynKTypeIn'], userNames: new Set(), compilerNames: kNames, compilerTypes: kTypes });
         assert(!lt.declared.has('f_synltimein') && lt.declared.has('f_synktypein'),
-            'DECL: a FUNCTION named LTIME does not make an LTIME-typed library declaration resolve; a manifest type does');
+            'DECL: a FUNCTION named HRESULT does not make an HRESULT-typed library declaration resolve; a manifest type does');
         const shadow = ld.buildDeclarations(knowledge, { texts: ['GVL_SynConst'], userNames: new Set(['csyngain']), compilerNames: new Set() });
         const list = shadow.files.find(f => f.globalListName === 'GVL_SynConst');
         assert(!!list && /cSynMax/.test(list.text) && !/cSynGain/.test(list.text), 'CONFLICT: a global the project declares itself is left out of a library list');
