@@ -60,7 +60,8 @@
 - Open editors kept their old diagnostics after **Update Library Definitions** until an edit or a reload.
 - **Build Project reported "has no FB_init method to take init arguments"** for a declaration such as
   `fb : FB_LibraryBlock(arg := 1)`. For a library installed as a `.library` file, run **Update Library Definitions**
-  once: the arguments are then checked by name. For other libraries the message is no longer shown.
+  once: the arguments are then checked by name, also where an argument's type is an alias the library declares.
+  For other libraries the message is no longer shown.
 - **False errors from library declarations in Build Project**, on correct code:
   - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
   - a library function with defaulted inputs ("is missing required inputs");

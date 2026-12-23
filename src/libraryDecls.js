@@ -192,7 +192,7 @@ function isConversionName(upper) {
  * Reads a type the way a declaration may write it, or refuses it. Accepted: an identifier (a
  * namespace qualifier is stripped), `STRING`/`WSTRING` with an optional length,
  * `ARRAY [l..u, …] OF T` with integer bounds or `*`, `POINTER TO T`, `REFERENCE TO T`, an integer
- * subrange `T (a..b)` with literal bounds. A bound or
+ * subrange `T (a..b)`. A bound or
  * length is an integer literal, or a library integer CONSTANT whose value the sources give
  * (`constants`), written as that value. Anything else — a bound that names any other constant or an
  * expression, a qualifier that is not a library namespace, a nesting the compiler cannot parse (a
@@ -231,7 +231,9 @@ function readNestedType(raw, namespaces, constants) {
         const name = parts[parts.length - 1].toLowerCase();
         const heads = parts.slice(0, -1);
         if (heads.length > 2 || !heads.every((h, i) => namespaces.has(h.toLowerCase()) || (i === heads.length - 1 && constants.has(`${h.toLowerCase()}.${name}`)))) return null;
-        return constants.get(name) || null;
+        // A list-qualified bound is that list's constant; a plain one, the constant every list gives the same value
+        const list = heads.length > 0 ? constants.get(`${heads[heads.length - 1].toLowerCase()}.${name}`) : undefined;
+        return list || constants.get(name) || null;
     };
     let m = /^(POINTER|REFERENCE) TO (.+)$/i.exec(t);
     if (m) {
@@ -262,6 +264,14 @@ function readNestedType(raw, namespaces, constants) {
     if (m) {
         const base = m[1].toUpperCase();
         return SUBRANGE_BASES.has(base) ? { text: `${base} (${m[2]}..${m[3]})`, base, deps: [] } : null;
+    }
+    // A subrange whose bounds name library constants of known value
+    m = /^([A-Za-z]+) ?\( ?([^()]+?) ?\.\. ?([^()]+?) ?\)$/.exec(t);
+    if (m && SUBRANGE_BASES.has(m[1].toUpperCase())) {
+        const base = m[1].toUpperCase();
+        const lo = bound(m[2]);
+        const hi = bound(m[3]);
+        return lo === null || hi === null ? null : { text: `${base} (${lo}..${hi})`, base, deps: [] };
     }
     m = /^(STRING|WSTRING) ?(?:[([] ?([^)\]]+?) ?[)\]])?$/i.exec(t);
     if (m) {
@@ -721,6 +731,8 @@ function gatherLibraryKnowledge(o) {
 
     /** @type {Map<string, RawDecl[]>} */
     const callables = new Map();
+    /** @type {DumpFacts} */
+    const facts = { aliases: new Map(), values: new Map(), referencedLists: new Set() };
 
     /** @type {string[]} */
     const sigFiles = [];
@@ -739,7 +751,7 @@ function gatherLibraryKnowledge(o) {
         if (!parsed) continue;
         for (const lib of parsed.libraries) {
             addTitleNamespace(lib.name);
-            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index), fbInits, callables);
+            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index), fbInits, callables, facts);
         }
     }
     /** @type {Map<string, string>} lower-cased namespace → the version its reference pins */
@@ -747,6 +759,7 @@ function gatherLibraryKnowledge(o) {
     for (const entry of libsymbols.getLibraryCatalog(index)) {
         if (/^\d+(?:\.\d+)*$/.test(entry.version || '')) pinnedVersions.set(String(entry.namespace || '').toLowerCase(), entry.version);
     }
+    applyDumpFacts(decls, facts);
     for (const [key, entries] of fbInits) {
         const d = decls.get(key);
         const init = d && d.kind === 'fb' ? knownFbInit(entries, tmcNamespaces.get(key), pinnedVersions) : null;
@@ -855,6 +868,40 @@ const isFbInit = (/** @type {{name: string}} */ m) => /^FB_init$/i.test(m.name);
  */
 
 /**
+ * What the dump libraries say of an alias's base type and of a global constant's value. Any library of the dump
+ * may give one, also one the project does not reference or another version, so nothing is used that two entries
+ * give differently.
+ * @typedef {object} DumpFacts
+ * @property {Map<string, {name: string, baseType: string, bases: Set<string>, referenced: boolean, library: string, namespace: string}>} aliases
+ *   Lower-cased type or interface name → its base type as first written, and every base type given (lower-cased,
+ *   no spaces); '' for an entry of the name without one.
+ * @property {Map<string, Set<string>>} values Lower-cased `list.constant` → every value given; '' for an entry without one.
+ * @property {Set<string>} referencedLists The `list.constant` keys a library the project references has.
+ */
+
+/**
+ * Adds what the dump alone gives, where every entry agrees: an alias no other source declares, and the value of
+ * a constant that has none yet (the `.tmc`'s stays), when a library the project references has that constant.
+ * An entry without a base type or without a value counts as a different one.
+ * @param {Map<string, RawDecl>} decls
+ * @param {DumpFacts} facts
+ */
+function applyDumpFacts(decls, facts) {
+    for (const [key, a] of facts.aliases) {
+        if (decls.has(key) || a.bases.size !== 1 || a.bases.has('')) continue;
+        decls.set(key, { kind: 'alias', name: a.name, origin: 'sig', topLevel: a.referenced, baseType: a.baseType, library: a.library, namespace: a.namespace });
+    }
+    for (const d of decls.values()) {
+        if (d.kind !== 'gvl') continue;
+        for (const m of d.members || []) {
+            const key = `${d.name.toLowerCase()}.${m.name.toLowerCase()}`;
+            const given = facts.values.get(key);
+            if (!m.value && m.constant && given && given.size === 1 && !given.has('') && facts.referencedLists.has(key)) m.value = [...given][0];
+        }
+    }
+}
+
+/**
  * The FB_init inputs of a block, or null while they are not known for certain. Only entries of the library
  * the project references for the block count, never a like-named block of another one: a `.tmc` block's
  * library is the one of its namespace, any other block must have entries of a single, referenced library. Of
@@ -893,8 +940,9 @@ function knownFbInit(entries, tmcNamespace, pinnedVersions) {
  *   '' when it does not reference it.
  * @param {Map<string, FbInitEntry[]>} fbInits Filled: what this library says of each block's FB_init.
  * @param {Map<string, RawDecl[]>} callables Filled: see LibraryKnowledge.
+ * @param {DumpFacts} facts Filled: the alias base types and constant values this library gives.
  */
-function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, callables) {
+function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, callables, facts) {
     const referenced = namespace !== '';
     const add = (/** @type {RawDecl} */ d) => {
         knownNames.add(d.name.toLowerCase());
@@ -950,6 +998,18 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, calla
             io: [...copyVars(fn.inputs, 'VAR_INPUT'), ...outputs.others, ...copyVars(fn.inouts, 'VAR_IN_OUT')] });
     }
     for (const t of lib.types || []) knownNames.add(String(t).toLowerCase());
+    // What a dump written from an archive says more is only collected: see applyDumpFacts
+    const based = new Map((lib.aliases || []).map((/** @type {any} */ a) => [a.name.toLowerCase(), a.baseType]));
+    for (const name of [...(lib.types || []), ...(lib.interfaces || [])]) {
+        const key = String(name).toLowerCase();
+        const baseType = String(based.get(key) || '');
+        const entry = facts.aliases.get(key) || { name, baseType, bases: new Set(), referenced: false, library: '', namespace: '' };
+        // A type or interface of the name without a base type is another type, or one that is not known
+        entry.bases.add(baseType.toLowerCase().replace(/\s+/g, ''));
+        if (!entry.baseType) entry.baseType = baseType;
+        if (referenced && !entry.referenced) Object.assign(entry, { referenced: true, library: String(lib.name || ''), namespace });
+        facts.aliases.set(key, entry);
+    }
     for (const t of lib.interfaces || []) knownNames.add(String(t).toLowerCase());
     for (const g of lib.globals || []) {
         const constants = g.constants || [];
@@ -960,6 +1020,11 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, calla
         } else {
             add({ kind: 'gvl', name: g.name, origin: 'sig', topLevel: referenced,
                 members: constants.map((/** @type {any} */ c) => ({ name: c.name, type: c.type, value: '', constant: true })) });
+            for (const c of constants) {
+                const key = `${g.name.toLowerCase()}.${c.name.toLowerCase()}`;
+                facts.values.set(key, (facts.values.get(key) || new Set()).add(plainLiteral(c.value) || ''));
+                if (referenced) facts.referencedLists.add(key);
+            }
         }
     }
 }
@@ -1229,7 +1294,7 @@ function stripQualifiers(text, namespaces, userNames, virtualNamespaces) {
 /**
  * The library integer constants whose value the sources give, for array bounds and string lengths
  * in library declarations: a global-list variable the dump marks CONSTANT with an integer initial
- * value from the `.tmc`. A name the project declares itself, or that two lists give different
+ * value from the `.tmc`, or from a dump written from an archive (applyDumpFacts). A name the project declares itself, or that two lists give different
  * values, is left out. Keys: `name` and `list.name`, lower-cased.
  * @param {LibraryKnowledge} knowledge
  * @param {Set<string>} userNames

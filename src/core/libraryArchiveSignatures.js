@@ -137,6 +137,19 @@ function sectionXml(outer, inner, rows) {
     return `<${outer}>${list.map((r) => `<${inner}><Name>${esc(r.name)}</Name><DataType>${esc(r.type)}</DataType>${defaultXml(r)}</${inner}>`).join('')}</${outer}>`;
 }
 
+/** An alias's base type without the initial value the archive's record keeps after it (the library's own code). */
+const aliasBase = (record) => String(record.base || '').split(':=')[0].trim();
+
+/**
+ * A global constant's `<TcToolkitValue>`, an element of TC Toolkit's own: an array bound, a string length or a
+ * subrange bound of a library declaration may name the constant. Only a plain literal of a CONSTANT is copied.
+ */
+function valueXml(row) {
+    if (!row.constant || !String(row.value || '').trim()) return '';
+    const literal = plainLiteral(row.value);
+    return literal && literalFits(row.type, literal) ? `<TcToolkitValue>${esc(literal)}</TcToolkitValue>` : '';
+}
+
 /**
  * A block's `FB_init` inputs, in an element of TC Toolkit's own: TwinCAT's export writes no methods, and a
  * reader that does not know the element skips it. Nothing is written for an `FB_init` that is not inputs only
@@ -152,7 +165,8 @@ function initXml(methods) {
 /**
  * The `<Library>` block TwinCAT's signature export would write for one `.library` archive's records.
  * Enumerations are written as self-typed `VarGlobal` lists (what `toRegistryTypes` reads as enums),
- * as the XAE dump does; struct/union/alias/program/interface entries are name-only. A block's `FB_init` that
+ * as the XAE dump does; struct/union/program/interface entries are name-only. An alias also carries its base
+ * type (`<TcToolkitBaseType>`) and a global constant its literal value (`valueXml`). A block's `FB_init` that
  * takes init arguments is written too, and which inputs have a default value (`defaultXml`; `<TcToolkitDefaults/>`
  * says the block has that information). TwinCAT's export gives neither.
  * @param {string} library Library title.
@@ -192,8 +206,11 @@ function signatureXmlForRecords(library, version, distributor, records) {
             } else {
                 signatures.push(`<TypeSignature type="Type"><Name>${name}</Name></TypeSignature>`);
             }
+        } else if (r.kind === 'alias' && aliasBase(r)) {
+            // A declaration that names the alias (an FB_init input, a pin) needs what it is an alias of.
+            signatures.push(`<TypeSignature type="Type"><Name>${name}</Name><TcToolkitBaseType>${esc(aliasBase(r))}</TcToolkitBaseType></TypeSignature>`);
         } else {
-            // struct, union, alias and program: the signature dump carries the name only.
+            // struct, union and program: the signature dump carries the name only.
             signatures.push(`<TypeSignature type="Type"><Name>${name}</Name></TypeSignature>`);
         }
     }
@@ -205,7 +222,7 @@ function signatureXmlForRecords(library, version, distributor, records) {
     }
     for (const [list, rows] of lists) {
         signatures.push(`<TypeSignature type="VarGlobal"><Name>${esc(list)}</Name><Constants>`
-            + rows.map((g) => `<Constant><Name>${esc(g.name)}</Name><DataType>${esc(g.type)}</DataType></Constant>`).join('')
+            + rows.map((g) => `<Constant><Name>${esc(g.name)}</Name><DataType>${esc(g.type)}</DataType>${valueXml(g)}</Constant>`).join('')
             + '</Constants></TypeSignature>');
     }
     return `<Library><LibraryName>${esc(library)}</LibraryName><Version>${esc(version)}</Version>`
