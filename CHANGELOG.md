@@ -58,6 +58,9 @@
 - **Build Project reported `Undefined type 'GLOBAL.TcEventEntry'`** on correct code: `GLOBAL` and the other
   `Tc3_GlobalTypes_*` namespaces are known without a library reference.
 - Open editors kept their old diagnostics after **Update Library Definitions** until an edit or a reload.
+- **Build Project reported "has no FB_init method to take init arguments"** for a declaration such as
+  `fb : FB_LibraryBlock(arg := 1)`. For a library installed as a `.library` file, run **Update Library Definitions**
+  once: the arguments are then checked by name. For other libraries the message is no longer shown.
 
 ### Known issues
 - `{attribute 'qualified_only'}` on a global variable list is not enforced by Build Project: unqualified access
