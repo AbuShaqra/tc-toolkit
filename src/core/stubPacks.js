@@ -435,11 +435,20 @@ async function stubPacksFor(names, options = {}) {
         const upper = String(ref).toUpperCase();
         if (byUpper.has(upper) || locals.has(upper)) continue;
         let local = localNames.get(upper);
-        if (local && options.localStubs && typeof options.localStubs === 'object' && localStubStale(local.name, cacheDir)) {
+        const packDirs = () => [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])];
+        if (local && options.localStubs && typeof options.localStubs === 'object') {
+            // The packs it needs come first: it is made again when one of them has changed
+            for (const dep of localDependencies(local.file)) {
+                const known = byUpper.get(dep.toUpperCase());
+                if (known) add(known);
+            }
+            await fetchWanted();
+        }
+        if (local && options.localStubs && typeof options.localStubs === 'object' && localStubStale(local.name, cacheDir, packDirs())) {
             const res = await ensureLocalStub(local.name, {
                 cacheDir,
                 ...options.localStubs,
-                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])],
+                dependencyDirs: packDirs(),
                 onBuild: (built) => notify({ phase: 'local', name: built })
             });
             if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
@@ -448,7 +457,7 @@ async function stubPacksFor(names, options = {}) {
             const res = await ensureLocalStub(ref, {
                 cacheDir,
                 ...options.localStubs,
-                dependencyDirs: [...new Set([...dirs, ...[...locals.values()].map((l) => l.dir)])],
+                dependencyDirs: packDirs(),
                 onBuild: (built) => notify({ phase: 'local', name: built })
             });
             if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
