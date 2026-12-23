@@ -256,6 +256,8 @@ dump (XAE's export, or the installed `.library` archive's declarations), and the
 struct fields, enum values, methods and properties. Your local definitions show at once; the stubs follow when they
 are downloaded.
 
+![PLC Libraries on the sample project: each library row ends in part stub, three of them with the stub's library version](images/plc-libraries-stub.png)
+
 The view re-indexes itself when the `.plcproj` changes, so a library added in TwinCAT appears without
 a reload.
 
@@ -438,6 +440,8 @@ It can also write the project as C++ and compile that with g++ — both off by d
   the project's. An entry that cannot be used is listed in the *TC Toolkit Compile* output. If a
   `{IF hasvalue(NAME, 'value')}` test names a define that is not set anywhere, the run reports that once at
   the pragma instead of the cascade of undeclared-variable errors from the branch it skipped.
+
+  ![Build Project on MAIN with a define that is set nowhere: one warning at the pragma, in the pane and in the Problems panel](images/define-hint.png)
 
 **The compiler ships with the extension** — there is nothing to build or download. It runs as a
 separate process under **Node.js 22 or newer**, which the command finds by itself: `node` on your
