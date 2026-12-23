@@ -74,6 +74,29 @@ assert(rec.entries.get('E_A').record.values.length === 2 && rec.entries.get('E_A
 assert(rec.entries.get('ST_HIDDENFIELD').record.fields.length === 1 && rec.entries.get('ST_HIDDENFIELD').record.fields[0].name === 'a',
     'leaves out a field marked hide');
 
+// What a block that extends an archive's block can use of it (`derivable`), beside the public signature
+const NO_PARENT = '00000000-0000-0000-0000-000000000000';
+const node = (guid, parent, typeGuid, text) => [guid, {
+    guid, meta: { Guid: guid, ParentGuid: parent, TypeGuid: typeGuid, Name: guid },
+    object: { fields: { Interface: { fields: { TextDocument: { fields: { TextBlobForSerialisation: text } } } } } }
+}];
+const METHOD_TYPE = 'f8a58466-d7f6-439f-bbb8-d4600e41d099';
+const baseLib = {
+    nodes: new Map([
+        node('b1', NO_PARENT, '6f9dac99-8de1-4efc-8465-68ac443b7d08', "FUNCTION_BLOCK FB_Base\nVAR_INPUT\n  bRun : BOOL;\nEND_VAR\nVAR\n  _count : INT;\n  {attribute 'hide'}\n  _mode : BOOL;\nEND_VAR\nVAR CONSTANT\n  cMax : INT := 3;\nEND_VAR"),
+        node('m1', 'b1', METHOD_TYPE, 'METHOD FB_init : BOOL\nVAR_INPUT\n  bInitRetains : BOOL;\n  bInCopyCode : BOOL;\n  Name : STRING;\nEND_VAR'),
+        node('m2', 'b1', METHOD_TYPE, 'METHOD PROTECTED Step : BOOL'),
+        node('m3', 'b1', METHOD_TYPE, 'METHOD PRIVATE Secret : BOOL'),
+        node('m4', 'b1', METHOD_TYPE, "{attribute 'hide'}\nMETHOD Quiet : BOOL")
+    ])
+};
+const publicBase = lf.recordsLibrary(baseLib).entries.get('FB_BASE').record;
+assert(publicBase.methods.length === 0 && publicBase.locals === undefined, 'the public signature has no FB_init, protected or hidden method and no VAR');
+const derivedBase = lf.recordsLibrary(baseLib, { derivable: true }).entries.get('FB_BASE').record;
+assert(derivedBase.methods.map((m) => `${m.visibility || ''}${m.name}`).join(',') === 'FB_init,PROTECTEDStep,Quiet',
+    `derivable adds FB_init, protected and hidden methods, never private ones (${derivedBase.methods.map((m) => m.name)})`);
+assert(derivedBase.locals.map((l) => l.name).join(',') === '_count,_mode', `derivable adds the VAR rows, hidden ones too (${derivedBase.locals.map((l) => l.name)})`);
+
 const STORE = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
 const speech = path.join(STORE, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');
 if (fs.existsSync(speech)) {

@@ -782,7 +782,7 @@ class StDeclarationParser {
 
     /** The VAR…END_VAR sections that follow a POU/method header. */
     parseSections() {
-        const out = { inputs: [], outputs: [], in_out: [] };
+        const out = { inputs: [], outputs: [], in_out: [], locals: [] };
         for (;;) {
             this.collect();
             const t = this.toks[this.i];
@@ -812,7 +812,8 @@ class StDeclarationParser {
             if (heading === 'VAR_INPUT') out.inputs.push(...rows);
             else if (heading === 'VAR_OUTPUT') out.outputs.push(...rows);
             else if (heading === 'VAR_IN_OUT') out.in_out.push(...rows);
-            // VAR, VAR_TEMP, VAR_STAT, VAR_INST, VAR_EXTERNAL: a stub keeps none
+            else if (heading === 'VAR' && !constant) out.locals.push(...rows);
+            // VAR CONSTANT, VAR_TEMP, VAR_STAT, VAR_INST, VAR_EXTERNAL: a stub keeps none
         }
         return out;
     }
@@ -1081,10 +1082,14 @@ function stEnumNext(text, next) {
  * read. A method or property that is private, protected, internal or `hide` is not public and stays out;
  * `conditionalshow` and `Internal` top-level symbols are kept with their flag (the contents view leaves
  * them out; `internal.json` stays the pipeline's authority). With `options.docs` every record, method, row
- * and enum member carries its `doc` text and every global row its list's `listDoc`.
+ * and enum member carries its `doc` text and every global row its list's `listDoc`. With
+ * `options.derivable` a block also keeps what a project can use of it beyond the public signature: its
+ * `FB_init` (init arguments), its protected methods and properties (`visibility`), its `VAR` rows
+ * (`locals`, which a block that extends it reads) and what `hide` keeps out of completion lists only.
  */
 function recordsLibrary(lib, options = {}) {
     const docs = Boolean(options && options.docs);
+    const derivable = Boolean(options && options.derivable);
     const entries = new Map();
     const lists = new Map();
     const globals = [];
@@ -1105,7 +1110,9 @@ function recordsLibrary(lib, options = {}) {
         byOwner.get(parent).push(n);
     }
     const keyOf = (n) => String(n.meta.Guid || '').toLowerCase();
-    const restricted = (decl) => (decl.mods || []).some((m) => m === 'PRIVATE' || m === 'PROTECTED' || m === 'INTERNAL');
+    const restricted = (decl) => (decl.mods || []).some((m) => m === 'PRIVATE' || m === 'INTERNAL' || (m === 'PROTECTED' && !derivable));
+    const visibilityOf = (decl) => ((decl.mods || []).includes('PROTECTED') ? { visibility: 'PROTECTED' } : {});
+    const kept = (name) => OPEN_METHOD({ name }) || (derivable && /^FB_init$/i.test(name));
     const flagOf = (decl) => {
         const attrs = stPragmaAttrs(decl.pragmas);
         return {
@@ -1120,7 +1127,9 @@ function recordsLibrary(lib, options = {}) {
         return row;
     };
     // A field, parameter or global marked {attribute 'hide'} is not in XAE's public signature: leave it out.
-    const visible = (r) => !stPragmaAttrs(r.pragmas || []).has('hide');
+    // It can still be used by name, so a derivable record keeps it.
+    const hides = (r) => !derivable && stPragmaAttrs(r.pragmas || []).has('hide');
+    const visible = (r) => !hides(r);
     const rowsOut = (rows) => (rows || []).filter(visible).map(rowOut);
     const memberOf = (node) => {
         const p = parsed.get(node);
@@ -1129,21 +1138,22 @@ function recordsLibrary(lib, options = {}) {
         const nodeType = String(node.meta && node.meta.TypeGuid || '').toLowerCase();
         if (d.kind === 'METHOD') {
             if (nodeType !== LIB_METHOD && nodeType !== LIB_INTERFACE_METHOD) return null;
-            if (restricted(d) || stPragmaAttrs(d.pragmas).has('hide')) return null;
-            if (!IDENT.test(d.name) || !OPEN_METHOD({ name: d.name })) return null;
+            if (restricted(d) || hides(d)) return null;
+            if (!IDENT.test(d.name) || !kept(d.name)) return null;
             const m = {
                 name: d.name,
                 inputs: rowsOut(d.sections.inputs),
                 outputs: rowsOut(d.sections.outputs),
                 in_out: rowsOut(d.sections.in_out),
                 returns: d.returns || '',
+                ...visibilityOf(d),
             };
             if (docs) m.doc = d.doc || '';
             return { method: m };
         }
         if (d.kind === 'PROPERTY') {
             if (nodeType !== LIB_PROPERTY) return null;
-            if (restricted(d) || stPragmaAttrs(d.pragmas).has('hide')) return null;
+            if (restricted(d) || hides(d)) return null;
             if (!IDENT.test(d.name)) return null;
             let get = false;
             let set = false;
@@ -1153,7 +1163,7 @@ function recordsLibrary(lib, options = {}) {
                 if (ch.object.fields.IsGet === true) get = true;
                 else if (ch.object.fields.IsGet === false) set = true;
             }
-            const pr = { name: d.name, type: d.type || '', get, set };
+            const pr = { name: d.name, type: d.type || '', get, set, ...visibilityOf(d) };
             if (docs) pr.doc = d.doc || '';
             return { property: pr };
         }
@@ -1189,9 +1199,10 @@ function recordsLibrary(lib, options = {}) {
                 outputs: rowsOut(decl.sections.outputs),
                 in_out: rowsOut(decl.sections.in_out),
                 returns: decl.kind === 'FUNCTION' ? (decl.returns || '') : '',
-                methods: members.methods.filter(OPEN_METHOD),
+                methods: members.methods.filter((m) => kept(m.name)),
                 properties: members.properties.filter((pr) => IDENT.test(pr.name)),
             };
+            if (derivable && decl.kind === 'FUNCTION_BLOCK') record.locals = rowsOut(decl.sections.locals);
             if (docs) record.doc = decl.doc || '';
             entries.set(upper(decl.name), { name: decl.name, category: 'pou', ...flags, record });
         } else if (type === LIB_DUT || type === LIB_DUT_CODESYS) {
