@@ -46,6 +46,7 @@ const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
 const { defaultCacheDir, packFolder } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
 const { blockCommentEnd } = require('./stComments');
+const { parseEventClasses, systemProjectsOf, eventDeclarations } = require('./projectEvents');
 
 /** An IEC identifier. */
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -269,7 +270,8 @@ function literalValue(raw) {
  * @typedef {Object} RawDecl One library symbol the sources describe, before it is resolved.
  * @property {'fb'|'function'|'struct'|'enum'|'alias'|'gvl'} kind
  * @property {string} name
- * @property {'tmc'|'sig'} origin
+ * @property {boolean} [qualifiedOnly] An enumeration whose values are written with its name only.
+ * @property {string} origin `tmc`, `sig`, or `tsproj` for the Event Logger's generated globals.
  * @property {boolean} topLevel May be declared because the project references it (a `.tmc` type,
  *   or a dump symbol of a library the project's `.plcproj` references). False for a dump symbol of
  *   another library: it is declared only when a declaration that IS declared needs it.
@@ -291,9 +293,15 @@ function literalValue(raw) {
  */
 
 const TMC_ANY_SUBITEM = /<SubItem>\s*<Name([^>]*)>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/SubItem>/g;
-const TMC_ENUM_PAIR = /<EnumInfo>\s*<Text>([^<]*)<\/Text>\s*<Enum>([^<]*)<\/Enum>/g;
+const TMC_ENUM_PAIR = /<EnumInfo>\s*<Text>\s*(?:<!\[CDATA\[)?([^<\]]*)(?:\]\]>)?\s*<\/Text>\s*<Enum>([^<]*)<\/Enum>/g;
 const TMC_BASE_TYPE = /<BaseType([^>]*)>([^<]*)<\/BaseType>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)/;
 const TMC_ACTION = /<Action>\s*<Name[^>]*>([^<]+)<\/Name>/g;
+
+/** `name` without `prefix`, when what is left is a name. */
+function withoutPrefix(name, prefix) {
+    const rest = prefix && name.toUpperCase().startsWith(prefix.toUpperCase()) ? name.slice(prefix.length) : '';
+    return IDENT.test(rest) ? rest : name;
+}
 
 /**
  * Reads the `<DataType>`s of one `.tmc` into declarations. Every top-level type name is returned,
@@ -367,7 +375,9 @@ function parseTmcDeclarations(xml) {
             const member = { name: memberName, type, value: valueMatch ? literalValue(valueMatch[2]) : '' };
             if (/\bStatic\s*=\s*"true"/i.test(sub[1])) { statics.push(member); if (libraryOwned) names.push(memberName); } else plain.push(member);
         }
-        const enumValues = [...block.matchAll(TMC_ENUM_PAIR)].map(m => ({ name: m[1].trim(), value: literalValue(m[2]) })).filter(v => IDENT.test(v.name));
+        // `RemovableEnumPrefix`: the C++ prefix of the values, which Structured Text does not write
+        const prefix = (/\bRemovableEnumPrefix\s*=\s*"([^"]*)"/.exec(head[1]) || [])[1] || '';
+        const enumValues = [...block.matchAll(TMC_ENUM_PAIR)].map(m => ({ name: withoutPrefix(m[1].trim(), prefix), value: literalValue(m[2]) })).filter(v => IDENT.test(v.name));
         if (libraryOwned) for (const v of enumValues) names.push(v.name);
         const actions = [...block.matchAll(TMC_ACTION)].map(m => m[1].trim()).filter(a => IDENT.test(a));
         if (libraryOwned) for (const a of actions) names.push(a);
@@ -383,7 +393,7 @@ function parseTmcDeclarations(xml) {
             // A global variable list (a PROGRAM has the same shape but carries methods or a PouType).
             if (plain.length === 0 && !isFb) decls.push({ kind: 'gvl', name, origin: 'tmc', topLevel: true, namespace, members: statics });
         } else if (enumValues.length > 0) {
-            decls.push({ kind: 'enum', name, origin: 'tmc', topLevel: true, namespace, values: enumValues, baseType });
+            decls.push({ kind: 'enum', name, origin: 'tmc', topLevel: true, namespace, values: enumValues, baseType, qualifiedOnly: props.has('plcAttribute_qualified_only') });
         } else if (isFb) {
             /** @type {Array<{name: string, returnType: string, params: RawMember[]}>} */
             const methods = [];
@@ -647,6 +657,15 @@ function gatherLibraryKnowledge(o) {
             // A private copy: the cached model is shared and frozen, and the merge below edits.
             if (!decls.has(key)) decls.set(key, JSON.parse(JSON.stringify(d)));
         }
+    }
+
+    // The Event Logger's generated globals: known names even when no event class is found.
+    for (const n of ['tc_events', 'tc_event_classes']) knownNames.add(n);
+    const eventClasses = [...systemProjectsOf(projectDir), ...tmcFiles]
+        .flatMap((file) => readOnlyParse('event-classes', file, parseEventClasses) || []);
+    for (const d of eventDeclarations(eventClasses)) {
+        const key = d.name.toLowerCase();
+        if (!decls.has(key)) decls.set(key, d);
     }
 
     /** @type {string[]} */
@@ -1232,6 +1251,7 @@ function renderDeclaration(d, c) {
         const base = String(d.baseType || '').trim().toUpperCase();
         const values = (d.values || []).filter(v => IDENT.test(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${v.value}` : v.name));
         if (values.length === 0) return '';
+        if (d.qualifiedOnly) lines.push("{attribute 'qualified_only'}");
         lines.push(`TYPE ${d.name} :`, `(${values.join(', ')})${ENUM_BASES.has(base) ? ` ${base}` : ''};`, 'END_TYPE');
     } else if (d.kind === 'alias') {
         lines.push(`TYPE ${d.name} : ${c.typeText(d.baseType || '')};`, 'END_TYPE');
