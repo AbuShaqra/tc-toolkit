@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-22 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33 · **Lanes:** 2
+**Last updated:** 2026-12-23 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -482,6 +482,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
   running TwinCAT PLC over ADS, e.g. to feed simulated I/O.
 
 **Fork**
+- **Probe and test scratch off `/tmp`** (user, 2026-12-23): the fork's probes and compiled test programs write to a folder on disk, not `/tmp`, and remove it when the probe or test ends.
 - **Manual test of S13 owed by the user** (fork rule): the new errors and warnings — argument types, pointer stores,
   `ARRAY[*]`, global initial values, FOR control variables.
 - **Lifecycle methods for dynamic instances** (user, 2026-11-15; after release N; feature `fb_init`): `__NEW` runs FB_init

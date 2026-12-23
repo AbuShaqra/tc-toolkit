@@ -155,9 +155,12 @@ every push to `main` that touches them (and by hand). None of it ships in the VS
   `images/…`, `build-site.js` copies them next to the docs pages and shows them at half their pixel size (they
   are taken at 2x), and `.vscodeignore` ships them with the guide so *Getting started* shows them offline.
 - **`scripts/landing-page/capture-desktop.js`** — the guide shots that need desktop VS Code: the ST diff (in
-  code-server it opens the TC Toolkit custom editor, empty) and the Settings editor filtered to `gppPath` and
-  `xaeShell.path`. Runs this checkout as an Extension Development Host through Playwright's `_electron`
-  (`VSCODE_BIN`, under Xvfb on Linux, as a non-root user) on a Git copy of the sample with one object changed;
+  code-server it opens the TC Toolkit custom editor, empty), the Settings editor filtered to `gppPath` and
+  `xaeShell.path`, PLC Libraries with its stub marks (`libraries`, which downloads the sample's stub packs when
+  they are not cached) and Build Project's hint for an unset compiler define (`define-hint`). Runs this checkout
+  as an Extension Development Host through Playwright's `_electron` (`VSCODE_BIN`: under Xvfb on Linux, as a
+  non-root user; on Windows the installed `Code.exe`, in a real window) on a Git copy of the sample with one
+  object changed and an unset define tested in `MAIN`, so run it from a clean checkout;
   the paths shown are dummy Windows paths from its throwaway user settings, and every shot is cropped to the
   editor so the window title and the real workspace path stay out. A Linux VS Code is the `.deb` in
   `packages.microsoft.com/repos/code` (`dpkg-deb -x`), reachable where `update.code.visualstudio.com` is not.

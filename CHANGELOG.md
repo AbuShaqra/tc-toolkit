@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.14.0
+
+### New
+- **Unit tests in Structured Text.** Sidecar `*.test.st` files with `TEST`, `SETUP` and `TEARDOWN`, assertions,
+  `ADVANCE_TIME` and mocks. They run on your PC from the Test Explorer through the bundled compiler and g++, are
+  never added to the `.plcproj`, and may read a POU's internal variables and call its non-public methods.
+  **Run All Unit Tests**, **Run Unit Test File**, a start-page card, and output in the Test Results panel.
+  Test files are listed in PLC Objects. Settings `tcToolkit.tests.*`.
+- **Library stub packs.** A pack declares a vendor library's blocks, functions and types with empty bodies, so
+  code that calls `MC_Power` or `AXIS_REF` compiles in a test run on a PC without TwinCAT. Packs for the
+  libraries a project references are downloaded once from
+  [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs), checked against their SHA-256 and cached;
+  a status-bar indicator shows a download. `tcToolkit.tests.libraryStubs` and `tcToolkit.tests.libraryStubsFolder`.
+- **Local stub packs.** A referenced library with no public pack that is installed as a `.library` archive gets
+  a pack generated on your machine from its declarations, with its documentation comments.
+- **Stub definitions in the editor.** PLC Libraries, completion and the diagnostics use a pack for a library
+  this machine has no data for, and fill the gaps of one it knows only in part. Rows are marked **stub** or
+  **part stub**, and name the stub's library version when it is not the project's.
+- **Installed libraries complete without an export or a build**: TwinCAT's own contents list of each installed
+  library supplies the names of its blocks, functions, interfaces, types, methods and properties.
+- **Compare as ST.** **Compare with Git / Index / Revision (ST)** show an object's Structured Text with the XML
+  metadata stripped; the **TC Toolkit ST changes** Source Control view lists the changed objects, and Source
+  Control diffs open as ST (`tcToolkit.git.stDiffInSourceControl`). **Enable ST diffs in Git** makes plain
+  `git diff` and `git log -p` show ST too (`tcToolkit.git.stDiff`), per clone, with nothing to commit.
+- **Library references from VS Code.** **Add Library Reference…**, **Change Library Version…** and **Remove
+  Library Reference…** edit the `.plcproj` the way XAE writes it. **Install Library…** installs a missing
+  library with Beckhoff's `tcpkg` after you confirm the exact command. After a library is added or its
+  version changed, **Update Library Definitions** is offered. Settings `tcToolkit.libraries.*`.
+- **Update Library Definitions without TwinCAT** for libraries installed as `.library` archives; XAE is driven
+  only for the others.
+- **MCP server:** test tools (`write_test`, `list_tests`, `run_tests`; runs stay off unless
+  `tcToolkit.mcp.allowTestRun` is on), diff tools (`list_st_changes`, `st_diff`) and library tools
+  (`list_libraries`, `find_library_symbol`, `get_library`, `get_library_symbol`, `suggest_libraries`,
+  `add_library_reference`, `remove_library_reference`).
+- **Compiler defines from the System Manager configuration.** Build Project also reads the solution's
+  `_Config/PLC/*.xti`: the active `CompilerDefines`, the active variant's defines and, when *Implicit* is
+  enabled, the variant and group names.
+- **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
+  declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
+- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 55 features, among them omitted named
+  arguments, trailing commas in calls and enums, short-circuit boolean operators, statement labels, `S=`/`R=`
+  assignments, integer operations on enums, arrays of arrays, arguments on ACTION calls and
+  `VAR_IN_OUT CONSTANT`.
+- **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages.
+
+### Changed
+- **A library type this machine cannot verify is a note, not an error.** Such a type, written behind a library or
+  type-system namespace, is shown as Information in Build Project and the editor;
+  `tcToolkit.compiler.strictLibraryTypes` makes it an error.
+- **A `{IF hasvalue(NAME, …)}` test of a define that is set nowhere** is reported once at the pragma, instead of
+  the cascade of undeclared-variable errors from the branch it skipped.
+- VS Code 1.67 or newer is required (was 1.66), for the unit tests and the ST diffs.
+- The repository is now [AbuShaqra/tc-toolkit](https://github.com/AbuShaqra/tc-toolkit); the old links redirect.
+
+### Fixed
+- **Build Project reported `Undefined type 'GLOBAL.TcEventEntry'`** on correct code: `GLOBAL` and the other
+  `Tc3_GlobalTypes_*` namespaces are known without a library reference.
+- Open editors kept their old diagnostics after **Update Library Definitions** until an edit or a reload.
+
+### Known issues
+- `{attribute 'qualified_only'}` on a global variable list is not enforced by Build Project: unqualified access
+  to such a list is accepted.
+
 ## 0.13.0
 
 ### New
