@@ -13,7 +13,9 @@
  *     (a `type="Type"` entry is a bare name), and no FB methods. Only a dump TC Toolkit wrote from
  *     `.library` archives (core/libraryArchiveSignatures.js) adds a block's `FB_init` inputs
  *     (`<TcToolkitFbInit>`), read here as `fbInit`, and which inputs have a default (`<Default>`, read as the
- *     row's `default`; `<TcToolkitDefaults/>`, read as the library's `defaultsKnown`: an input without one has none).
+ *     row's `default`; `<TcToolkitDefaults/>`, read as the library's `defaultsKnown`: an input without one has none),
+ *     an alias's base type (`<TcToolkitBaseType>`, read into `aliases`) and a global constant's literal value
+ *     (`<TcToolkitValue>`, read as the row's `value`).
  * So the two are merged, `.tmc` winning wherever it has members. This module is the pure XML→structure
  * step; the merge into the workspace type registry lives in libsymbols.js `indexLibrarySignatures`.
  *
@@ -27,9 +29,13 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Members a nameable call argument can bind to, mirroring libsymbols.js `ITEM_TYPE_SCOPE`. */
 const SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
+/** Decodes the XML entities of a text the dump wrote. */
+const decode = (text) => String(text).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+
 /**
  * Pulls `<Section><Inner>…</Inner>…</Section>` variable rows into `{name, type, scope}` records. A row with a
- * `<Default>` also has `default`: the literal, or '' for one the dump could not write.
+ * `<Default>` also has `default`: the literal, or '' for one the dump could not write. A row with a
+ * `<TcToolkitValue>` also has `value`.
  */
 function parseVars(block, section, inner, scope) {
     const sec = new RegExp(`<${section}>([\\s\\S]*?)</${section}>`).exec(block);
@@ -45,7 +51,9 @@ function parseVars(block, section, inner, scope) {
         if (!IDENTIFIER.test(name)) continue;
         const typeM = /<DataType>([^<]*)<\/DataType>/.exec(body);
         const defaultM = /<Default(?:\/>|>([^<]*)<\/Default>)/.exec(body);
-        rows.push({ name, type: typeM ? typeM[1].trim() : '', scope, ...(defaultM ? { default: (defaultM[1] || '').trim() } : {}) });
+        const valueM = /<TcToolkitValue>([^<]*)<\/TcToolkitValue>/.exec(body);
+        rows.push({ name, type: typeM ? typeM[1].trim() : '', scope, ...(defaultM ? { default: (defaultM[1] || '').trim() } : {}),
+            ...(valueM && valueM[1].trim() ? { value: decode(valueM[1].trim()) } : {}) });
     }
     return rows;
 }
@@ -54,7 +62,8 @@ function parseVars(block, section, inner, scope) {
  * Parses a ProduceAllLibrarySignatures XML string.
  * @param {string} xml
  * @returns {{libraries: Array<{name:string, version:string, distributor:string,
- *   defaultsKnown:boolean, functions:Array, functionBlocks:Array, types:string[], globals:Array, interfaces:string[]}>}}
+ *   defaultsKnown:boolean, functions:Array, functionBlocks:Array, types:string[], aliases:Array<{name:string, baseType:string}>,
+ *   globals:Array, interfaces:string[]}>}}
  */
 function parseLibrarySignaturesXml(xml) {
     const libraries = [];
@@ -69,7 +78,7 @@ function parseLibrarySignaturesXml(xml) {
         const distributor = (/<Distributor>([^<]*)<\/Distributor>/.exec(libBody) || ['', ''])[1].trim();
 
         const defaultsKnown = /<TcToolkitDefaults\s*\/>/.test(libBody);
-        const lib = { name, version, distributor, defaultsKnown, functions: [], functionBlocks: [], types: [], globals: [], interfaces: [] };
+        const lib = { name, version, distributor, defaultsKnown, functions: [], functionBlocks: [], types: [], aliases: [], globals: [], interfaces: [] };
 
         const sigRe = /<TypeSignature type="([^"]+)">([\s\S]*?)<\/TypeSignature>/g;
         let sigM;
@@ -108,6 +117,9 @@ function parseLibrarySignaturesXml(xml) {
                 lib.interfaces.push(nm);
             } else { // "Type" (struct/enum/alias) — name only; no members are exported here.
                 lib.types.push(nm);
+                // Only a dump TC Toolkit wrote from an archive says what an alias is an alias of.
+                const baseM = /<TcToolkitBaseType>([^<]*)<\/TcToolkitBaseType>/.exec(body);
+                if (baseM && baseM[1].trim()) lib.aliases.push({ name: nm, baseType: decode(baseM[1].trim()) });
             }
         }
         libraries.push(lib);

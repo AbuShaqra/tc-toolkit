@@ -883,6 +883,75 @@ function inputsOf(project) {
         assert(distance.returnType === 'LREAL' && distance.outputs.map(o => o.name).join() === 'F_SynDistance,bValid', 'DUMP: a function keeps all its outputs');
     }
 
+    // Alias base types and constant values of a dump TC Toolkit wrote from an archive
+    {
+        const OPAQUE = '<TypeSignature type="Type"><Name>T_SynOpaque</Name></TypeSignature>';
+        const init = (rows) => `<TcToolkitFbInit>${[['bInitRetains', 'BOOL'], ['bInCopyCode', 'BOOL'], ...rows].map(([name, type]) => `<InitInput><Name>${name}</Name><DataType>${type}</DataType></InitInput>`).join('')}</TcToolkitFbInit>`;
+        const extra = '<TypeSignature type="Type"><Name>T_SynCapacity</Name><TcToolkitBaseType>DINT(GVL_SynLimits.cSynLow..GVL_SynLimits.cSynHigh)</TcToolkitBaseType></TypeSignature>'
+            + '<TypeSignature type="Type"><Name>T_SynCount</Name><TcToolkitBaseType>UDINT</TcToolkitBaseType></TypeSignature>'
+            + '<TypeSignature type="Type"><Name>T_SynUnknownRange</Name><TcToolkitBaseType>DINT(0..cSynNoValue)</TcToolkitBaseType></TypeSignature>'
+            + `<TypeSignature type="FunctionBlock"><Name>FB_SynStore</Name>${init([['nCapacity', 'T_SynCapacity'], ['nCount', 'T_SynCount']])}</TypeSignature>`
+            + `<TypeSignature type="FunctionBlock"><Name>FB_SynRanged</Name>${init([['nRange', 'T_SynUnknownRange']])}</TypeSignature>`
+            + '<TypeSignature type="VarGlobal"><Name>GVL_SynLimits</Name><Constants>'
+            + '<Constant><Name>cSynLow</Name><DataType>DINT</DataType><TcToolkitValue>0</TcToolkitValue></Constant>'
+            + '<Constant><Name>cSynHigh</Name><DataType>DINT</DataType><TcToolkitValue>100</TcToolkitValue></Constant>'
+            + '<Constant><Name>cSynNoValue</Name><DataType>DINT</DataType></Constant></Constants></TypeSignature>';
+        const q = buildSynthLibProject({ root: SCRATCH, signatures: (xml) => xml.replace(OPAQUE, OPAQUE + extra) });
+        const k = ld.gatherLibraryKnowledge({ projectDir: q.projectDir, roots: [q.ws] });
+        const capacity = k.decls.get('t_syncapacity');
+        assert(capacity && capacity.kind === 'alias' && capacity.baseType === 'DINT(GVL_SynLimits.cSynLow..GVL_SynLimits.cSynHigh)' && capacity.origin === 'sig',
+            `ALIAS: the dump's alias is a declaration with its base type (${JSON.stringify(capacity)})`);
+        assert(!k.decls.has('t_synopaque'), 'ALIAS: a type the dump gives no base type for is still only a name');
+        const limits = k.decls.get('gvl_synlimits');
+        assert(limits && limits.members.map(m => `${m.name}=${m.value}`).join() === 'cSynLow=0,cSynHigh=100,cSynNoValue=', 'ALIAS: a dump constant keeps the value the dump gives');
+        const set = ld.buildDeclarations(k, { texts: ['fb : FB_SynStore(nCapacity := 8, nCount := 1); r : FB_SynRanged(nRange := 1);'], userNames: new Set(), compilerNames: new Set() });
+        const all = set.files.map(f => f.text).join('\n');
+        assert(/TYPE T_SynCapacity : DINT \(0\.\.100\);/.test(all), `ALIAS: a subrange alias is written with the constants' values as its bounds (${all})`);
+        assert(/TYPE T_SynCount : UDINT;/.test(all), 'ALIAS: a plain alias is written');
+        assert(/FUNCTION_BLOCK FB_SynStore\nMETHOD FB_init : BOOL\nVAR_INPUT\n[\s\S]*?\tnCapacity : T_SynCapacity;\n\tnCount : T_SynCount;/.test(all), 'ALIAS: an FB_init input of an alias type is declared');
+        assert(!/T_SynUnknownRange/.test(all) && !/nRange :/.test(all), 'ALIAS: a subrange with a bound of unknown value is not written, nor the input that needs it');
+        // What two dump libraries say differently is not known, whichever comes first
+        const OTHER_FN = '<TypeSignature type="Function"><Name>F_SynOtherOnly</Name>';
+        const type = (name, base) => `<TypeSignature type="Type"><Name>${name}</Name><TcToolkitBaseType>${base}</TcToolkitBaseType></TypeSignature>`;
+        const list = (name, rows) => `<TypeSignature type="VarGlobal"><Name>${name}</Name><Constants>${rows.map(([n, v]) => `<Constant><Name>${n}</Name><DataType>DINT</DataType>${v === '' ? '' : `<TcToolkitValue>${v}</TcToolkitValue>`}</Constant>`).join('')}</Constants></TypeSignature>`;
+        const MOTION_LIB = /<Library>\s*<LibraryName>Synthetic Motion Library[\s\S]*?<\/Library>/;
+        const last = (/** @type {string} */ xml) => { const lib = (MOTION_LIB.exec(xml) || [''])[0]; return xml.replace(lib, '').replace('</LibrarySignatures>', lib + '</LibrarySignatures>'); };
+        const written = (/** @type {string} */ mine, /** @type {string} */ others, /** @type {string} */ unit, referencedLast = false) => {
+            const w = buildSynthLibProject({ root: SCRATCH, signatures: (xml) => { const x = xml.replace(OPAQUE, OPAQUE + mine).replace(OTHER_FN, others + OTHER_FN); return referencedLast ? last(x) : x; } });
+            try {
+                const kn = ld.gatherLibraryKnowledge({ projectDir: w.projectDir, roots: [w.ws] });
+                return ld.buildDeclarations(kn, { texts: [unit], userNames: new Set(), compilerNames: new Set() }).files.map(f => f.text).join('\n');
+            } finally { w.cleanup(); }
+        };
+        const store = (t) => `<TypeSignature type="FunctionBlock"><Name>FB_SynStore</Name>${init([['nCapacity', t]])}</TypeSignature>`;
+        const use = 'fb : FB_SynStore(nCapacity := 8);';
+        let out = written(type('T_SynCap', 'STRING(20)') + store('T_SynCap'), type('T_SynCap', 'INT'), use);
+        assert(!/TYPE T_SynCap/.test(out) && !/nCapacity :/.test(out), `ALIAS: an alias two libraries give different base types is not written (${out})`);
+        out = written(type('T_SynCap', 'STRING(20)') + store('T_SynCap'), type('T_SynCap', 'INT'), use, true);
+        assert(!/TYPE T_SynCap/.test(out) && !/nCapacity :/.test(out), `ALIAS: nor when the other library comes first (${out})`);
+        for (const flip of [false, true]) {
+            out = written('<TypeSignature type="Type"><Name>T_SynCap</Name></TypeSignature>' + store('T_SynCap'), type('T_SynCap', 'INT'), use, flip);
+            assert(!/TYPE T_SynCap/.test(out), `ALIAS: a name one library has as a type without a base type is no alias of another's (${flip}: ${out})`);
+            out = written('<TypeSignature type="Interface"><Name>T_SynCap</Name></TypeSignature>' + store('T_SynCap'), type('T_SynCap', 'INT'), use, flip);
+            assert(!/TYPE T_SynCap/.test(out), `ALIAS: nor a name one library has as an interface (${flip})`);
+            out = written(type('T_SynCap', 'DINT(0..GVL_SynFar.cSynHi)') + store('T_SynCap'), list('GVL_SynFar', [['cSynHi', '100']]), use, flip);
+            assert(!/TYPE T_SynCap/.test(out), `ALIAS: a value only a library the project does not reference gives is no bound (${flip}: ${out})`);
+            out = written('', list('GVL_SynZed', [['cSynMax', '']]), 'x := F_SynBounded(aData := a);', flip);
+            assert(/aData : ARRAY \[0\.\.15\] OF/.test(out), `ALIAS: a like-named constant without a value in another library's list leaves a bound as it was (${flip}: ${out})`);
+        }
+        out = written(type('T_SynCap', 'STRING(20)') + store('T_SynCap'), type('T_SynCap', 'string (20)'), use);
+        assert(/TYPE T_SynCap : STRING\(20\);/.test(out) && /nCapacity : T_SynCap;/.test(out), `ALIAS: the same base type twice is one alias (${out})`);
+        out = written(type('T_SynCap', 'DINT(0..GVL_SynLim.cSynHi)') + store('T_SynCap') + list('GVL_SynLim', [['cSynHi', '200']]), list('GVL_SynLim', [['cSynHi', '100']]), use);
+        assert(!/TYPE T_SynCap/.test(out), `ALIAS: a constant two libraries give different values is no bound (${out})`);
+        out = written(type('T_SynCap', 'DINT(0..cSynNew)') + store('T_SynCap') + list('GVL_SynLim', [['cSynNew', '']]), list('GVL_SynOtherLim', [['cSynNew', '3']]), use);
+        assert(!/TYPE T_SynCap/.test(out), `ALIAS: a constant without a value does not take a like-named one's of another list (${out})`);
+        out = written(type('T_SynCap', 'DINT(0..GVL_SynLim.cSynHi)') + store('T_SynCap') + list('GVL_SynLim', [['cSynHi', '200']]), list('GVL_SynOtherLim', [['cSynHi', '100']]), use);
+        assert(/TYPE T_SynCap : DINT \(0\.\.200\);/.test(out), `ALIAS: a bound qualified with its list takes that list's value (${out})`);
+        out = written(type('T_SynCap', 'DINT(0..cSynHi)') + store('T_SynCap') + list('GVL_SynLim', [['cSynHi', '200']]), list('GVL_SynOtherLim', [['cSynHi', '100']]), use);
+        assert(/TYPE T_SynCap : DINT \(0\.\.200\);/.test(out), `ALIAS: a plain bound does not take the value of a list the project does not reference (${out})`);
+        q.cleanup();
+    }
+
     project.cleanup();
     fs.rmSync(SCRATCH, { recursive: true, force: true });
     if (errors > 0) {

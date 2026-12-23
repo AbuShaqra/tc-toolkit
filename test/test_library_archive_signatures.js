@@ -105,6 +105,36 @@ assert(!defaultsXml.includes('vendor text') && !defaultsXml.includes('cSynMax'),
 assert(defaultsOf(defaults.functionBlocks[0].inputs) === 'bRun=TRUE' && defaultsOf(defaults.functionBlocks[0].fbInit) === 'bInitRetains=-,bInCopyCode=-,nSize=8',
     'a block\'s inputs and its FB_init\'s carry theirs');
 assert(defaultsOf(defaults.functions[0].outputs) === 'F_Scale=-' && defaults.functions[0].returnType === 'REAL', 'a return value has none');
+// Alias base types and constant values: what a declaration needs to name an alias type or a bound
+const aliasXml = signatureXmlForRecords('LibA', '1.0', 'Acme', { entries: new Map([
+    ['T_SIZE', { name: 'T_Size', record: { name: 'T_Size', kind: 'alias', base: 'DINT(GVL_Limits.cMin..GVL_Limits.cMax)' } }],
+    ['T_POINT', { name: 'T_Point', record: { name: 'T_Point', kind: 'alias', base: 'ST_Point' } }],
+    ['T_BARE', { name: 'T_Bare', record: { name: 'T_Bare', kind: 'alias', base: '' } }],
+    ['ST_POINT', { name: 'ST_Point', record: { name: 'ST_Point', kind: 'struct', fields: [{ name: 'x', type: 'INT' }] } }]
+]), globals: [
+    { name: 'cMin', type: 'DINT', value: '0', constant: true, list: 'GVL_Limits' },
+    { name: 'cMax', type: 'DINT', value: '100', constant: true, list: 'GVL_Limits' },
+    { name: 'cText', type: 'STRING', value: "'vendor text'", constant: true, list: 'GVL_Limits' },
+    { name: 'cSum', type: 'INT', value: 'cMax + 1', constant: true, list: 'GVL_Limits' },
+    { name: 'nVar', type: 'INT', value: '5', constant: false, list: 'GVL_Limits' },
+    { name: 'cNone', type: 'INT', constant: true, list: 'GVL_Limits' }
+] });
+const aliasLib = parseLibrarySignaturesXml(aliasXml).libraries[0];
+assert(JSON.stringify(aliasLib.aliases) === JSON.stringify([{ name: 'T_Size', baseType: 'DINT(GVL_Limits.cMin..GVL_Limits.cMax)' }, { name: 'T_Point', baseType: 'ST_Point' }]),
+    `an alias carries its base type; one without a base, a struct says nothing (${JSON.stringify(aliasLib.aliases)})`);
+assert(['T_Size', 'T_Point', 'T_Bare', 'ST_Point'].every((n) => aliasLib.types.includes(n)), 'an alias is still a type name, as an older reader takes it');
+const valuesOf = (rows) => rows.map((r) => `${r.name}=${r.value === undefined ? '-' : r.value}`).join();
+assert(valuesOf(aliasLib.globals[0].constants) === 'cMin=0,cMax=100,cText=-,cSum=-,nVar=-,cNone=-',
+    `a constant carries a literal value; a string, an expression and a variable's initial value are not written (${valuesOf(aliasLib.globals[0].constants)})`);
+assert(!aliasXml.includes('vendor text') && !aliasXml.includes('cMax + 1') && !/<Default/.test(aliasXml), 'copies no string or expression of the library, and a value is no default');
+assert(parseLibrarySignaturesXml('<Library><LibraryName>X</LibraryName><TypeSignature type="Type"><Name>T_Old</Name></TypeSignature></Library>').libraries[0].aliases.length === 0,
+    'a dump without the element has no aliases');
+const initXmlOf = signatureXmlForRecords('LibA', '1.0', 'Acme', { globals: [], entries: new Map([
+    ['T_NAME', { name: 'T_Name', record: { name: 'T_Name', kind: 'alias', base: "STRING(20) := 'vendor text'" } }],
+    ['T_LIST', { name: 'T_List', record: { name: 'T_List', kind: 'alias', base: 'ARRAY [0..3] OF POINTER TO BYTE' } }]]) });
+const initLib = parseLibrarySignaturesXml(initXmlOf).libraries[0];
+assert(!initXmlOf.includes('vendor text') && JSON.stringify(initLib.aliases.map((a) => a.baseType)) === '["STRING(20)","ARRAY [0..3] OF POINTER TO BYTE"]',
+    `an alias's initial value is not part of its base type (${JSON.stringify(initLib.aliases)})`);
 const escaped = signatureXmlForRecords('Lib&<', '1&2', 'A <B>', { entries: new Map(), globals: [] });
 assert(escaped.includes('<LibraryName>Lib&amp;&lt;</LibraryName>') && escaped.includes('<Version>1&amp;2</Version>')
     && escaped.includes('<Distributor>A &lt;B&gt;</Distributor>') && !escaped.includes('<LibraryName>Lib&<'),

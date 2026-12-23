@@ -323,7 +323,7 @@ per-suite without aborting on the first failure. The main ones:
 | `test/test_mcp_library_reference.js` | R25 phase 1's MCP `add_library_reference` without VS Code or network: installed discovery over a temporary store of test-built ZIPs; an unpinned add by namespace (the `.plcproj` keeps its BOM); pinned add of an installed version; several projects without a `project` argument refused; duplicate, uninstalled, uninstalled-version, no-namespace and invalid-namespace refusals; a relative managed path refused with the settings problem; an existing-but-empty store and an unreadable folder reported; auto-detection of the ProgramData folder on Windows; the unsaved-edit guard (nothing written); settings from `config.json`'s `repositoryFolders` array and from a `;`-separated environment value; no readable store refused with the settings to set. |
 | `test/test_library_stub_layer.js` | Stub packs in the editor (`src/lsp/libraryStubs.js`), through the server's own scan on three synthetic projects: completion (after the namespace, without it, members, call parameters) and the syntax check with no local data; only the project's own references count; real data wins; a stub never causes an error; the view's catalog stays local-only; packs apply after the scan and clear when turned off; every pointer level of a manifest type. |
 | `test/test_library_format.js` | The `.library` extractor (`src/core/libraryFormat.js`): stays standalone, reads objects, members and comments. `FB_init` in the public records: kept only when it takes an argument besides the two compiler flags, also when the method is marked `hide`; PRIVATE/INTERNAL ones, `FB_exit` and `FB_reinit` stay out. A block's own constants (derivable only) and a list's `qualified_only`. |
-| `test/test_library_archive_signatures.js` | The dump written from installed `.library` archives (`src/core/libraryArchiveSignatures.js`): records to XML, reference resolution, archive matching, merging with an XAE dump. `FB_init`: its inputs are written in `<TcToolkitFbInit>` and read back, no other method is, one with an in-out is left out, and it survives the replacement of an XAE block by the archive one. An input's default: a plain literal written and read back, any other only marked, no string or expression copied. |
+| `test/test_library_archive_signatures.js` | The dump written from installed `.library` archives (`src/core/libraryArchiveSignatures.js`): records to XML, an alias's base type and a constant's literal value (no string, no expression, no variable's initial value), reference resolution, archive matching, merging with an XAE dump. `FB_init`: its inputs are written in `<TcToolkitFbInit>` and read back, no other method is, one with an in-out is left out, and it survives the replacement of an XAE block by the archive one. An input's default: a plain literal written and read back, any other only marked, no string or expression copied. |
 | `test/test_local_stubs.js` | Local stub packs (`src/core/localStubs.js`): the ST emitter, the build, the lookup and the catalog. With the bundled compiler: a declaration passes the arguments of a stub block's `FB_init` (a wrong name is an error); the retry keeps what uses a type the stub writes itself, drops a qualified spelling the compiler does not resolve, and drops what uses a type the stub does not write (an alias without a base). Initial values: each literal form the compiler takes is kept, one it refuses is not (compiled); a block's own constant that an array bound names is written. |
 | `test/test_stub_library.js` | R24: reading a pack's declarations (`src/core/stubLibrary.js`) without VS Code or network. `<Lib>.docs.json` validation (format, missing symbols, an invalid symbol skipped); the `.stlib` manifest + shipped ST source fallback (source spelling over upper-cased manifest names, FB/function/program/interface/types/enums/structs/unions/aliases/globals, member owners, a one-line type block, comments masked, an entry the scan missed); the folder mode (docs beside a pack, version from its manifest); the index/docs/cache path with a fake fetch and a temporary cache (only the index on open, a docs-only fetch that never downloads an `.stlib`, a pack without docs falling back to its `.stlib` once, a SHA-256 mismatch refused while the pack still works, a day-old index kept offline with a note, `refresh` forcing a fetch within the day and falling back to the cache offline, `off` fetching nothing). |
 | `test/test_object_commands.js` | The PLC Objects create/delete/move commands: `objectCommands`, `plcProjHelper`'s CoreIo and the drag & drop controller under a filesystem-backed `vscode` stub (`test/_fsVscodeStub.js`: shared documents, BOM dropped on read and written back on save) on a project with spaces in folder names and BOM + CRLF files. Each create/delete/move command leaves the expected files and `.plcproj` entries (parsed, well-formed, BOM kept); each member/virtual-folder command applies exactly the xmlParser edit; an existing name is refused; an unwritable `.plcproj` (injected save failure) rolls the create/delete/move back and shows an error naming the `.plcproj`; no `.plcproj` → created with a warning; `&` in a folder name; an entry in another letter case is removed. The folder prompt refuses `..`, `Name.`, `CON`; an edit that finds nothing to change (an existing Get accessor, a member that is gone) is shown as an error. Not provable with the stub: the OS trash, an open editor following a move, the tree redraw. |
@@ -1066,7 +1066,9 @@ src/
                         VarGlobal lists, globals, and in our own elements, which XAE never writes and an
                         older reader skips: a block's FB_init inputs, <TcToolkitFbInit>, and an input's
                         <Default> - the literal, empty for one that is no plain literal;
-                        <TcToolkitDefaults/> says an input without one has none), .plcproj
+                        <TcToolkitDefaults/> says an input without one has none; an alias's base type,
+                        <TcToolkitBaseType>; a global CONSTANT's plain literal value,
+                        <TcToolkitValue>), .plcproj
                         reference resolution and archive matching,
                         merging with an XAE dump when compiled libraries still need XAE
     stLiterals          The plain literals a generated library declaration may carry as an initial value
@@ -1469,8 +1471,9 @@ src/
     pragmaCatalog.json      GENERATED from Beckhoff Infosys by scripts/fetch-pragma-catalog.js
     pragmaCatalogExtra.json Hand-curated: real attribute names Infosys does not document
     librarySignatures.js  Parses library-signatures.xml (function sigs, FB I/O, global constants; a block's
-                          FB_init inputs and the inputs' defaults when TC Toolkit wrote them from a .library
-                          archive — absent = unknown)
+                          FB_init inputs, the inputs' defaults, an alias's base type (`aliases`) and a
+                          constant's value when TC Toolkit wrote them from a .library archive — absent =
+                          unknown)
     browserCache.js       Reads TwinCAT's per-library browsercache → the NAMES of a library's POUs, interfaces,
                           data types and variable lists, and of its blocks' methods and properties
 .claude/
@@ -2172,14 +2175,14 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   resolves without pulling in another declaration; `.tmc` methods with parameters and results (`PointerTo="N"`:
   N pointer levels, `ReferenceTo` outside them), properties from `__get`/`__set` accessors, actions — all bodiless; EXTENDS; inherited members not repeated, except
   FB_init, which comes from an archive-written dump with those of its inputs whose types resolve), STRUCT (EXTENDS), enumeration (values and integer base from the `.tmc`; the dump's
-  self-typed var lists), alias (`<BaseType>`), VAR_GLOBAL [CONSTANT] lists (dump constants are
+  self-typed var lists), alias (the `.tmc`'s `<BaseType>`, else an archive-written dump's `<TcToolkitBaseType>`), VAR_GLOBAL [CONSTANT] lists (dump constants are
   CONSTANT). A list's variables, a struct's members and the inputs keep an initial value that is a plain
   literal its type takes (`core/stLiterals.js`; never a string, never on a `REFERENCE TO`). `OTCID`, which
   no source describes, is written once as a UDINT alias when a declaration needs it. **Selection**: the library symbols
   the units name (a GVL or enum also through a member), from the `.tmc` or a dump library the
   `.plcproj` references; then the types those need (from any dump library); then pruned to a closed
-  set. An array bound or string length that names a library integer CONSTANT whose value the `.tmc`
-  gives (`libraryConstants`: the dump marks it CONSTANT; plain, namespace- or list-qualified; not a name
+  set. An array bound, string length or subrange bound that names a library integer CONSTANT whose value the `.tmc`
+  or an archive-written dump gives (`libraryConstants`; a dump value or alias base type counts only where every dump library that has the name gives the same, a value only when a referenced library has the constant, `applyDumpFacts`: the dump marks it CONSTANT; plain, namespace- or list-qualified; not a name
   the project declares, not one two lists give different values) is written as that value
   (`ARRAY [0..cMax]` → `ARRAY [0..15]`). A type `readType` cannot read exactly (any other constant or an
   expression as a bound, a foreign qualifier, a type the compiler lacks: HRESULT …) drops the
