@@ -575,6 +575,41 @@ function missingNames(detail) {
     return out;
 }
 
+/** A pack file's identity, '' when it is not there. */
+function fileIdentity(file) {
+    try {
+        const stat = fs.statSync(file);
+        return `${stat.size}:${stat.mtimeMs}`;
+    } catch {
+        return '';
+    }
+}
+
+/**
+ * The packs of `dirs` a local pack needs, each with its identity. A pack names its dependencies' types as
+ * they were when it was compiled, so one made against another version of them does not build with these.
+ * @param {string} file The local pack.
+ * @param {string[]} dirs
+ * @returns {Record<string, string>} Upper-cased library name → identity.
+ */
+function dependencyIdentities(file, dirs) {
+    /** @type {Record<string, string>} */
+    const out = {};
+    for (const name of localDependencies(file)) {
+        for (const dir of dirs) {
+            const id = fileIdentity(path.join(dir, `${name}.stlib`));
+            if (id) { out[name.toUpperCase()] = id; break; }
+        }
+    }
+    return out;
+}
+
+/** Whether a dependency of a local pack is another file in `dirs` than the one it was compiled against. */
+function dependenciesChanged(file, meta, dirs) {
+    const known = (meta && meta.packs) || {};
+    return Object.entries(dependencyIdentities(file, dirs)).some(([name, id]) => known[name] !== id);
+}
+
 /** Memoized in-flight generations: one key per (local file, source identity). */
 const pending = new Map();
 
@@ -602,7 +637,8 @@ async function ensureLocalStub(name, options = {}) {
     try {
         const meta = JSON.parse(fs.readFileSync(localMetaFile(packName, cacheDir), 'utf8'));
         if (fs.existsSync(file) && meta.source === source && meta.identity === identity
-            && meta.notice === LOCAL_STUB_NOTICE && meta.revision === STUB_REVISION) {
+            && meta.notice === LOCAL_STUB_NOTICE && meta.revision === STUB_REVISION
+            && !dependenciesChanged(file, meta, options.dependencyDirs || [])) {
             // A docs-only repair never recompiles an already-current pack.
             ensureLocalStubDocs(packName, cacheDir);
             return { ok: true, file, generated: false, note: '' };
@@ -664,7 +700,7 @@ async function ensureLocalStub(name, options = {}) {
             fs.renameSync(tempFile, file);
             fs.writeFileSync(localMetaFile(packName, cacheDir), JSON.stringify({
                 library: packName, source, identity, generatedAt: options.now || Date.now(), notice: LOCAL_STUB_NOTICE,
-                revision: STUB_REVISION
+                revision: STUB_REVISION, packs: dependencyIdentities(file, options.dependencyDirs || [])
             }, null, 2));
             try {
                 const stlib = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -686,12 +722,19 @@ async function ensureLocalStub(name, options = {}) {
     try { return await work; } finally { pending.delete(key); }
 }
 
-/** Whether an existing local pack's recorded source archive has changed (or its file is gone). */
-function localStubStale(name, cacheDir = defaultCacheDir()) {
+/**
+ * Whether an existing local pack must be made again: its recorded source archive has changed, its file is
+ * gone, an older generator made it, or a pack of `dependencyDirs` it needs is not the one it was compiled with.
+ * @param {string} name
+ * @param {string} [cacheDir]
+ * @param {string[]} [dependencyDirs]
+ */
+function localStubStale(name, cacheDir = defaultCacheDir(), dependencyDirs = []) {
     try {
         const meta = JSON.parse(fs.readFileSync(localMetaFile(name, cacheDir), 'utf8'));
         if (meta.notice !== LOCAL_STUB_NOTICE || meta.revision !== STUB_REVISION) return true;
         if (!fs.existsSync(localStubFile(name, cacheDir))) return true;
+        if (dependenciesChanged(localStubFile(name, cacheDir), meta, dependencyDirs)) return true;
         const stat = fs.statSync(meta.source);
         return `${stat.size}:${stat.mtimeMs}` !== meta.identity;
     } catch {

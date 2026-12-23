@@ -137,6 +137,23 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         fs.writeFileSync(staleMeta, JSON.stringify({ ...staleIdentity, notice: local.LOCAL_STUB_NOTICE }));
         assert(local.localStubStale('StaleLib', cacheDir) === true, 'a local pack an older generator made is stale');
         fs.writeFileSync(staleMeta, JSON.stringify({ ...staleIdentity, notice: local.LOCAL_STUB_NOTICE, revision: local.STUB_REVISION }));
+        // The packs it was compiled against: another version of one makes it stale
+        const depDir = path.join(cacheDir, 'deps');
+        fs.mkdirSync(depDir, { recursive: true });
+        const staleFile = path.join(staleDir, 'StaleLib.stlib');
+        const withoutDeps = fs.readFileSync(staleFile);
+        fs.writeFileSync(staleFile, JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [{ name: 'DepLib' }, { name: 'iec-std-functions' }] }));
+        const depFile = path.join(depDir, 'DepLib.stlib');
+        fs.writeFileSync(depFile, '{}');
+        const depStat = fs.statSync(depFile);
+        const current = { ...staleIdentity, notice: local.LOCAL_STUB_NOTICE, revision: local.STUB_REVISION };
+        assert(local.localStubStale('StaleLib', cacheDir, [depDir]) === true, 'a local pack that does not record its dependency is stale');
+        fs.writeFileSync(staleMeta, JSON.stringify({ ...current, packs: { DEPLIB: `${depStat.size}:${depStat.mtimeMs}` } }));
+        assert(local.localStubStale('StaleLib', cacheDir, [depDir]) === false, 'a local pack is current with the dependency it was compiled against');
+        fs.writeFileSync(depFile, '{"newer":true}');
+        assert(local.localStubStale('StaleLib', cacheDir, [depDir]) === true, 'another version of a dependency makes a local pack stale');
+        assert(local.localStubStale('StaleLib', cacheDir) === false, 'without the dependency packs at hand nothing is claimed about them');
+        fs.writeFileSync(staleFile, withoutDeps);
         assert(local.localStubStale('StaleLib', cacheDir) === false, 'a local pack without its docs is not recompiled; docs are repaired separately');
         assert(local.localDocsReady('StaleLib', cacheDir) === false, 'a local pack without its docs file is not docs-ready');
         const staleDocs = path.join(staleDir, 'StaleLib.docs.json');

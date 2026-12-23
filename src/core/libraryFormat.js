@@ -1140,6 +1140,7 @@ function recordsLibrary(lib, options = {}) {
             if (nodeType !== LIB_METHOD && nodeType !== LIB_INTERFACE_METHOD) return null;
             if (restricted(d) || hides(d)) return null;
             if (!IDENT.test(d.name) || !kept(d.name)) return null;
+            /** @type {any} */
             const m = {
                 name: d.name,
                 inputs: rowsOut(d.sections.inputs),
@@ -1163,6 +1164,7 @@ function recordsLibrary(lib, options = {}) {
                 if (ch.object.fields.IsGet === true) get = true;
                 else if (ch.object.fields.IsGet === false) set = true;
             }
+            /** @type {any} */
             const pr = { name: d.name, type: d.type || '', get, set, ...visibilityOf(d) };
             if (docs) pr.doc = d.doc || '';
             return { property: pr };
