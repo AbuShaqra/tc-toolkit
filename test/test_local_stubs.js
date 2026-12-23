@@ -48,7 +48,35 @@ const records = {
 
 const st = local.stubSource('DemoLib', records);
 assert(st.includes('FUNCTION_BLOCK FB_Demo') && st.includes('END_FUNCTION_BLOCK'), 'emits a function block with an empty body');
-assert(st.includes('METHOD On_ : BOOL'), 'escapes a keyword member name (On_ )');
+assert(st.includes('METHOD On : BOOL'), 'keeps a member name that is a keyword (On)');
+const derivable = {
+    entries: new Map([
+        ['FB_CLOCKED', { name: 'FB_Clocked', category: 'pou', hidden: false, internal: false, record: {
+            name: 'FB_Clocked', kind: 'FUNCTION_BLOCK', extends: null, implements: [], inputs: [], outputs: [], in_out: [], returns: '',
+            methods: [
+                { name: 'FB_init', inputs: [{ name: 'Name', type: 'STRING' }, { name: 'Entry', type: 'ST_Entry' }], outputs: [], in_out: [], returns: 'BOOL' },
+                { name: 'Step', visibility: 'PROTECTED', inputs: [], outputs: [], in_out: [], returns: '' }
+            ],
+            properties: []
+        } }],
+        ['FB_OWNER', { name: 'FB_Owner', category: 'pou', hidden: false, internal: false, record: {
+            name: 'FB_Owner', kind: 'FUNCTION_BLOCK', extends: null, implements: [], inputs: [], outputs: [], in_out: [], returns: '', methods: [], properties: [],
+            locals: [
+                { name: '_n', type: 'INT', default: '4' },
+                { name: '_text', type: 'STRING(20)' },
+                { name: '_a', type: "FB_Clocked(Name := 'a, b', Entry := EVENTS.Lost)" },
+                { name: '_b', type: "FB_Clocked(Name := 'b', Unknown := EVENTS.Lost)" }
+            ]
+        } }]
+    ]),
+    globals: []
+};
+const derivedSt = local.stubSource('DemoLib', derivable);
+assert(derivedSt.includes('METHOD FB_init : BOOL') && derivedSt.includes('METHOD PROTECTED Step'), 'emits FB_init and a protected method');
+assert(/VAR\n\s+_n : INT := 4;\n\s+_text : STRING\(20\);/.test(derivedSt), 'emits the variables a derived block reads');
+assert(derivedSt.includes('_a_Entry_stub : ST_Entry;') && derivedSt.includes("_a : FB_Clocked(Name := 'a, b', Entry := _a_Entry_stub);"),
+    'an init argument from elsewhere in the library becomes a variable of the input\'s type');
+assert(!derivedSt.includes('_b :'), 'a variable with an init argument of unknown type is left out');
 assert(st.includes('PROPERTY Count : UINT') && st.includes('GET') && st.includes('SET'), 'emits a property with its accessors');
 assert(st.includes('TYPE E_Mode :') && st.includes('TYPE ST_Demo :') && st.includes('VAR_GLOBAL CONSTANT'), 'emits types and the global list');
 assert(!st.includes('vendor text') && !st.includes('vendor method') && !st.includes('vendor property'), 'copies no vendor comment text');
@@ -107,6 +135,25 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         fs.writeFileSync(staleMeta, JSON.stringify(staleIdentity));
         assert(local.localStubStale('StaleLib', cacheDir) === true, 'a local pack whose sidecar has no notice is stale');
         fs.writeFileSync(staleMeta, JSON.stringify({ ...staleIdentity, notice: local.LOCAL_STUB_NOTICE }));
+        assert(local.localStubStale('StaleLib', cacheDir) === true, 'a local pack an older generator made is stale');
+        fs.writeFileSync(staleMeta, JSON.stringify({ ...staleIdentity, notice: local.LOCAL_STUB_NOTICE, revision: local.STUB_REVISION }));
+        // The packs it was compiled against: another version of one makes it stale
+        const depDir = path.join(cacheDir, 'deps');
+        fs.mkdirSync(depDir, { recursive: true });
+        const staleFile = path.join(staleDir, 'StaleLib.stlib');
+        const withoutDeps = fs.readFileSync(staleFile);
+        fs.writeFileSync(staleFile, JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [{ name: 'DepLib' }, { name: 'iec-std-functions' }] }));
+        const depFile = path.join(depDir, 'DepLib.stlib');
+        fs.writeFileSync(depFile, '{}');
+        const depStat = fs.statSync(depFile);
+        const current = { ...staleIdentity, notice: local.LOCAL_STUB_NOTICE, revision: local.STUB_REVISION };
+        assert(local.localStubStale('StaleLib', cacheDir, [depDir]) === true, 'a local pack that does not record its dependency is stale');
+        fs.writeFileSync(staleMeta, JSON.stringify({ ...current, packs: { DEPLIB: `${depStat.size}:${depStat.mtimeMs}` } }));
+        assert(local.localStubStale('StaleLib', cacheDir, [depDir]) === false, 'a local pack is current with the dependency it was compiled against');
+        fs.writeFileSync(depFile, '{"newer":true}');
+        assert(local.localStubStale('StaleLib', cacheDir, [depDir]) === true, 'another version of a dependency makes a local pack stale');
+        assert(local.localStubStale('StaleLib', cacheDir) === false, 'without the dependency packs at hand nothing is claimed about them');
+        fs.writeFileSync(staleFile, withoutDeps);
         assert(local.localStubStale('StaleLib', cacheDir) === false, 'a local pack without its docs is not recompiled; docs are repaired separately');
         assert(local.localDocsReady('StaleLib', cacheDir) === false, 'a local pack without its docs file is not docs-ready');
         const staleDocs = path.join(staleDir, 'StaleLib.docs.json');

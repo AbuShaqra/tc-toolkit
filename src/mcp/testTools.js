@@ -184,7 +184,11 @@ async function runProjectTests(root, project, settings, env, ctx) {
             tempPrefix: 'tctoolkit-mcp-tests-',
             libraryStubs: {
                 mode: String(settings.get('tcToolkit.tests.libraryStubs') || 'download'),
-                folder: String(settings.get('tcToolkit.tests.libraryStubsFolder') || '')
+                folder: String(settings.get('tcToolkit.tests.libraryStubsFolder') || ''),
+                localStubs: {
+                    managedLibrariesPath: String(settings.get('tcToolkit.libraries.managedLibrariesPath') || ''),
+                    repositoryFolders: settings.get('tcToolkit.libraries.repositoryFolders')
+                }
             }
         }
     );
