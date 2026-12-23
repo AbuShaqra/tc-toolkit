@@ -22,6 +22,8 @@ const { registerOnlineCommands } = require('./src/commands/onlineCommands');
 const { registerMcpCommands } = require('./src/commands/mcpCommands');
 const { registerStDiffCommands } = require('./src/commands/stDiffCommands');
 const { registerTestCommands } = require('./src/commands/testCommands');
+const { registerLibraryReferenceCommands } = require('./src/commands/libraryReferenceCommands');
+const { registerLibraryInstallCommands } = require('./src/commands/libraryInstallCommands');
 const { defaultMsys2RootCache } = require('./src/msys2Detect');
 const { registerCppToolsProvider } = require('./src/commands/cppToolsCommands');
 const { migrateSettings } = require('./src/settingsMigration');
@@ -31,7 +33,9 @@ const { TwinCatTreeDataProvider } = require('./src/treeDataProvider');
 const { TwinCatReferencesProvider } = require('./src/referencesProvider');
 const { TwinCatLibraryTreeDataProvider } = require('./src/libraryTreeProvider');
 const { stubPacksFor } = require('./src/core/stubPacks');
-const { withStubTypes, untypedLibraryNames } = require('./src/core/stubCatalog');
+const { withStubTypes, catalogLibraryNames } = require('./src/core/stubCatalog');
+const { createStubDownloadStatus } = require('./src/stubDownloadStatus');
+const { checkSetup } = require('./src/compileCheck');
 // Lives under media/ because the webview loads it with a <script> tag; it is written to require()
 // cleanly as well so both editors fold ST identically from one copy of the algorithm.
 const stFolding = require('./media/stFolding');
@@ -351,22 +355,82 @@ function activate(context) {
     const sendDiagnosticsConfig = () => {
         if (!client) return;
         const cfg = vscode.workspace.getConfiguration('tcToolkit.diagnostics');
+        const compiler = vscode.workspace.getConfiguration('tcToolkit.compiler');
         client.sendRequest('custom/setDiagnosticsConfig', {
             memberAccess: cfg.get('memberAccess', true),
             callArguments: cfg.get('callArguments', true),
             declarationTypes: cfg.get('declarationTypes', false),
-            typeCompatibility: cfg.get('typeCompatibility', true)
+            typeCompatibility: cfg.get('typeCompatibility', true),
+            // R30 D: off by default; an unverified namespace-qualified type is Information.
+            strictLibraryTypes: !!compiler.get('strictLibraryTypes', false)
         }).catch(e => console.error('Failed to set diagnostics config on LSP server:', e));
+    };
+    const refreshOpenDiagnostics = () => {
+        for (const panel of provider.activePanels.values()) panel.webview.postMessage({ type: 'refreshDiagnostics' });
+    };
+
+    // The stub packs of the libraries the open projects reference (R23), by the same two settings as the unit
+    // tests and the Libraries view. A referenced library with no entry in the public stub index whose installed
+    // file is a `.library` archive gets a local stub pack made from its declarations (core/localStubs.js) in the
+    // local stubs library, so its definitions load like any pack.
+    const stubDownloadStatus = createStubDownloadStatus(context);
+    const stubPacksForCatalog = async (catalog) => {
+        const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
+        const options = {
+            mode: String(testConfig.get('libraryStubs', 'download') || 'download'),
+            folder: String(testConfig.get('libraryStubsFolder', '') || '')
+        };
+        try {
+            const compilerConfig = vscode.workspace.getConfiguration('tcToolkit.compiler');
+            const librariesConfig = vscode.workspace.getConfiguration('tcToolkit.libraries');
+            const setup = await checkSetup({
+                compilerPath: String(compilerConfig.get('path', '') || ''),
+                nodePath: String(compilerConfig.get('nodePath', '') || '')
+            }, { extensionRoot: context.extensionPath });
+            if (setup.ok) {
+                options.localStubs = {
+                    compilerPath: setup.compilerPath,
+                    nodeCommand: setup.nodeCommand,
+                    nodeEnv: setup.nodeEnv,
+                    extensionRoot: context.extensionPath,
+                    managedLibrariesPath: String(librariesConfig.get('managedLibrariesPath', '') || ''),
+                    repositoryFolders: librariesConfig.get('repositoryFolders', [])
+                };
+            }
+        } catch (e) {
+            // Local stubs stay off; the public packs still work.
+        }
+        const scope = stubDownloadStatus.scope();
+        try {
+            return await stubPacksFor(catalogLibraryNames(catalog), { ...options, onProgress: scope.progress });
+        } finally {
+            scope.end();
+        }
+    };
+    // Hand them to the language server, for completion and the syntax check. It keeps them for later scans, so
+    // this runs after the first index and whenever the references or the settings may have changed. The packs may
+    // have to be downloaded, so nothing waits for it; the latest call wins.
+    let stubSend = 0;
+    const sendLibraryStubs = async () => {
+        if (!client) return;
+        const mine = ++stubSend;
+        try {
+            const { files } = await stubPacksForCatalog((await client.sendRequest('custom/libraryNames')) || []);
+            if (mine !== stubSend) return;
+            await client.sendRequest('custom/setLibraryStubs', { files: Object.fromEntries(files) });
+            refreshOpenDiagnostics();
+        } catch (e) {
+            console.error('Failed to give the language server the library stubs:', e);
+        }
     };
     context.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration(e => {
-            if (e.affectsConfiguration('tcToolkit.diagnostics')) {
+            if (e.affectsConfiguration('tcToolkit.diagnostics') || e.affectsConfiguration('tcToolkit.compiler.strictLibraryTypes')) {
                 sendDiagnosticsConfig();
                 // Re-run diagnostics in open webviews so the change takes effect immediately.
-                for (const panel of provider.activePanels.values()) {
-                    panel.webview.postMessage({ type: 'refreshDiagnostics' });
-                }
+                refreshOpenDiagnostics();
             }
+            if (e.affectsConfiguration('tcToolkit.tests.libraryStubs') || e.affectsConfiguration('tcToolkit.tests.libraryStubsFolder')) sendLibraryStubs();
         })
     );
 
@@ -387,6 +451,7 @@ function activate(context) {
             // The library catalog is a product of that index — refresh the view with it, so the
             // two can never disagree about which libraries the project references.
             libraryProvider.refresh();
+            sendLibraryStubs();
         }).catch(e => console.error('Failed to trigger LSP re-index:', e));
     }
 
@@ -463,15 +528,11 @@ function activate(context) {
                 // undefined, not '': VS Code renders an empty string as a stray separator.
                 if (libraryView) libraryView.description = text || undefined;
             },
-            // A library with no local types (a fresh clone has no _Libraries or .tmc) shows its stub pack's
-            // definitions, under the same setting that gives unit tests their packs (R23).
+            // What a library lacks locally (all of it in a fresh clone with no _Libraries or .tmc; whatever the
+            // project does not use otherwise) comes from its stub pack until the real one is known, under the same setting that gives unit tests their packs (R23).
             addStubTypes: async (catalog) => {
-                const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
-                const packs = await stubPacksFor(untypedLibraryNames(catalog), {
-                    mode: String(testConfig.get('libraryStubs', 'download') || 'download'),
-                    folder: String(testConfig.get('libraryStubsFolder', '') || '')
-                });
-                return withStubTypes(catalog, packs.files);
+                const { files, versions } = await stubPacksForCatalog(catalog);
+                return withStubTypes(catalog, files, versions);
             }
         }
     );
@@ -492,12 +553,23 @@ function activate(context) {
     // Update Library Definitions writes library-signatures.xml and then re-indexes itself; this gate
     // keeps the watcher below from answering that write with a second full scan.
     const ownIndexWrites = createOwnWriteGate();
-    registerLibraryCommands(context, { libraryProvider, provider, getClient: () => client, ownIndexWrites });
+    registerLibraryCommands(context, { libraryProvider, provider, getClient: () => client, ownIndexWrites, refreshOpenDiagnostics });
+    registerLibraryReferenceCommands(context, { libraryProvider, getProjectMap: () => hostProjectMap });
+    registerLibraryInstallCommands(context, { libraryProvider, getProjectMap: () => hostProjectMap });
 
     // Watch for document saves/changes to refresh the explorer tree and the LSP index
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument(async e => {
             const extName = path.extname(e.fileName).toLowerCase();
+            if (extName === '.plcproj') {
+                // A .plcproj saved in the editor (Add Library Reference…, a manual edit, or XAE writing
+                // through the open document) changes the project's libraries: re-read them here rather
+                // than relying on the generic file watcher's event for an editor save. Until the
+                // reindex and the matching setLibraryStubs run, a newly added library's namespace and
+                // symbols are missing from completion.
+                refreshProjectStructureFor(e.uri);
+                return;
+            }
             if (TWINCAT_WATCH_EXTS.has(extName)) {
                 treeProvider.refresh();
                 await indexFileOnLsp(e.uri);
@@ -533,7 +605,7 @@ function activate(context) {
         const folders = vscode.workspace.workspaceFolders || [];
         return withIndexingProgress('TC Toolkit: indexing…', () =>
             client.sendRequest('custom/reindex', { folders: folders.map(f => f.uri.toString()) })
-        ).then(() => libraryProvider.refresh())
+        ).then(() => { libraryProvider.refresh(); sendLibraryStubs(); })
             .catch(e => {
                 console.error('Failed to re-index after a .plcproj, .tmc or signatures change:', e);
                 libraryProvider.refresh(); // still re-render: a stale list beats a frozen one
@@ -669,7 +741,8 @@ function activate(context) {
     registerStDiffCommands(context);
     const tests = registerTestCommands(context, {
         getProjectMap: () => hostProjectMap,
-        onRunFinished: () => { if (start) start.startPage.postState(); }
+        onRunFinished: () => { if (start) start.startPage.postState(); },
+        stubDownloadStatus
     });
     // Online monitoring over ADS (R15): Go Online/Offline, inline values, Write value…, PLC Watch.
     // Nothing connects until the user goes online; deactivate() closes whatever is open.

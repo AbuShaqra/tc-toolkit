@@ -38,8 +38,12 @@ assert(source.includes(`/tree/${commit}`) && /^- Repository: https:\/\/github\.c
 // Every file is listed with its size and SHA-256, and the directory holds nothing else.
 const rows = [...source.matchAll(/^\| `([^`]+)` \| (\d+) \| `([0-9a-f]{64})` \|$/gm)].map(m => ({ file: m[1], size: Number(m[2]), sha: m[3] }));
 const headers = fs.existsSync(path.join(DIR, 'include')) ? fs.readdirSync(path.join(DIR, 'include')).sort() : [];
+// Changes the toolkit carries on top of the commit: without them in the VSIX the commit would not be the files' source.
+const patches = fs.existsSync(path.join(DIR, 'patches')) ? fs.readdirSync(path.join(DIR, 'patches')).sort() : [];
+const notice = (/^- \*\*Changed from that commit\*\* by (.*), which the repository does not hold:$/m.exec(source) || [])[1] || '';
+assert(JSON.stringify([...notice.matchAll(/`patches\/([^`]+)`/g)].map(m => m[1]).sort()) === JSON.stringify(patches), `SOURCE.md says which patches the files were built with (${patches.join(', ') || 'none'})`);
 const expected = ['compiler.cjs', 'libs/iec-standard-fb.stlib', 'libs/iec-std-functions.stlib', 'LICENSE', 'COPYING', 'COPYING.RUNTIME',
-    'third-party/chevrotain-LICENSE.txt', 'third-party/lodash-es-LICENSE.txt', ...headers.map(h => `include/${h}`)];
+    'third-party/chevrotain-LICENSE.txt', 'third-party/lodash-es-LICENSE.txt', ...headers.map(h => `include/${h}`), ...patches.map(p => `patches/${p}`)];
 assert(JSON.stringify(rows.map(r => r.file).sort()) === JSON.stringify(expected.slice().sort()), `SOURCE.md lists exactly the vendored files (${rows.map(r => r.file).join(', ')})`);
 for (const r of rows) {
     const file = path.join(DIR, r.file);
@@ -71,6 +75,7 @@ assert(/Permission is hereby granted, free of charge/.test(fs.readFileSync(path.
 const notices = fs.readFileSync(path.join(REPO, 'THIRD-PARTY-NOTICES.md'), 'utf8');
 assert(/resources\/compiler\//.test(notices) && /GPL-3\.0/.test(notices) && /chevrotain/.test(notices) && /lodash-es/.test(notices) && notices.includes(commit),
     'THIRD-PARTY-NOTICES.md lists the bundled compiler (GPL-3.0, at its commit) and the two components inside it');
+assert(patches.every(p => notices.includes(`resources/compiler/patches/${p}`)), 'THIRD-PARTY-NOTICES.md names every patch on top of that commit');
 
 // It ships, and the dev script does not.
 const ignore = fs.readFileSync(path.join(REPO, '.vscodeignore'), 'utf8').split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
@@ -91,10 +96,22 @@ assert(Array.isArray(profile.features) && profile.features.includes('conditional
 // A STRING written without a length holds 80 characters on the PLC (fork release N, d9b7c01 or later).
 assert(profile.features.includes('string_default_80'), 'the TwinCAT profile turns on string_default_80');
 // From fork 0ca7eec on, a profile that extends iec-3 refuses these vendor forms unless it lists them
-// (S7's seven), and the last three are the user's calls (2026-11-23, 11-25, 12-02).
+// (S7's seven), and the last three are the user's calls (2026-11-23, 11-25, 12-02). From the feature
+// registry (fork 76bae40), the default-set forms (S21/S22) are off in iec-3 too and must be listed.
 const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_dot_qualify', 'struct_compare',
     'dynamic_memory', 'var_inst', 'call_result_access', 'library_namespaces', 'inline_array_result',
-    'query_interface', 'query_pointer'];
+    'query_interface', 'query_pointer',
+    'omitted_named_args', 'trailing_call_commas', 'empty_init_parens', 'empty_array_literals',
+    'short_circuit_boolean_ops', 'contextual_keyword_names', 'statement_labels', 'permissive_for',
+    'property_header_semicolon', 'trailing_enum_commas', 'set_reset_assignments', 'enum_integer_ops',
+    'memory_builtins', 'library_inout_arguments', 'reference_property_writes', 'generic_inputs',
+    'array_of_arrays', 'void_call_results', 'action_arguments', 'char_integer_compare', 'fb_input_read',
+    'default_var_external_access', 'var_in_out_constant'];
+// qualified_only_attribute is a default-set feature in 51b76e7 but stays OUT of the toolkit profile on purpose:
+// the fork honors it on VAR_GLOBAL yet reports a method call through a qualified member (GVL.f.M()) as
+// Undeclared variable 'GVL.f', which breaks the sample. Re-enable it when the fork fixes that (see HANDOFF Backlog).
+assert(!profile.features.includes('qualified_only_attribute'),
+    'qualified_only_attribute stays out until the fork handles method calls through a qualified GVL member');
 const absent = PINNED_FEATURES.filter(f => !profile.features.includes(f));
 assert(absent.length === 0, `the TwinCAT profile lists the vendor forms TwinCAT accepts (missing: ${absent.join(', ') || 'none'})`);
 // The bundle itself resolves the profile: an unknown feature id would stop every compile.

@@ -116,7 +116,7 @@ async function listProjectTestsJson(root, project, settings, env, ctx) {
             nodePath: setup.nodeCommand,
             nodeEnv: setup.nodeEnv,
             signal: abort.signal,
-            timeoutMs: Math.max(1000, Number(settings.get('tcToolkit.tests.timeoutMs')) || 30000),
+            timeoutMs: Math.max(1000, Number(settings.get('tcToolkit.tests.timeoutMs')) || 120000),
             tempPrefix: 'tctoolkit-mcp-list-',
             mode: ['--list-tests']
         }
@@ -166,7 +166,7 @@ async function runProjectTests(root, project, settings, env, ctx) {
     if (gpp.ok !== true || gpp.tooOld === true) {
         return [`${project.name}: no usable g++ for the tests. Set tcToolkit.tests.gppPath or tcToolkit.compiler.gppPath.`];
     }
-    const timeoutMs = Math.max(1000, Number(settings.get('tcToolkit.tests.timeoutMs')) || 30000);
+    const timeoutMs = Math.max(1000, Number(settings.get('tcToolkit.tests.timeoutMs')) || 120000);
     const objectFiles = new Map(project.objectFiles.map((file) => [file, file]));
     const abort = new AbortController();
     ctx.onCancelled(() => abort.abort());
@@ -184,7 +184,11 @@ async function runProjectTests(root, project, settings, env, ctx) {
             tempPrefix: 'tctoolkit-mcp-tests-',
             libraryStubs: {
                 mode: String(settings.get('tcToolkit.tests.libraryStubs') || 'download'),
-                folder: String(settings.get('tcToolkit.tests.libraryStubsFolder') || '')
+                folder: String(settings.get('tcToolkit.tests.libraryStubsFolder') || ''),
+                localStubs: {
+                    managedLibrariesPath: String(settings.get('tcToolkit.libraries.managedLibrariesPath') || ''),
+                    repositoryFolders: settings.get('tcToolkit.libraries.repositoryFolders')
+                }
             }
         }
     );

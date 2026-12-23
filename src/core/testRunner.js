@@ -197,9 +197,12 @@ function reportSummary(report) {
  * @param {string[]} testFiles Absolute sidecar paths of this project.
  * @param {{extensionRoot: string, compilerPath: string, nodePath?: string, nodeEnv?: Object,
  *   gppPath?: string, signal?: AbortSignal, timeoutMs?: number, tempPrefix?: string,
- *   mode?: string[], libraryStubs?: Parameters<typeof stubPackDirs>[1]}} options `mode: ['--list-tests']` lists
- *   the cases (no g++, no run). `libraryStubs`: the stub packs of the libraries the `.plcproj` references are
- *   passed with `-L` (core/stubPacks.js); omitted or `{mode: 'off'}` passes none.
+ *   mode?: string[], libraryStubs?: Parameters<typeof stubPackDirs>[1],
+ *   stubProgressScope?: () => {progress: (event: any) => void, end: () => void}}} options
+ *   `mode: ['--list-tests']` lists the cases (no g++, no run). `libraryStubs`: the stub packs of the libraries
+ *   the `.plcproj` references are passed with `-L` (core/stubPacks.js); omitted or `{mode: 'off'}` passes none.
+ *   `stubProgressScope`: one scope per project, ended as soon as the stubs are resolved (never held through
+ *   the compiler run) — the extension's status-bar indicator.
  * @returns {Promise<{result: {exitCode: number, report: any, stderr: string, outcome: string},
  *   inputs: {filePath: string, name: string}[], notes: string[]}>} `inputs` name the exported
  *   (temporary, already deleted) files, so their diagnostics can be told apart.
@@ -208,8 +211,24 @@ async function runProjectTests(project, testFiles, options) {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), options.tempPrefix || 'tctoolkit-tests-'));
     try {
         const { sources, globalLists, inputs } = await exportProjectSources(project, temp);
+        // A local pack is made, or made again, with the compiler of this run
+        const wanted = options.libraryStubs;
+        const localStubs = wanted && wanted.mode !== 'off' ? {
+            compilerPath: options.compilerPath, nodeCommand: options.nodePath || process.execPath, nodeEnv: options.nodeEnv,
+            extensionRoot: options.extensionRoot, ...(wanted.localStubs || {})
+        } : undefined;
         // Callers opt in (the Test Explorer and MCP pass the user's setting); a bare call passes no stubs.
-        const stubs = await stubPackDirs(project.plcprojPath, options.libraryStubs ?? { mode: 'off' });
+        const stubScope = typeof options.stubProgressScope === 'function' ? options.stubProgressScope() : null;
+        let stubs;
+        try {
+            stubs = await stubPackDirs(project.plcprojPath, {
+                ...(wanted ?? { mode: 'off' }),
+                ...(localStubs ? { localStubs } : {}),
+                ...(stubScope ? { onProgress: stubScope.progress } : {})
+            });
+        } finally {
+            if (stubScope) stubScope.end();
+        }
         const projectDefines = projectDefineArgs(project.plcprojPath);
         const objectDefines = fileDefineArgs(projectDefines.objects, inputs, project.plcprojPath);
         const result = await runCompiler(
@@ -218,7 +237,9 @@ async function runProjectTests(project, testFiles, options) {
                 nodePath: options.nodePath,
                 nodeEnv: options.nodeEnv,
                 dialectFile: path.join(options.extensionRoot, 'resources', 'dialects', 'twincat3.json'),
-                cxxFlags: `-I "${path.join(options.extensionRoot, 'resources', 'compiler', 'include')}"`,
+                // MinGW's COFF assembler stops at 32k sections when a test build includes many library stub packs;
+                // -mbig-obj raises the limit (GNU as on PE targets only).
+                cxxFlags: `-I "${path.join(options.extensionRoot, 'resources', 'compiler', 'include')}"${process.platform === 'win32' ? ' -Wa,-mbig-obj' : ''}`,
                 defineArgs: [...projectDefines.args, ...objectDefines.args],
                 gppPath: options.gppPath,
                 sources,

@@ -6,28 +6,63 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
 [docs/handoff-findings.md](docs/handoff-findings.md)** — read the section covering what you are about to touch.
 
 ## Status
-- **Website copy (2026-12-11, `site/index.html`, `main`):** the unit-test/ST-diff and library-stub sections carry a
-  *Coming soon* pill; new "Add the TwinCAT libraries your project needs" section (R25: Add Library Reference…,
-  `tcpkg` install), also marked *Coming soon*. Pages deploys from the push to `main`; `dev` is unchanged.
+- **Docs, site and changelog for 0.14.0 (2026-12-23, PR [#183](https://github.com/AbuShaqra/tc-toolkit/pull/183) into `dev`, branch `docs/unreleased-guide-and-site`)**: the next release is **0.14.0**, not 0.15.0 (user, 2026-12-23): `package.json` and the lock are set back, so an installed 0.15.0 VSIX needs `code --install-extension … --force` to take the 0.14.0 one. `CHANGELOG.md` has its `## 0.14.0` section (the *Release* workflow takes its notes from it); guide, README and `site/index.html` are corrected against the code; *Update Library Definitions* lost "(requires TwinCAT)" in its title. Two new guide screenshots (`docs/images/plc-libraries-stub.png`, `define-hint.png`) come from `scripts/landing-page/capture-desktop.js` (`libraries`, `define-hint`), run on Windows against the installed `Code.exe` from a clean worktree; Playwright and `marked` were installed outside the repo. Gate at `04724fb`: lint 0, typecheck 0, 176/176 FULL. Left on purpose: `templates/build_plc_project.md:3` and `.ps1:7` still say there is no unit-test framework (templates are synced by hand); no library clip for the site (the Add Library Reference picker lists every library installed on the machine).
+- **`FB_init` of library blocks (2026-12-23, branch `fix/library-fb-init-arguments`, commit `2f406c0`, not pushed; phase 2 in progress, uncommitted)**: `recordsLibrary`'s public records now keep an `FB_init` that declares an input other than `bInitRetains`/`bInCopyCode` (`src/core/libraryFormat.js` `TAKES_INIT_ARGUMENTS`). That alone changes no shipped output: the signature dump writes no methods, so Build Project still says "has no FB_init method to take init arguments" for a `.library` block. Phase 2 carries `FB_init` through the dump (own element, ignored by older parsers), keeps a `hide`-marked argument-taking `FB_init`, filters the message for library blocks whose `FB_init` is unknown (compiled libraries), and stops the local-stub retry treating a name the stub declares as missing. Compiler gaps that keep a TcUnit local stub from building (not worked around): a subrange with constant bounds, `SIZEOF` in an array bound, `BIT` outside a STRUCT.
+- **Coordination doc (2026-12-23)**: rows 51 and 52 answered; the user accepted row 51 (fork backlog: probe and test scratch off `/tmp`). The For-tab's row 49 (compiled test programs that hang; asks for a timeout) has no answer yet.
+- **Event classes in Compile Project (2026-12-23, branch `feat/project-event-classes`, on `fix/local-stub-declarations`)**: `src/projectEvents.js` declares `TC_EVENTS` and `TC_EVENT_CLASSES` from the event classes of the solution's `.tsproj` and `.tmc`. `src/libraryDecls.js` also reads enumeration names in CDATA, takes off their recorded prefix, honours `qualified_only`, and takes LTIME, LDATE, LTOD, LDT, CHAR, WCHAR, BIT, PVOID, XINT, UXINT and XWORD members (still refused: ANY, HRESULT). Open: Compile Project ignores the stub packs (222 errors against 2 on one project; ROADMAP). Tests: `test/test_project_events.js`, `test/test_library_decls.js`.
+- **R35 missing `{IF hasvalue}` define hint (2026-12-21/22, PR [#179](https://github.com/AbuShaqra/tc-toolkit/pull/179))**: `src/pragmaDefines.js` scans each check unit's pragmas (comments/strings skipped, multi-line pragmas read to `}`) for `{IF}`/`{ELSIF}` `hasvalue(NAME, …)` tests whose name is not in the project or per-object defines (values included). It mirrors the compiler: local `{define}`/`{undefine}` apply top-down across the whole check unit and only in active branches, a local define overrides the per-object/project value, and bare defines have value `''`; `defined`/`hasvalue`/`project_defined` with `NOT`/`AND`/`OR` are evaluated three-valued, and uncertain conditions discard candidate names (no hint, no suppression). `compileCheck.mapCheckDiagnostics` reports each missing name once at the first pragma's pane line with its own replaced count and severity (warning when harmless, error when it replaces a cascade), suppresses only the undeclared-variable errors attributed to that name's groups/declarations (comments blanked, `:=` not a declaration), keeps unrelated errors, and returns `missingDefines`/`suppressedUndeclared`; `checkNotes` adds one summary sentence. Tests: `test_pragma_defines.js`, `test_compile_real.js`; clean worktree `REQUIRE_FULL_SUITE=1 npm test` 175/175 FULL, lint/typecheck 0; independent review findings fixed, final recheck clean.
+- **R34 compiler defines from `_Config/PLC/*.xti` (2026-12-21/22, PR [#178](https://github.com/AbuShaqra/tc-toolkit/pull/178))**: `src/compilerDefines.js` now also reads the solution's `_Config/PLC/*.xti`: `<Project CompilerDefines="…">`, the active variant's `<Defines>` (`<TcSmItem TcProjectVariant="…">` selecting among `<ProjectVariant PvUseDefine="true"><Variant><Name>…</Name><Defines>…</Defines>`, sibling names sharing one value, a missing `<Defines>` meaning empty and not mixed with the default), and with `EnableImplicitDefines="true"` the active variant name plus the `.tsproj` `<Variants><Group>` names it belongs to. Discovery starts in the `.plcproj` folder and walks up to the filesystem root, matching `PrjFilePath` or the file stem; merge order is `.plcproj` → XTI explicit → implicit bare names only when no explicit source defines the name, then per-object `--file-define`. Malformed entries and unreadable matching XTIs get notes. Tests: `test_compiler_defines.js` (XTI parsing/discovery/merge/implicit), `test_compile_real.js` (active variant selects the branches on a temp copy); independent review findings fixed and recheck clean; clean worktree `REQUIRE_FULL_SUITE=1 npm test` 174/174 FULL, lint/typecheck 0.
+- **Compiler re-pinned to fork `51b76e7` (2026-12-22, PR [#180](https://github.com/AbuShaqra/tc-toolkit/pull/180))**: 16 commits after `084b4177` (fork #559-#574): qualified-only enums/GVLs, enum bitwise ops and earlier member values, derived-to-base STRUCT copies, interface FB initializers, `PROPERTY` returning `REFERENCE TO ARRAY`, call-result reference member access, `var_in_out_constant`, integer-into-`POINTER TO` and cross-enum assignment refusals, omitted named outputs, `;;` parse error and more. `resources/dialects/twincat3.json` lists 55 TwinCAT feature ids (`var_in_out_constant` on; `qualified_only_attribute` deliberately OFF: the fork's qualified-only rewrite fails on a method call through a qualified GVL member, `GVL.f.M()` reports `Undeclared variable 'GVL.f'`, which breaks the sample; enable after a fork fix); `THIRD-PARTY-NOTICES.md` and `resources/compiler/SOURCE.md` name the commit. Clean worktree `REQUIRE_FULL_SUITE=1 npm test` 175/175 FULL; lint/typecheck 0; VSIX 0.15.0 rebuilt and force-installed.
+- **Local stub descriptions and install list (2026-12-21, PR [#176](https://github.com/AbuShaqra/tc-toolkit/pull/176), merged as `edee5cd`)**: `src/core/localStubs.js` writes an automatic one-line library description into each local stub's `.docs.json` (`localDescription`: the adjacent `projectinfo` description when present, else a generated count summary from the compiled symbols, with interfaces and globals counted separately). `ensureLocalStubDocs` repairs old or missing docs from the existing `.stlib` and archive without recompiling; `localStubStale` tracks source/file/notice only, and `stubLibrary.loadCatalog` calls the repair for local stubs it lists in every non-folder mode including `off` (a docs file that cannot be repaired is not served). Local stubs remain built lazily by `stubPacksFor` when a referenced library needs one, and the MCP library tools read descriptions of public repository stubs from the index/docs regardless of project references. `stubPacks.loadIndex` takes a `force` flag and `loadCatalog` a `refresh` option; `libraryInstallCommands.catalogOptions` enables refresh only in download mode without a custom folder, so *Install Library…* sees newly released pack sets at once (offline falls back to the cached index and reports the note). Tests: `test_stub_library`, `test_mcp_library_tools`, `test_local_stubs`, `test_tcpkg` pass; lint 0, typecheck 0; user-guide/DEVELOPMENT updated.
+- **Compiler re-pinned to fork `76bae40` (2026-12-20, merged as PR [#175](https://github.com/AbuShaqra/tc-toolkit/pull/175), `9e36b07`)**: latest `development` (S21 items 107-167, S22 items 1-6, the dialect feature registry and TwinCAT backup profile). `resources/compiler/patches/library-struct-forward.patch` is dropped — the fork now has the library ordering fixes. `resources/dialects/twincat3.json` lists all 53 TwinCAT feature ids (the S21/S22 default-set forms included; pinned by `test_vendored_compiler.js`). `test/_synthLibProject.js`'s action call now passes `stPos := stPos` (S21 #522 binds an ACTION call's owner inputs). `tcToolkit.tests.timeoutMs` default raised `30000` → `120000`; test runs on Windows pass `-Wa,-mbig-obj` to g++ (MinGW COFF hit `too many sections (39726)` on CI g++ 15.2 with 17 stub packs; the sample 18-test run took 54.6 s with the flag on this machine vs 29.3 s at the old pin).
+- **`.library` reader accepts large collections and `System.DateTime` (2026-12-20, `fix/library-archive-reader-limits`)**: `src/core/libraryFormat.js` raises the `IRReader.count()` cap from 100,000 to 5,000,000 and accepts `System.DateTime` tag-128 named scalars (like `System.Guid`, stored as a shared-string reference). Needed for installed `Tc2_BACnetRev12.library` (collections up to 192,367; DateTime values); `test/test_library_format.js` covers both. `test_library_format.js` passes; `Tc2_BACnetRev12` extracts 540 entries, 31 globals.
+- **Stub download status-bar indicator (2026-12-17)**: `src/core/stubPacks.js` reports `onProgress` events (index fetch, each pack with step, local stub preparation) and a listener error never fails a download. `src/stubDownloadStatus.js` shows a status-bar spinner (`TC Toolkit: downloading library stubs (1/3): Tc2_MC2…`) only when a fetch actually starts, updates per pack, and hides when the last concurrent scope ends. Wired in `extension.js` for the Libraries view and background LSP stub load, and into Test Explorer runs via `registerTestCommands`; user-guide/DEVELOPMENT updated. Tests: `test/test_stub_download_status.js`, `test/test_stub_packs.js` and `test/test_local_stubs.js` (onBuild) pass; lint 0, typecheck 0.
+- **Website (`site/index.html`, 2026-12-23):** `main`'s site-only change of 2026-12-11 (the "Add the TwinCAT libraries your project needs" section) is merged into `dev`; its three *Coming soon* pills are removed (user, 2026-12-23), so the site presents the 0.14.0 features before 0.14.0 is published. Pages deploys on a push to `main`.
 - **Repository renamed `TC_PLC_Toolkit` → `AbuShaqra/tc-toolkit` (user, 2026-12-08; PR #125).** Every link in the repo now names
   `tc-toolkit` (GitHub redirects the old one); `docs/handoff-findings.md` history and the `C:\work\TC_PLC_Toolkit` paths in
   `test/fixtures/xae/` are left as recorded. A local clone's folder may still be called `TC_PLC_Toolkit`.
-- **R23 library stub packs in test runs (2026-12-08, user ask; merged into `dev` as PR #124):**
-  new `src/core/stubPacks.js`; `runProjectTests` takes `libraryStubs` (omitted = none, so bare callers and the
-  existing harnesses never fetch) and passes one `-L` folder per referenced pack; the Test Explorer and MCP
-  `run_tests` pass `tcToolkit.tests.libraryStubs` (`download` default / `off`) and `tcToolkit.tests.libraryStubsFolder`.
-  Index URL `https://github.com/AbuShaqra/tc-toolkit-stubs/releases/latest/download/index.json` (format 1:
-  `{formatVersion, packVersion, libraries: {Name: {file, sha256, dependencies, stlibFormatVersion}}}`). The PLC Libraries view fills a library that has no local types from its pack
-  (`src/core/stubCatalog.js`, marked "stub"; same setting). First release v0.1.0 (12 packs) published 2026-12-08 from the pack CI to the public `AbuShaqra/tc-toolkit-stubs`; a real download of Tc2_MC2 (+ Tc2_System) through `stubPackDirs` was checked. Offline with no cache, a run notes "could not fetch the pack index" and runs without stubs. An index whose `platform` is not `twincat3` is refused (the packs are TwinCAT 3 only; user rule 2026-12-08). Harness `test/test_stub_packs.js` (fake fetch;
-  the end-to-end part builds a demo `.stlib` with the bundled compiler and needs g++). **Build is deliberately not
-  wired:** a stub leaves out a pin whose type it lacks, so in Compile Project correct code using that pin would be
-  flagged (the zero-false-positive rule); Build keeps R3.4's exact local declarations. **Security note:** a pack is
-  compiled into C++ that the test run executes; the index's SHA-256 only guards transport, so signing the index is
-  the next step if packs ever come from anywhere but the user's own release.
-  **Compiler gaps found while building packs (not yet in docs/fork-followups.md, user to decide):** a METHOD call on
-  a `VAR_IN_OUT` FB fails g++ (also in plain project code; workaround `REFERENCE TO` + `REF=`); `MOCK` of a library FB
-  instance fails g++ (`__mock_state_`); a library cannot export a STRUCT with BIT members; an enum value named like a
-  C macro (`SEEK_SET`) breaks the generated C++; an enum value initialised with `TO_DINT(…)` is refused.
+- **Update Library Definitions from installed `.library` archives (2026-12-16)**: `src/core/libraryArchiveSignatures.js` reads referenced `.library` archives (via `libraryFormat.recordsLibrary`) into the XAE signature-dump XML shape (functions, FB I/O, interfaces, type names, enums as self-typed VarGlobal lists, globals) and `libraryCommands.js` writes it directly when installed `.library` archives cover every referenced library — no XAE, no shell prompt. For mixed workspaces the XAE script still runs for compiled-library archives and other libraries, and its dump's blocks for the covered libraries are replaced by the archive ones. Tests: `test/test_library_archive_signatures.js` (synthetic and store-gated); 173/173 FULL, lint 0, typecheck 0; user-guide/README/DEVELOPMENT updated.
+- **Local stub packs from installed `.library` archives (2026-12-16, PR #167; reworked 2026-12-23, branch `fix/local-stub-declarations`)**: `src/core/libraryFormat.js` reads the archive's declarations, `src/core/localStubs.js` compiles them into `~/.tc-toolkit/library-stubs/local/<Lib>/` (rules in DEVELOPMENT.md, `localStubs`). The rework gives a project's own blocks what they use of a library (`FB_init`, PROTECTED members, a block's `VAR` rows, members marked `hide`; BIT stays BIT and keyword members keep their names) and makes a pack again when one it was compiled against is replaced. **Why the last part:** a pack names its dependencies' C++ types as they were; the published 0.9.0 packs renamed `ST_LIBVERSION`, and a test run with a local pack made before then failed in g++ (the sample: 0 of 18). It needs the compiler's `contextual_keyword_names` for declaration keywords, so the compiler re-pin goes first. Tests: `test/test_library_format.js`, `test/test_local_stubs.js`.
+- **Remove Library Reference (2026-12-16, PR #168)**: `tcToolkit.libraries.removeReference` on a library in the PLC Libraries view (modal confirmation naming the project, reference, override and empty ItemGroup; XAE-running warning; refresh) calls `removeReferenceFromPlcProj` in `src/core/libraryReferences.js`, removing the PlaceholderReference/LibraryReference, a matching PlaceholderResolution and an ItemGroup left empty with the rest byte-preserving; MCP `remove_library_reference` in `src/mcp/libraryReferenceTools.js`; package.json command/menu, resources hint, user-guide and DEVELOPMENT updated. Tests in `test/test_library_references.js` and `test/test_mcp_library_reference.js` pass; typecheck 0, lint 0.
+- **Library autocomplete after adding a library (2026-12-16)**: `onDidSaveTextDocument` in `extension.js` now sends a `.plcproj` editor save through `refreshProjectStructureFor` (the debounced `custom/reindex` + `sendLibraryStubs` path) instead of relying on the generic file watcher alone; a library saved with the project open is re-indexed and its entries reach completion without first using one of its symbols. Tests: typecheck 0, lint 0.
+- **`.library` extractor and `{attribute 'hide'}` (2026-12-16)**: the public records drop struct fields, pins and global rows marked `hide` (XAE's public signature omits them); local stubs keep them (`derivable`), as they can be used by name.
+- **R24 library tools: Done 2026-12-11 (PR #138, merged `03a3b1b`).** Stub pack release v0.4.0 ships 93
+  `<Lib>.docs.json` files beside the packs (index `docs: {file, sha256}`; index categories are `{id, label, phase}`).
+  `src/core/stubLibrary.js` + `src/mcp/libraryTools.js` add `list_libraries`, `find_library_symbol`, `get_library`,
+  `get_library_symbol` and `suggest_libraries` — read-only; docs fetched first, `.stlib` fallback for old packs,
+  `off`/folder settings.
+- **R25 library references: phase 1 done 2026-12-11 (PR #140, `2b8df7d`); phase 2 merged 2026-12-11 (PR #143, `15d0ee5`).** Adds
+  installed-library discovery in both confirmed XAE stores (4026 ProgramData, 4024
+  `C:\TwinCAT\3.1\Components\Plc\Managed Libraries`; auto-detected, both walked) plus
+  `repositoryFolders`, "Add Library Reference…" (unpinned/pinned, byte-preserving `.plcproj`), MCP
+  `add_library_reference`, and installed marking in `suggest_libraries`. Metadata
+  comes from the `projectinfo` beside each library (below); the
+  [spec](docs/superpowers/specs/2026-12-08-r25-library-references-design.md) was reconstructed. Gates
+  167/167 FULL; independent review + recheck. **Phase 2 (`tcpkg`, 4026):**
+  the CLI is confirmed on the user's laptop (TcPkg 2.6.37 — `install <packages>...` with
+  `packageName=version`, `-y`/`--bypass`/`--bypass-confirmation`/`--no-prompt` to suppress its own
+  confirmation, `list [<package>]` and `list -i` printing `Name Version` lines; default install args
+  `["-y"]`, the VS Code modal is the confirmation). Gates on the branch (2026-12-11, Windows 11,
+  Node 26.14.0, g++ 16.2.0): lint 0, typecheck 0, `REQUIRE_FULL_SUITE=1 npm test` **168/168 FULL**;
+  with the two untracked sample sidecars present in this checkout it is 166/168
+  (`test_objects_tree_ids`, `test_test_run_panel`) and both pass with those files moved aside.
+  Independent review + recheck done; **merged 2026-12-11 as PR #143 (`15d0ee5`)**. Windows hand check of *Install Library…*: worked (user,
+  2026-12-12). **Stub packs carry the `package` names** (since 0.5.0; 97 of 99
+  libraries in 0.6.0): `Tc3_AES70` and `Tc3_EtherCATExtSync` have none (the `tcpkg list` search covers them). `Tc2_Database`, `Tc2_MDP` and
+  `Tc2_S5S7Com` were removed as obsolete (user, 2026-12-12), so a project that references one gets no stub.
+- **R23 library stub packs in test runs (2026-12-08, PR #124):** `runProjectTests` takes `libraryStubs` and
+  passes one `-L` folder per referenced pack; Test Explorer and MCP `run_tests` use
+  `tcToolkit.tests.libraryStubs` (`download`/`off`) and `libraryStubsFolder`. Index
+  `https://github.com/AbuShaqra/tc-toolkit-stubs/releases/latest/download/index.json` (format 1); the PLC
+  Libraries view fills missing types and gaps from a pack (`stubCatalog.js`); **R26 gives them to completion and the
+  syntax check** (`src/lsp/libraryStubs.js`; project references only; PR #146, #147). **R27:** an index entry may carry
+  `libraryVersion`, shown by `stubVersionRelation` (`stubPacks.js`); packs up to 0.5.0 have none. **Stub packs 0.6.0 (2026-12-13):** 99 libraries, 12,654 declarations, built with the compiler of `dev`; all 99
+  compile with it, 21 fail with `main`'s older one (never released). **Pack formats:** the compiler re-pinned
+  2026-12-12 writes `.stlib` format 2 or 3 for some libraries, which were skipped without a word until `STLIB_FORMATS` (PR #159, 2026-12-13; its test fails when a re-pin adds one). **R28:** an installed
+  library with no export gets its types from its `browsercache` (`addBrowserCacheTypes`, records marked `contents`, names only; PR #149, #150). All unreleased, no CHANGELOG entries yet. A non-`twincat3` index is refused. **Build is deliberately not wired** (a stub may omit a pin →
+  false positive); **the index SHA-256 guards transport only** (signing is next if packs leave the user's own
+  release). Compiler gaps found while building packs (still to schedule): a METHOD call on a VAR_IN_OUT FB,
+  MOCK of a library FB, a STRUCT with BIT members, a macro-named enum value, `TO_DINT(enum)`.
 - **R22 website (GitHub Pages) merged into `dev` (2026-12-07, PR #107, `9207c37`):** `site/` (landing page + `assets/` CSS, IDE demo video, `ide.png`),
   `scripts/landing-page/build-site.js` (docs pages from `docs/user-guide.md`, README Install, CHANGELOG into `_site/`;
   fails when a new `##` guide section is in no `GROUPS` entry), `scripts/landing-page/record-demo.js` (re-records the
@@ -70,10 +105,72 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   on PRIVATE/PROTECTED method calls (g++ "is private within this context") and refused `MAIN.x`. User's call: allow
   both → fork S20 item 56, merged as fork #314 (`95fa9e7`); `MAIN.x` is one program instance whose state carries
   across tests, like globals. Re-pinned here at `95fa9e7`: suite 162/162 FULL, sample tests 18/18.
-- **v0.13.0 released 2026-12-04** (GitHub release `v0.13.0` with its VSIX; `dev → main` PR #69, release run
-  47353431634): compiler re-vendored at fork `ff326fdd` (S18 batch H + S19), the `twincat3` profile gains
-  `query_interface`/`query_pointer`, the editor highlights/completes those operators. Published to the VS Code
-  Marketplace and Open VSX by the *Release* run (both jobs succeeded). Suite 150/150 FULL, CI green.
+- **v0.13.0 released 2026-12-04** (`dev → main` PR #69); the next release is a `dev → main` PR plus the *Release* run.
+- **User report on v0.13.0 (2026-12-15): Build Project says `Undefined type 'GLOBAL.TcEventEntry'` three times in
+  `FB_ModbusDiagnostics` methods, on correct TwinCAT code.** Root cause reproduced on a copy of the sample: `GLOBAL`
+  is TwinCAT's virtual global-types namespace (`Tc3_GlobalTypes_Global`, added automatically since build 4026; NOT a
+  `.plcproj` reference), so `libraryDecls.js` leaves the qualifier in the check unit and its filter cannot match the
+  qualified name — the compiler reports `GLOBAL.TCEVENTENTRY` and it is shown. With `GLOBAL` in the namespace set the
+  same probe is **0 errors** (qualifier blanked, bare `TcEventEntry` filtered); unqualified `TcEventEntry` is already
+  0. With no dump and no `.tmc` naming the type, the qualifier is blanked but the bare type is still flagged; a
+  general TwinCAT-type-system harvest covers that: **R30, accepted 2026-12-15 (user: B + D + C)**,
+  [design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md) — harvest `.tmc`/virtual/installed names,
+  unverified = Information (opt-in strict), known-head gate; no-XAE machines get the note, never the error. **Stub packs do not fix it:** Build Project never receives them (no stub input in `compileCheck.js`,
+  `core/compile.js`, `compileCommands.js`; HANDOFF "Build is deliberately not wired"), and the LSP stub layer fills
+  only `.plcproj`-referenced libraries. **Accepted 2026-12-15 as roadmap R29** (toolkit fix, no compiler change):
+  `GLOBAL` joins the namespace set in `libraryDecls.js` and `libraries.js`, with a guard so a locally declared
+  `global` variable is never blanked, plus a filter split for a qualifier the stripper missed. **Implemented, reviewed,
+  rechecked (no blocker):** clean worktree `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL, lint/typecheck 0. **Merged
+  2026-12-15 as PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** into `dev` (merge `0ea4c9c`; commits
+  `23fe998`, `1088893`, `121e2f5`; CI green on Node 16, Node 20 and build). One contrived nit deferred to R30
+  (`bareLibraryName` should also skip a head the project names).
+- **R30 TwinCAT type-system integration (user decision 2026-12-15: B + D + C), implemented the same day; merged as
+  PR #163 (`0ea4c9c`).**
+  [Design](docs/superpowers/specs/2026-12-15-r30-type-system-design.md). **B:** every `.tmc` DataType name + `Namespace`
+  attribute (unnamespaced namespaced types declared when referenced; project-own blocks keep only their top-level name —
+  `TcBaseType="true"` blocks stay library-owned), the `Tc3_GlobalTypes_*` family, cached stub packs (sync, namespaces
+  + names only, no network), installed stores via an async pre-gather in the command/`compileProject`. **D:** a
+  qualified name still unverified is Information with a remedy; `tcToolkit.compiler.strictLibraryTypes` (default off)
+  makes a known-head/unknown-tail an error. **C:** only a signature dump or a fully-read installed store is complete
+  evidence (a `.tmc` is not — amended after review), so a no-XAE machine gets the note, never the error; compile and
+  LSP share the rule, and the setting is pushed live. **Gates:** my clean worktree 170/170 FULL, lint/typecheck 0;
+  independent review found one blocker (LSP matcher/initializers/modifiers/placement), four important defects and
+  nits — all fixed and the final recheck is clean (all resolved, no source blocker). **R31 (implemented 2026-12-15,
+  user's call; review + recheck clean)** fixes the two non-blocking edges: a pragma between `:` and the type no longer
+  anchors the note on the pragma (the parser's type range starts at the first non-pragma token; a pragma *inside* the
+  type keeps its width as spaces), and `expressionHeads` is per input file (only a diagnostic with no `filePath` uses
+  the run-wide union). **Merged 2026-12-15 as PR [#164](https://github.com/AbuShaqra/tc-toolkit/pull/164)** into `dev`
+  (merge `eab25dd`; commits `7b799c8`, `d5f81c7`; CI green on Node 16, Node 20 and build); my clean worktree
+  170/170 FULL. Cost: sample `gatherLibraryKnowledge` 14→18 ms cold, 1.5→2 ms warm, 3 stub packs on
+  the first call, one archive walk. **Real-artifact probe on the committed code (2026-12-15, clean worktree at
+  HEAD):** committed sample + its real `.tmc`; with this machine's real `library-signatures.xml`, `GLOBAL.TcEventEntry`
+  is 0 errors / 0 Information (1 filtered) and `Nonsense.Typo` is 1 error; without the dump, `GLOBAL.TcEventEntry` and
+  `Nonsense.Typo` are 0 errors / 1 Information each, while the real `.tmc` type `TcDynCollections.ST_ERROR` stays
+  silent in both modes. Installed stores read in 187 ms: 141 namespaces / 206 titles, complete. Commit `1088893`
+  records this probe; **PR [#163](https://github.com/AbuShaqra/tc-toolkit/pull/163)** merged as `0ea4c9c`.
+- **R32 (user report 2026-12-15): Update Library Definitions left the old Information squiggle until an edit or a
+  reload.** The command re-indexed the dump but never asked the open custom-editor panes to re-request diagnostics
+  (they only do on an edit or the `refreshDiagnostics` message). `extension.js` now passes `refreshOpenDiagnostics`
+  into `registerLibraryCommands`, and the command calls it after `custom/reindex`. The run summary also names the
+  suppressed symbols (`… were not shown: TcEventEntry.`), so "no errors" beside a count no longer reads like a failure.
+  Rebuilt VSIX installed on the user's machine 2026-12-15; **awaiting the user's check**. Clean worktree 170/170 FULL;
+  static wiring assertions in `test_index_inputs.js`. **Merged 2026-12-15 as PR
+  [#165](https://github.com/AbuShaqra/tc-toolkit/pull/165)** into `dev` (merge `424509f`; commit `47124cd`; CI green
+  on Node 16, Node 20 and build). The installed VSIX was built from `199d22c`, whose runtime code is identical to
+  `47124cd` (the later commit changed only the test and the roadmap line); the user's check is pending.
+- **R33 Tc3_GlobalTypes_* stub packs (user, 2026-12-15):** eight declaration-only packs
+  (`Tc3_GlobalTypes_Global`, `_VN`, `_IO`, `_Safety`, `_AX5000`, `_MC`, `_TcLine`, `_BACnet`) are generated in the pack
+  tooling (outside this repo) from the installed type-system export: 302 types and 140 interfaces not already declared by a
+  richer pack (`TcEventEntry` stays in `Tc3_EventLogger`, `GUID`/`HRESULT` in the system packs); two names (`ENUM`, `XWORD`)
+  are skipped because g++ maps them in its runtime; global-list constants are left out (no values in the export). The toolkit
+  consumer is in progress: always include an index library named `Tc3_GlobalTypes_*` even with no references, apply it under
+  the derived namespace (`GLOBAL`, `MC`, …) to the language server and test runs; the browsable namespace list and the
+  Libraries view stay unchanged while `GLOBAL.`/`MC.` member completion is served by the packs (intended); a virtual
+  placeholder never shadows a real `.tmc`/project type and a project type never answers under a namespace; Build
+  Project stays stub-free. Against the 0.6.0 index no virtual pack is selected (one bounded index read per day is the
+  only change). The packs must be built with
+  `--lib-st-namespace GLOBAL`/`MC`/… (the compiler needs it to resolve `GLOBAL.T` in test units). The public pack release
+  is pending.
 - **R18/R19 implemented 2026-12-04 (merged to `dev` as PR #71):** compiler re-vendored to fork
   `74773259ae98a42d32e8fa478e2e9e531ac6232a` (R18 `--test --json`/`--list-tests`, test-mode internal access;
   `THIRD-PARTY-NOTICES.md`/`SOURCE.md` updated). Designs:
@@ -115,11 +212,14 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   init, so `refExtendOut`/`refRetractOut` stayed unbound); (2) a property through a file-level global
   (`GVL_System.fbCylinder.bIsExtended`) emitted as a field and failed g++ — the test main has no symbol
   tables. Both have fork tests; merged as fork #265 (development `8fccf71`, 2026-12-05; suite 9066 passed on Linux,
-  g++ 13.3). Pinned here at `8fccf71` by PR #75 (`0b7a06e`). **Now pinned at fork `95fa9e7`** (2026-12-06, after S20 item 56; before it `22c26b0`): S20
-  items 1–22, 32–34, 37–40 and 56; at `95fa9e7` only the bundle changed (headers and libraries byte-identical). `scripts/vendor-compiler.js` now
-  normalizes line endings (a Windows checkout was vendoring CRLF into `resources/compiler/**`, which is
-  `-text` and pins bytes). Gates after the re-vendor: vendored-compiler pin, both samples 0/0, sample
-  diagnostics 0, typecheck, `test_test_runner_real`, sample tests 18/18.
+  g++ 13.3). Pinned here at `8fccf71` by PR #75 (`0b7a06e`). **Now pinned at fork `51b76e7`** (2026-12-22; before it
+  `084b4177`, `76bae40`, before that `58500a6` plus `resources/compiler/patches/library-struct-forward.patch`, dropped
+  when the fork got the library-order fixes): the 16 commits after `084b4177` add the features listed in the Status
+  entry above. `resources/dialects/twincat3.json` lists 55 TwinCAT feature ids (`test_vendored_compiler.js` pins
+  `var_in_out_constant` and the earlier required ids, and checks every listed id resolves); `qualified_only_attribute`
+  stays off because the fork's rewrite misses method calls through a qualified-only GVL member (recorded in Backlog).
+  `test/_synthLibProject.js`'s action call passes `stPos := stPos` (S21 #522); `test_bundled_library_order.js` guards
+  the dropped patch's behaviour without the patch.
   **Fork full suite on Windows (g++ 16.2.0), 2026-12-05:** 8621 passed / 411 failed, every failure
   `spawnSync cmd.exe ETIMEDOUT` at `compileAndRunStandalone`'s 5 s run of a freshly built `.exe` —
   reproduced with one file alone, still unexplained (not the changed code; those g++ e2e suites normally
@@ -136,7 +236,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   Disable removes a legacy `.gitattributes` block only when the old `originalEol` key is set. Older
   object-extension lists outside R19 (`codeIdentity`, `xaeErrorPlacement`, `customEditorProvider`) differ on
   purpose and stay.
-- **R20 / S20 (user, 2026-12-05; S20 in progress: items 1–22 and 32–58 merged as fork #267–#352 (`1f78879`); 59 gating, 60 and 61 fixed on branches, 62 in progress; 23–31 and 59–70 open):** the review of #67–#74, the direct `dev` pushes and fork #247–#265.
+- **R20 / S20 / S21 (user, 2026-12-05; S20 done 2026-12-12: items 1–106 merged as fork #267–#461 (`272838ee`; 77, 90 and 91 fix the user's VAR_IN_OUT METHOD, library MOCK and library-clash reports; the toolkit re-pinned early on 2026-12-12 and does so again once the queue empties, user); S21 (user, 2026-12-12) holds the open items 107–135, numbers kept, and 136–144 found since, 122, 107, 141, 135, 136, 138 and 143 merged as fork #463–#467, 144 next; order in fork-followups "S21" (122: a regression this toolkit's session found; 135: a second one; 123–134: leftovers planned 2026-12-12; 131 needs the user's decision); 79–84 are the known gaps, scheduled by the user 2026-12-07):** the review of #67–#74, the direct `dev` pushes and fork #247–#265.
   Toolkit items are ROADMAP R20; fork items are [docs/fork-followups.md](docs/fork-followups.md) "S20". **Decided
   (user, 2026-12-05): new commands use `tcToolkit.*`**; existing `twincat.*` ids stay (CLAUDE.md). **Done
   (user, 2026-12-05): the `Co-Authored-By: Claude` trailers of #71–#74 removed** — `dev` rewritten from `c8ac6d7`
@@ -145,14 +245,10 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   `git fetch && git reset --hard origin/dev`. The old commits survive on the merged branches `docs/mcp-write-test`,
   `feature/mcp-test-guide`, `feature/start-page-tests-diffs` until they are deleted. Older trailers (#30 `d97cec3`,
   August commits) are also on `main` and were not touched.
-- **Released:** **v0.11.1** on GitHub (2026-11-17 16:32 UTC, Release run 44126083730, VSIX attached; notes from CHANGELOG).
-  The run's publish jobs **skipped** both marketplaces (no `VSCE_PAT`/`OVSX_PAT` secrets). VS Code Marketplace has **0.11.0**
-  (uploaded by hand 2026-11-17 15:25 UTC); Open VSX has nothing yet. To finish R11: add the secrets (Open VSX: create the
-  `a-abushaqra` namespace first), then run *Publish* with tag `v0.11.1` (no new version needed).
 - **Fork follow-ups (S13) DONE 2026-11-24:** fork #190–#213 (development `56a51c3`). User decisions and the open
   "Found in #…" follow-ups (unscheduled, user's call) are in [docs/fork-followups.md](docs/fork-followups.md); manual test
   owed by the user; From-tab row 49 summarises batches 1–4. S14 DONE 2026-11-25 (fork #214, row 35 closed).
-  **S15 (S13's follow-ups):** plan, batches A–G and 4 user decisions in docs/fork-followups.md "S15"; **S15 done 2026-11-28**: A–G merged (#215–#221; development `35c4e76`). Manual test of S13–S15 owed. S16 (S15's follow-ups) **done 2026-11-29**: A–G merged (#222–#232; development `c8b84eb`); G's open list is S17 (user 2026-11-29). **S17 resumed 2026-12-01:** merged #233 (`c3a95d9`), #234, #237 (`p^` typing), #239 (its follow-up), #235 (values, ROL/ROR width, FB_init order; user 2026-12-01 ×3: an indexed target whose index a call on the right (or an FB/PROGRAM output capture) may change keeps development's value, order made explicit in C++; `1342770`), #238 (METHOD named like its FB: renamed only where its own block declares it, inherited case via a base-class cast; `7d52837`), #236 (g++ failures and checks; `d102d2a`, development head). Batches A, B, C, E, F done. **S17 done 2026-12-02:** batch D merged as #240 (`73aa0ec`, development head); user 2026-12-02: library interface diamonds stay refused; new feature `inline_array_result` silences the inline ARRAY result warning — now in `resources/dialects/twincat3.json` with the 0ca7eec pin. **S18 done 2026-12-04** (#241–#257), **S19 done 2026-12-04** (#259), R18 prerequisites #262, test codegen #265 (development `8fccf71`); review follow-ups are S20. Fork PR flow uses `gh api` REST only: open with body "x" then PATCH the body, review, fix, recheck, `gh api .../pulls/N/merge -X PUT -f merge_method=squash -f sha=<40-char>`. The fork's own `HANDOFF.md` holds its state and traps. Session scratchpad (probes, worktrees) is not durable. Manual test of S13–S19 owed. The coordination-doc scheduled check is disabled (user, 2026-12-05).
+  **S15 (S13's follow-ups):** plan, batches A–G and 4 user decisions in docs/fork-followups.md "S15"; **S15 done 2026-11-28**: A–G merged (#215–#221; development `35c4e76`). Manual test of S13–S15 owed. S16 (S15's follow-ups) **done 2026-11-29**: A–G merged (#222–#232; development `c8b84eb`); G's open list is S17 (user 2026-11-29). **S17 resumed 2026-12-01:** merged #233 (`c3a95d9`), #234, #237 (`p^` typing), #239 (its follow-up), #235 (values, ROL/ROR width, FB_init order; user 2026-12-01 ×3: an indexed target whose index a call on the right (or an FB/PROGRAM output capture) may change keeps development's value, order made explicit in C++; `1342770`), #238 (METHOD named like its FB: renamed only where its own block declares it, inherited case via a base-class cast; `7d52837`), #236 (g++ failures and checks; `d102d2a`, development head). Batches A, B, C, E, F done. **S17 done 2026-12-02:** batch D merged as #240 (`73aa0ec`, development head); user 2026-12-02: library interface diamonds stay refused; new feature `inline_array_result` silences the inline ARRAY result warning — now in `resources/dialects/twincat3.json` with the 0ca7eec pin. **S18 done 2026-12-04** (#241–#257), **S19 done 2026-12-04** (#259), R18 prerequisites #262, test codegen #265 (development `8fccf71`); review follow-ups are S20. Fork PR flow uses `gh api` REST only: open with body "x" then PATCH the body, review, fix, recheck, `gh api .../pulls/N/merge -X PUT -f merge_method=squash -f sha=<40-char>`. The fork's own `HANDOFF.md` holds its state and traps. Session scratchpad (probes, worktrees) is not durable. Manual test of S13–S19 owed. The coordination-doc scheduled check is disabled (user, 2026-12-05); the doc itself stays in use and is read at session start (user, 2026-12-23). Its rows 51 and 52 are answered (2026-12-23): the user accepted row 51, so "probe and test scratch off `/tmp`" is a new fork item in the ROADMAP Backlog, not scheduled. Its row 49 (three compiled `s21_124` test programs that never ended; asks for a FOR-termination check and a timeout on every compiled test program) has no answer in the From tab — the From tab's own row "49" is an unrelated note. The roadmap page was republished 2026-12-23 (it had been stale since about 2026-12-13). **The next release is 0.14.0, not 0.15.0 (user, 2026-12-23):** `package.json`, `package-lock.json` and the changelog heading say 0.14.0 on the docs branch; the 0.15.0 VSIX force-installed on the user's machine is newer by number, so installing a 0.14.0 build there needs `--force`; older "0.15.0" mentions below are records of those builds. **Docs pass on branch `docs/unreleased-guide-and-site` (2026-12-23, `origin/dev` `6945ad7` merged in; PR open into `dev`):** `CHANGELOG.md` gains a `## 0.14.0` section (it stopped at 0.13.0), `docs/user-guide.md`, `README.md` and `site/index.html` are corrected against the code (two settings were undocumented: `tcToolkit.compiler.strictLibraryTypes`, `tcToolkit.git.stDiffInSourceControl`), plus this line and the roadmap backlog entry; `build-site.js` builds (needs `marked@18.4.0` on `NODE_PATH`), `test_start_contributions`, `test_start_commands`, `test_mcp_connect` pass. The same branch drops "(requires TwinCAT)" from the *Update Library Definitions* command title and rewrites the start-page tile detail (`src/startPageHtml.js:32`) and the two setting descriptions (user, 2026-12-23); the site gains a hero chip and a "What's new in 0.14" button (it goes live when this reaches `main`). Left stale on purpose: "There is no unit-test framework" in `templates/build_plc_project.md:3` / `.ps1:7` (the user syncs templates by hand). **Waiting (user, 2026-12-23):** the `.library` FB_init filter fix (`src/core/libraryFormat.js:365`: keep an `FB_init` that has an input beyond `bInitRetains`/`bInCopyCode`) starts only after `fix/local-stub-declarations` merges — that branch adds a `derivable` option and a `kept(name)` filter on the same lines, and its name-only call would silently undo the fix.
 - **R17 XAE confirmation in the VS Code window: MERGED** into `dev` as PR #63 (2026-12-02 12:22 UTC). Its commits
   carried a private author email, so `dev` was rewritten (user-approved) to `45b49b2` = `1d24b5b` + #63 as one commit
   under the live.com identity, same tree. Root cause it fixes: Claude Code's VS Code chat panel advertises MCP
@@ -164,8 +260,15 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   still mentions only the client's form, not the VS Code dialog.
 - **v0.12.0 released 2026-12-02** (GitHub release `v0.12.0` with its VSIX; dev → main #65, prep #64): R16, R17, compiler at
   fork `0ca7eec`. On the VS Code Marketplace 2026-12-02 13:08 UTC via *Publish* (the user added `VSCE_PAT`); *Release* now publishes there itself. Open VSX set aside (user 2026-12-02).
-- **Last verified:** 2026-12-06 (Linux container, Node 22, g++ 13.3, compiler `95fa9e7`) — lint and typecheck exit 0,
-  `REQUIRE_FULL_SUITE=1 npm test` 162/162 FULL (compile-real, mcp-compile-real, cpp-real, gpp-real ran). On 2026-12-05,
+- **Last verified (compiler re-pin to `51b76e7`, 2026-12-22):** clean worktree lint/typecheck 0; `REQUIRE_FULL_SUITE=1 npm test` **175/175 FULL** (compile-real, mcp-compile-real, cpp-real, gpp-real ran); `test_vendored_compiler` and `test_bundled_library_order` pass; VSIX 0.15.0 rebuilt and force-installed (verified compiler `51b76e7`, 55 profile features). Earlier pin verify: (2026-12-21, `084b4177`): clean worktree lint/typecheck 0; `REQUIRE_FULL_SUITE=1 npm test` 174/174 FULL; VSIX 0.15.0 rebuilt and installed (54 profile features). Earlier pin verify: (2026-12-20): clean worktree (with our files copied over `2a382c5`) lint/typecheck 0; `test_vendored_compiler`, `test_bundled_library_order`, `compile_real`, `test_mcp_server`, `test_start_contributions`, `test_test_run_panel` (54.6 s with `-Wa,-mbig-obj`) pass; the other 168 suites of the 174-suite `REQUIRE_FULL_SUITE=1` run passed in the same worktree after `npm ci` (the initial 5 failures were the clean worktree's missing `node_modules`). VSIX `0.14.0` packaged (838 files; no `.mcp.json`, compiler `76bae40`, one dialect profile) and `code --install-extension ... --force` installed `a-abushaqra.twincat-plc-toolkit@0.14.0`. PR [#175](https://github.com/AbuShaqra/tc-toolkit/pull/175) merged as `9e36b07`; CI run `50689179326` green on Node 16, Node 20 and build (Node 24 + VSIX); VSIX 0.14.0 was rebuilt from `dev` after the CI fix and reinstalled (installed `testRunner.js` verified to carry `-Wa,-mbig-obj`). Earlier: 2026-12-15 — R29+R30 (PR #163, merge `0ea4c9c`), R31 (PR #164, merge `eab25dd`) and R32 (PR #165,
+  merge `424509f`): clean worktree `REQUIRE_FULL_SUITE=1 npm test` 170/170 FULL each time
+  (compile-real/mcp-compile-real/cpp-real/gpp-real ran), lint/typecheck 0, PR CI green (Node 16, Node 20, build);
+  real-artifact probe in the R30 entry. Earlier, 2026-12-11 (Windows 11, Node 26.14.0, g++ 16.2.0 WinLibs) — R25 phase 2 branch: lint 0,
+  typecheck 0, `REQUIRE_FULL_SUITE=1 npm test` **168/168 FULL** with the two untracked sample sidecars moved aside
+  (166/168 with them present; both failures pass without them). Earlier, 2026-12-11 (Linux container, Node 22,
+  g++ 15.2, compiler `95fa9e7`) — lint and typecheck exit 0,
+  `REQUIRE_FULL_SUITE=1 npm test` 165/165 FULL (R24; compile-real, mcp-compile-real, cpp-real, gpp-real ran). Earlier,
+  2026-12-06 (g++ 13.3): 162/162 FULL. On 2026-12-05,
   with compiler `8fccf71`, on Windows 11, Node 26, g++ 16.2.0 via WinLibs — `REQUIRE_FULL_SUITE=1 npm test` green
   (**159/159, Coverage: FULL**; compile-real, mcp-compile-real, cpp-real, gpp-real ran), `npm run typecheck` and `npm run lint`
   exit 0. Windows-only failures fixed on the way: `repoRoot` now normalizes git's forward-slash `--show-toplevel` output
@@ -212,6 +315,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   names a private repository the user wants kept out of this repo; the final tree is clean. Delete the branch after.
 
 ## Start here (next session)
+- **R25 done (PRs #140, #143)** — review + recheck done, 168/168 FULL. *Install Library…*
+  worked on the user's machine (2026-12-12). R26–R28 and the picker fixes are merged (#146–#150).
+  **S20 is done; S21 (items 107-167) and S22 (items 1-6) are done in the fork (development `76bae40`), and the toolkit is re-pinned to it in PR [#175](https://github.com/AbuShaqra/tc-toolkit/pull/175) (see "Now pinned at fork" above); roadmap S21/S22 rows updated.**
 - **MCP server, R16** (spec `docs/superpowers/specs/2026-12-01-mcp-server-design.md`). **Done 2026-12-01:** phases 1b, 1–6 merged (#54–#61; #61 = docs: CHANGELOG Unreleased, README, user guide "AI agents (MCP server)", spec Status). Not yet released. Follow-ups from the user's first test (2026-12-02), merged as #62: *Connect AI Agent…* on the Start Page ("AI agents" card) and a sparkle button in the PLC Objects title bar (the command was palette-only); `xae_build` asked with an empty elicitation form and Claude Code declined it without showing the user (cause likely, unproven) — now a one-field "Build now" form, refusals say what the client answered, and new user-scope setting `tcToolkit.mcp.confirmXaeBuild` (default on; env can only turn it on once config.json exists) skips the question. Hand check owed: an agent XAE build from Claude Code with the new form. Design, accepted races and limits live in DEVELOPMENT.md; user-facing behaviour in the guide.
   **Decisions taken by Claude, still to flag to the user:** `xae_build` unlisted off Windows but a call refused; no XAE Shell pre-check/substitution, a stall waits for the timeout; `compile`/`xae_build` name unsaved files, not refuse; clients = Claude Code user/project, Cursor, Windsurf, Claude Desktop (`--root`), Codex (line-based TOML merge); config.json holds only keys set in VS Code (gate from user scope only); entry command `node` ≥ 18 else VS Code's exe + `ELECTRON_RUN_AS_NODE`; no `onStartupFinished` (config.json written only when the extension activates); `create_project` may write into the cwd (not home / fs root). **Residual risk (documented in the guide):** an agent that can edit its client entry (`.mcp.json`) can change the launch command or set `TC_TOOLKIT_MCP_DIR` (another folder: no config.json, no unsaved-edit list, no XAE locks, gate from the env); `~/.tc-toolkit` is the user's to protect; a remote extension host's unsaved edits are invisible to a local server.
   **Hand checks owed (real VS Code / Windows):** OS trash, editor follows a drag, failed .plcproj save leaves the doc dirty, tree redraw, the prompts; VS Code reloads a clean custom-editor document on an external write; the conflict notification and diff; Connect writes each client and the client starts the server; Copilot lists "TC Toolkit" (VS Code ≥ 1.101); config.json rewritten on a setting change; one real `xae_build` run, and a VS Code XAE build refused while an agent's runs. **Found, not fixed (backlog):** `diagnostics` on a property GET accessor's declaration pane reports one line low and treats its VAR block as statements (`VAR / q : T_NOPE; / END_VAR` → `3:2 q is not declared`; compile says 2:6). Rename for agents is the first follow-up (spec non-goal). Launcher live-run checks skip on Node < 18 (CI's Node 16 leg).
@@ -319,32 +425,10 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   `projectMap.js`; `test_objects_tree_ids.js` pins 396 ids / 301 reveal chains (a required gate); suite 84/84 FULL.
   Intended fix: grouped-mode reveal chains now show the tree's own project label (86 mismatches gone). **MERGED** — PR #30 squash `d97cec3`
   into `dev` 2026-11-09 after the dev-host gate passed on Windows; the session branch was restarted from `dev`. and R3.2 full scope (7 d). Next roadmap item: R4.
-- **R2 phase 1 BUILT 2026-11-09** on `claude/focused-ptolemy-m6acaz` (pushed; no PR yet — squash-merge rule above
-  applies). What exists: Activity Bar container `twincat` (`media/twincat-activitybar.svg`) holding `twincatStart` →
-  `twincatExplorer` → `twincatLibraries` (ids unchanged, moved out of `explorer`); start page
-  (`src/startPage.js`, `src/startPageHtml.js`, `media/startPage.{js,css}`, shared name rule `media/projectName.js`);
-  commands `twincat.openStartPage/createProject/openProject/generateSt/openSettings/openGettingStarted/openRoadmap/
-  openReleaseNotes/reportIssue` (`src/commands/startCommands.js`; `generateSt` is NEW — Generate ST was webview-only);
-  recents in globalState `twincat.recentSolutions` (`src/recentProjects.js`). Create = `src/projectTemplate.js`
-  over `resources/templates/tc3.1.40{24,26}/`, GENERATED by `scripts/build-project-templates.js` (`--check` runs in
-  `test_project_template.js`); GUID inventory + derivation calls (approved by the planner 2026-11-09) in DEVELOPMENT.md
-  "Project templates". Defect found+fixed: `solutionMap.js` skipped `.tspproj` (a 4024 solution never grouped).
-  New harnesses: `test_project_template`, `test_template_diagnostics` (created projects: 0 diagnostics),
-  `test_start_contributions`, `test_start_commands`, `test_recent_projects`, `test/browser/run_start_page.js`, and a
-  start-page phase in `test/devhost/` (NOT run — Windows only).
-  **Remaining:** (1) user, Windows: create one project per version through the command, prove it opens and builds in
-  XAE 3.1.4024 / 3.1.4026 — the `.xtv` `TmcHash` is kept stale on purpose (XAE recomputes it) and is the first thing
-  to suspect if 4026 complains; (2) `node test/devhost/run.js`; (3) eyeball sidebar, welcome buttons and the start
-  page in light + dark themes; (4) phase 2 (XAE automation, decision 1) — not started, TODO in ROADMAP.md R2.
+- **R2 sidebar/start page + project creation:** shipped (PR #31, 2026-11-10); the XAE-automation phase 2 is still
+  TODO in ROADMAP R2. The `.xtv` `TmcHash` is kept stale on purpose (XAE recomputes it).
 - **Licence AGPL-3.0-or-later** since v0.11.0 (user's call 2026-11-09; ≤ 0.10.1 stay MIT): `LICENSE` is the verbatim
   gnu.org text (sha256 `0d96a4ff…abcb0`), shipped in the VSIX. Monaco keeps its MIT notice. Optional, not done: SPDX headers.
-- **R11 Marketplace publishing: our part PREPARED (2026-11-17, `claude/focused-ptolemy-m6acaz`), version 0.11.1.**
-  Gallery fields in `package.json`; `release.yml` → new `publish.yml` (per-marketplace jobs, pinned vsce 4.1.1 /
-  ovsx 1.4.0, `--skip-duplicate`, secret unset → notice; retry: "Re-run failed jobs" or *Publish* by tag —
-  DEVELOPMENT.md "Publish to the VS Code Marketplace and Open VSX"). **User's steps:** (1) repo secrets `VSCE_PAT`
-  (Azure DevOps PAT, *Marketplace → Manage*, all organisations) and `OVSX_PAT` (open-vsx.org token); (2) once:
-  `npx ovsx create-namespace a-abushaqra -p <token>` and request its ownership on open-vsx.org; (3) merge to `main`,
-  run *Release* there (not as draft/pre-release, which skip publishing).
 - **Compiler name in the UI (user ruling 2026-11-09):** the extension's UI and user-facing README name no compiler
   ("Build project", not "Check with STruC++"); `test_start_contributions.js` pins that the start page never says
   STruC++. Developer docs, ROADMAP.md and the published roadmap page may keep the name.
@@ -356,6 +440,36 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   has disconnected). The STruCpp repo has its own CLAUDE.md process rules — read them before changing it.
 
 ## Traps
+- **XAE drops a `LibraryReference` with `*` silently (user, 2026-12-12):** the latest version is spelled `newest` there; `*` is
+  for a placeholder. Our tests checked our text, not XAE. Before writing a new `.plcproj` form, have a separate XAE write one
+  and open ours (start and attach as `generate-library-signatures.ps1` does); the forms checked so are in the R25 spec.
+- **A synthetic fixture encoded a wrong format (found by the user, 2026-12-12):** R25 read "the text after `Company`" as the
+  company, but the archive's string table stores each text once: 88 of 193 real titles were wrong. Tests and both reviews
+  passed, as the test archive had the same assumption. The truth is `projectinfo` (`src/core/libraryProjectInfo.js`). Check
+  a format reader against XAE's real store first (`.claude/memory/reproduce-on-real-artifacts.md`).
+- **`gh` is installed again (2026-12-15, 2.106.1, keyring auth).** The 2026-12-11 "not installed" trap is
+  superseded: use `gh pr create --base dev --body-file <repo-relative file>`. A `/tmp/...` path is not visible to
+  the Windows `gh.exe` (it rewrites it under AppData) — keep the body in `scratch/` or pass an absolute Windows
+  path. The auto-mode classifier refuses materialising the token from `git credential fill` into the shell.
+- **Untracked sample sidecars break two local gates (2026-12-11):** `sample/.../Tests/FB_Station_Cycle.test.st`
+  and `Programs.test.st` add two Objects-tree rows and 15 TESTs, failing `test_objects_tree_ids` and
+  `test_test_run_panel` (166/168). Move them aside for a clean run and restore; CI never sees them.
+- **Uncommitted sample edits break 13 local suites (2026-12-15):** `MAIN.TcPOU` plants `fbtest : FB_List;` and the
+  `.plcproj` adds three library references (plus the untracked `library-signatures.xml` and local `_CompileInfo`/
+  `_Libraries`), so a dirty-tree run is 157/170. Never include them in a commit: CI would go red (`test_libraries`
+  expects 4 namespaces, gets 7). Gate in a clean worktree (`git worktree add --detach`, junction `node_modules`).
+- **S20 items merged with no reviewer pass (found 2026-12-08):** the fork's rule (user 2026-12-03, fork HANDOFF "How
+  work is done here") wants an independent reviewer agent per finished task; no S20 PR from #300 to #430 records one.
+  The first reviewer run (item 92) found three bugs the gate missed, one a silent wrong value. Your call 2026-12-08:
+  no retroactive review; from item 92 on, a reviewer runs before the gate and its result goes in the PR's "Review".
+- **Two full fork suites at once flake (2026-12-08):** a gate run beside an agent's full `npx vitest run` took 2444 s
+  (vs ~1300 s) and `tests/cli/cli-test-nested-return.test.ts` hit its 120 s spawn timeout with empty output (items
+  29–31's gate; passed on rerun). Tell agents to finish their full run before a gate starts, or rerun the failure
+  alone before treating it as real.
+- **A merge commit pushed without its checks (2026-12-07):** `typecheck && build && tests; git commit && git push`
+  in one shell line committed and pushed a fork merge (item 25, `1d60b1e`) that failed typecheck — the `;` ran the
+  commit after the `&&` chain stopped. Fixed with a follow-up commit. Chain the commit and push with `&&` too, or
+  run them as a separate call after reading the checks.
 - **Every `.stlib` on `-L` is compiled into every test run (2026-12-08):** used or not, so one bad library breaks all
   tests and each adds build time (12 stub packs: +1.5 s). Pass only what a project references (R23 does), and
   build-check a new library with a trivial `--test` run, not only `--compile-lib` (which never runs g++).
@@ -372,7 +486,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   branch; another session merged its own work into `dev` and republished `docs/roadmap.html` from `dev`, which
   silently dropped the first session's cards from the live page (items 57 and 58 until v402). The Artifact
   publish refuses a stale write only from the session that is behind. Before publishing, `git merge origin/dev`;
-  keep record commits flowing into `dev` (a records PR) rather than letting them pile up on a branch.
+  keep record commits flowing into `dev` (a records PR) rather than letting them pile up on a branch. Again
+  2026-12-12: the live page matched `1a62bdf` (S20 item 100), which only open PR #136 held. Before publishing, compare
+  the live file's SHA-256 (`list_files`) with `git show <commit>:docs/roadmap.html` over `git log --all`.
 - **Recording the IDE demo in code-server (2026-12-07):** (1) starting code-server was refused by this harness's
   auto-mode check until the user approved it on a card — ask first; (2) a fresh Playwright context lands in
   Restricted Mode (workspace trust is kept in the browser) and the extension never activates: use a persistent
@@ -460,7 +576,9 @@ environment traps".
 
 ## Working agreement
 Implementation is delegated to the **`implementer`** agent; the main conversation owns architecture/planning/review/
-commits. **Verify every agent claim** (several haven't survived checking); agents run in parallel only with strictly
+commits. **Every finished task gets an independent reviewer agent before its gate and PR** (user ruling 2026-12-11;
+CLAUDE.md "Independent review"), with the result in the PR's **Review** section. **Verify every agent claim**
+(several haven't survived checking); agents run in parallel only with strictly
 disjoint file ownership, and never run `git stash`/`checkout`/`reset` while another agent has uncommitted work
 in the tree (2026-11-09: one stashed to count old-code failures; harmless only because the other's work was
 already committed); `package.json`/`HANDOFF.md` stay centrally owned. **Verify your own claims too** — three

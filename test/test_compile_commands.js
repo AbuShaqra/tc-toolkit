@@ -207,6 +207,8 @@ let gppVersionAnswer = (_p) => null;
 let gppReadyGate = Promise.resolve();
 let gppReadyCalls = 0;
 const compile = registerCompileCommands(context, { provider, getProjectMap: projectMap, onSettingsChanged: () => { settingsChanged++; }, spawn: fake.spawn,
+    // R30 B4: the installed-store pre-gather would read this machine's stores; the test skips it.
+    installedLibraries: async () => null,
     fillGppPath: () => { gppFills++; return Promise.resolve(null); },
     gppReady: () => { gppReadyCalls++; return gppReadyGate; },
     // g++ is looked for only where the test says (the R13 block sets the path setting).
@@ -541,9 +543,9 @@ const settle = () => new Promise(r => setTimeout(r, 10));
         const summaryText = (calls.errors[0] || { m: '' }).m;
         assert(result.ok === true && result.errors === 1 && result.filteredLibraryDiagnostics === 1,
             `LIBRARY: an error on a library name is filtered and counted, the user's own error stays (${result.errors}/${result.filteredLibraryDiagnostics})`);
-        assert(/1 error\(s\) on library symbols with no declaration available were not shown/.test(summaryText) &&
+        assert(/1 error\(s\) on library symbols with no declaration available were not shown: SynLib\./.test(summaryText) &&
             /Run "TC Toolkit: Update Library Definitions" to check calls into libraries too\./.test(summaryText),
-            `LIBRARY: the summary shows the count, and — with no signatures dump — the hint (${summaryText})`);
+            `LIBRARY: the summary names the suppressed symbol, and — with no signatures dump — the hint (${summaryText})`);
         calls.errors.length = 0;
         answers.message.push(undefined);
         await run('twincat.compileProject');

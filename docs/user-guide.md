@@ -10,7 +10,8 @@ projects. The [README](../README.md) gives the short overview, install steps and
 - [TC Toolkit sidebar and start page](#tc-toolkit-sidebar-and-start-page)
 - [Create a new TwinCAT project](#create-a-new-twincat-project)
 - [PLC Objects explorer](#plc-objects-explorer)
-- [PLC Libraries explorer](#plc-libraries-explorer)
+- [PLC Libraries explorer](#plc-libraries-explorer): [add a library reference](#add-a-library-reference),
+  [install a library](#install-a-library)
 - [Update Library Definitions](#update-library-definitions)
 - [Structured Text language support](#structured-text-language-support)
 - [Generate ST](#generate-st)
@@ -228,36 +229,121 @@ Right-click a row for:
   );
   ```
 - **Copy Namespace** / **Copy Qualified Name**.
+- **Change Library Version…** (on a library) — use another installed version, or `*` for the latest one. Only the
+  version in the project's `.plcproj` changes (a pinned library's `*` is written `newest`, as XAE does), also where the project overrides a placeholder's version. Reload the project in XAE if it is open there.
+- **Remove Library Reference…** (on a library) — the reverse of *Add Library Reference…*: after a modal confirmation
+  naming the project and reference, removes its `PlaceholderReference`/`LibraryReference` block, a matching
+  `PlaceholderResolution` override and an `ItemGroup` left empty from the `.plcproj`, byte-preserving elsewhere.
+  Reload the project in XAE if it is open there.
+
+After a library is added or its version changed, the message offers **Update Library Definitions**, since the
+definitions on this machine may no longer match. *Don't show again* turns the offer off; the setting
+`tcToolkit.libraries.suggestUpdateDefinitions` turns it back on.
 
 **A library with no local data** (a fresh clone has no `_Libraries` folder or `.tmc`) shows the
 definitions from its unit-test stub pack, when there is one (see [Library stubs](#library-stubs)): its
-row says **stub**, and its tooltip says where the definitions come from. They are written from the public
-documentation, not read from the library, and may leave out an input or output whose type the pack lacks.
-A library with local data always shows that instead. `tcToolkit.tests.libraryStubs` set to `off` turns
-this off too.
+row says **stub**, and its tooltip says where the definitions come from. There is one stub per library, for one
+version of it: a row that says **stub for 3.3.75.0** means the stub describes that version while your project uses
+another one, or the latest installed. (A pack made from the public documentation alone does not say its version.)
+They are declarations without any code, and may leave out an input or output whose type the pack lacks.
+`tcToolkit.tests.libraryStubs` set to `off` turns this off too.
+
+**A library known only in part** (the `.tmc` from a build lists just the types your project uses) gets what is
+missing from its stub pack: its row says **part stub**, each added type says **stub**, and a type that only gained
+rows says **part stub**, with **stub** on each added row. A stub never replaces a definition that is known. After
+[Update Library Definitions](#update-library-definitions), the types and parameters come from the signatures
+dump (XAE's export, or the installed `.library` archive's declarations), and the stub adds only what it leaves out:
+struct fields, enum values, methods and properties. Your local definitions show at once; the stubs follow when they
+are downloaded.
+
+![PLC Libraries on the sample project: each library row ends in part stub, three of them with the stub's library version](images/plc-libraries-stub.png)
 
 The view re-indexes itself when the `.plcproj` changes, so a library added in TwinCAT appears without
 a reload.
 
+### Add a library reference
+
+**Add Library Reference…** in the Libraries view title menu (also in the Command Palette) lists the
+libraries installed on this machine and writes the chosen one into a project's `.plcproj` — the two
+reference forms XAE writes: a `PlaceholderReference` that resolves to the latest installed version,
+or a `LibraryReference` pinned to one exact version. Libraries the project already references are not offered.
+
+1. **The library.** The list is grouped by vendor, Beckhoff's first and the compiler's own system libraries
+   last. Each library is one row: its name, its installed version or versions (newest first) and a short
+   description. Type to filter by any of these.
+2. **The version.** `*` uses the latest installed version when the project is built; or pick one installed
+   version to pin it.
+3. **The namespace,** filled in from the library and editable. Some, mostly system libraries, declare none, and you type it.
+
+Installed libraries come from XAE's installed-libraries (Managed Libraries) folder, plus every folder in
+`tcToolkit.libraries.repositoryFolders`. When `tcToolkit.libraries.managedLibrariesPath` is empty on
+Windows, every existing folder among the ProgramData default, its 3.1 variant,
+`%TwinCAT3Dir%\Components\Plc\Managed Libraries`, the `Lib` repository folder and a bounded search under
+`%ProgramData%\Beckhoff\TwinCAT` is used (a machine with 4024 and 4026 has both stores, and a project may
+use libraries from either). If none exists — or the configured folder cannot be read — the command says
+XAE's installed-libraries folder could not be found, lists the paths it used or tried, and points at
+`tcToolkit.libraries.managedLibrariesPath`. On other platforms the store must be configured. A configured
+folder that holds no archives says so. A library's details come from the `projectinfo` file XAE keeps beside
+it; an archive without one (copied into a folder of your own) may show less. If TwinCAT XAE is open, reload the project there to see the
+new reference. Adding a reference never installs a library.
+
+The same operation is available to an AI agent as `add_library_reference` (see
+[Library tools](#library-tools)); `remove_library_reference` removes a reference the same way.
+
+### Install a library
+
+**Install Library…** in the Libraries view title menu (also in the Command Palette) offers the stub-pack
+libraries this machine does not have installed yet and installs the chosen one with Beckhoff's package
+manager, `tcpkg`. It lists the same pack catalogue as [Library tools](#library-tools), refreshed when the
+command runs in download mode (falling back to the cached copy offline) so newly released packs are included,
+hides the libraries the installed-library store already holds, and shows each one's category. When the pack's
+docs name the package that installs a library, that package is used. When they do not, the command searches your feeds
+with the read-only, non-elevated `tcpkg list <library> --as-json` and offers the matches; only when the
+search finds nothing does it show that command and ask for the package name.
+
+It checks that TwinCAT XAE is closed first (and keeps asking with **Retry** / **Cancel** while it is
+open), then shows a modal with the exact command: nothing runs without **Run**. The terminal runs a
+non-elevated PowerShell that starts `tcpkg` elevated in its own visible console — accept the Windows admin
+prompt — so its output and outcome stay in front of you. Your credentials and package feeds are never asked
+for or stored: `tcpkg` uses your own setup, and a missing feed is reported with `tcpkg`'s own message. `-y`
+is passed by default (it suppresses `tcpkg`'s own confirmation, because the modal already asked); change it
+in `tcToolkit.libraries.tcpkgInstallArgs` if your `tcpkg` version needs something else. For a TF product
+package the picker row and the confirmation say engineering installs need no licence, while running the
+product on a target may need one.
+
+When `tcpkg` exits, the installed-library store is read again. If the library is now there, a notification
+offers **Add Reference…** (the command above). If it is not, the exit code is shown and you can try
+**Add Library Reference…** after XAE has refreshed. Engineering installs work without a licence; running
+the product on a target may need one. `tcpkg` is a Windows tool; elsewhere the command says so and
+changes nothing.
+
 ## Update Library Definitions
 
-> ### ⚠️ Requires a TwinCAT XAE installation
+> ### ⚠️ TwinCAT XAE is needed only when a library is not an installed `.library` archive
 >
-> It drives your installed TwinCAT once to export data that exists nowhere else on disk. On a
-> machine without TwinCAT the command says so and changes nothing — the editor, the explorers, the
-> language support and *Build Project* keep working offline.
+> Libraries installed as `.library` archives are read directly by the toolkit: a project that
+> references only those updates its definitions offline, with no TwinCAT. For any referenced library
+> installed as a compiled archive (or not installed as a `.library` archive), the command drives your
+> installed TwinCAT once to export what only it holds. On a machine without TwinCAT it says so and
+> changes nothing — the editor, the explorers, the language support and *Build Project* keep working
+> offline.
 
 The toolbar button at the top of the Libraries view enriches what the toolkit knows about your
 libraries: **function parameter and return signatures, the inputs/outputs of function blocks your
-project has not used yet, and global constants** — none of which can be read from the library files
-themselves. Only TwinCAT can export them, so this one command drives your installed TwinCAT once to
-dump them into a `library-signatures.xml` in the workspace, which the extension then indexes offline.
+project has not used yet, and global constants**. For libraries installed as `.library` archives the
+declarations are ST text in the archive itself, so the command reads them directly (functions, function
+blocks, interfaces, type names and global lists, including enumerations); for the others — compiled
+archives such as `.compiled-library-ge33` — only TwinCAT can export them, so the command drives your
+installed TwinCAT once to dump them into a `library-signatures.xml` in the workspace, which the
+extension then indexes offline. If every referenced library is an installed `.library` archive, no shell
+is started and no shell prompt appears.
 
-It asks **which XAE Shell to use, 32-bit or 64-bit**, every time. That is not a formality: a library's
-signatures can differ between the two — visualisation libraries especially — so pick the one your
-project is built with. If you always use the same one, set `tcToolkit.libraryDefinitions.shell` and the
-prompt goes away. If a shell is installed somewhere unusual, put its path in `tcToolkit.xaeShell.path4026`
-(64-bit) or `tcToolkit.xaeShell.path4024` (32-bit): a configured path that exists is the one that is driven.
+When TwinCAT is needed it asks **which XAE Shell to use, 32-bit or 64-bit**, every time. That is not a
+formality: a library's signatures can differ between the two — visualisation libraries especially — so
+pick the one your project is built with. If you always use the same one, set
+`tcToolkit.libraryDefinitions.shell` and the prompt goes away. If a shell is installed somewhere unusual,
+put its path in `tcToolkit.xaeShell.path4026` (64-bit) or `tcToolkit.xaeShell.path4024` (32-bit): a
+configured path that exists is the one that is driven.
 
 ![The Settings editor filtered to xaeShell.path: the XAE Shell paths for TwinCAT 3.1.4024 (32-bit) and 3.1.4026 (64-bit), with example values](images/settings-xae.png)
 
@@ -279,8 +365,12 @@ unsaved work. It briefly opens a TwinCAT window while it runs (about a minute).
   named parameters (including `FB_init` arguments at a declaration), struct fields inside a structured
   initializer, standard types and keywords, the standard function/FB library (`TON`, `ADR`,
   `INT_TO_BYTE`, …), snippets for common constructs (`IF`, `CASE`, `FOR`, …) — and the symbols of the
-  project's referenced libraries, both globally and behind their namespace (`Tc2_Standard.▮`).
-- **Diagnostics** catch unbalanced blocks (`IF`/`END_IF`, `CASE`, `FOR`, `WHILE`, `REPEAT`),
+  project's referenced libraries, behind their namespace (`Tc2_Standard.▮`) and without it (`FB_Iot` offers
+  `FB_IotFunctions_Message`): types where a type belongs, functions and enums in code, below your own names.
+  Only the libraries in the project's `.plcproj` count; one this machine has no definitions for is completed
+  from its [stub pack](#library-stubs).
+- **Diagnostics** know the same library names, so a type or function of a referenced library is not reported as
+  undeclared, also when only its stub pack describes it. They catch unbalanced blocks (`IF`/`END_IF`, `CASE`, `FOR`, `WHILE`, `REPEAT`),
   undeclared identifiers, and type errors: member access against a resolved type (`fb.NoSuchField`),
   named call arguments (`fb(badParam := …)`) and clear assignment mismatches (`anInt := aStruct`).
   They understand pragmas (`{attribute …}`, `{region}`), direct I/O addresses (`AT %I*`), typed and
@@ -341,10 +431,17 @@ It can also write the project as C++ and compile that with g++ — both off by d
 - The project's **compiler defines** (the *Compiler defines* field of the PLC project's Compile settings,
   `NAME` or `NAME := 'value'`, comma-separated) are passed on, so `{IF defined(NAME)}` and
   `{IF hasvalue(NAME, 'value')}` blocks are checked the way they build — for the *Debug* configuration
-  on *TwinCAT RT (x64)* when the `.plcproj` gives defines per configuration. Values are passed exactly, numbers
+  on *TwinCAT RT (x64)* when the `.plcproj` gives defines per configuration. Defines in the solution's
+  System Manager / variant configuration (`_Config/PLC/*.xti`) are read too: the active `CompilerDefines`,
+  the active variant's `<Defines>`, and — when *Implicit* is enabled — the active variant and group names.
+  Values are passed exactly, numbers
   included, and a define never becomes a variable, so a global constant of the same name still compiles. An
   object's own compiler defines (set in that object's properties) apply inside that object only, on top of
-  the project's. An entry that cannot be used is listed in the *TC Toolkit Compile* output.
+  the project's. An entry that cannot be used is listed in the *TC Toolkit Compile* output. If a
+  `{IF hasvalue(NAME, 'value')}` test names a define that is not set anywhere, the run reports that once at
+  the pragma instead of the cascade of undeclared-variable errors from the branch it skipped.
+
+  ![Build Project on MAIN with a define that is set nowhere: one warning at the pragma, in the pane and in the Problems panel](images/define-hint.png)
 
 **The compiler ships with the extension** — there is nothing to build or download. It runs as a
 separate process under **Node.js 22 or newer**, which the command finds by itself: `node` on your
@@ -362,7 +459,10 @@ no library code and no library documentation — into the run's temporary folder
 nothing is stored or sent anywhere. Library calls are then checked like your own (argument and parameter
 names, types). Where a library symbol has no usable declaration (no signatures yet, a type the compiler
 does not support), an "undeclared" error about that symbol is not shown; the summary says how many were
-left out. Without the signatures only types are checked, and the summary suggests running *Update Library
+left out. A type written behind a library or type-system namespace that your machine cannot verify (for example
+`GLOBAL.TcEventEntry` on a PC without that library's data) is shown as an Information note, not an error, because
+TwinCAT may resolve it where the library is installed; `tcToolkit.compiler.strictLibraryTypes` makes it an error.
+Without the signatures only types are checked, and the summary suggests running *Update Library
 Definitions*. The built-in diagnostics remain the conservative check. To use a different build of the compiler, point
 `tcToolkit.compiler.path` at its command-line file (`.cjs`). The compiler is free software under the GNU
 GPL v3; its licence, source link and third-party notices are in `resources/compiler/` and
@@ -611,7 +711,8 @@ is looking at from the first file it opens, instead of re-deriving the format �
 builds a solution through the Automation Interface (no IDE window, no `devenv` CLI), picks the XAE Shell
 that matches the project's saved TwinCAT version, and reports pass/fail as an exit code — plus a
 double-click `.bat` wrapper, a full argument reference in `build_plc_project.md`, and COM-free unit tests
-for the version logic. There is no unit-test framework for Structured Text, so a compile *is* the test.
+for the version logic. It tells an agent whether the project builds in XAE; [unit tests](#unit-tests) check
+what the code does.
 
 With the [MCP server](#ai-agents-mcp-server) connected, an agent can put both into your project itself
 (its `install_agent_guide` and `install_build_script` tools); the server also offers the agent the same
@@ -676,7 +777,7 @@ resources. Its tools:
 | Group | Tools | What they do |
 |-------|-------|--------------|
 | Read and navigate | `list_projects`, `list_objects`, `read_object`, `find_symbol`, `references`, `hover` | List the PLC projects and their object trees; read a component's declaration and implementation with the editor's pane line numbers; find where a project symbol is declared and every use of it. |
-| Check | `diagnostics`, `compile` | The language checks the editor shows (advisory), and the bundled compiler's full language check of a project — the same check as **Build Project**, without C++ or g++. Both check the files **as saved on disk**. |
+| Check | `diagnostics`, `compile` | The language checks the editor shows (advisory; without the library stubs, so a library this machine has no data for is reported as unknown here), and the bundled compiler's full language check of a project — the same check as **Build Project**, without C++ or g++. Both check the files **as saved on disk**. |
 | Tests | `write_test`, `list_tests`, `run_tests` | Create or replace a sidecar `*.test.st` file, list a project's test cases, or compile the project and run them with g++. `write_test`/`list_tests` never add anything to the `.plcproj`; `run_tests` is **off unless you allow it** (below). |
 | Review diffs | `list_st_changes`, `st_diff` | The repository's changed TwinCAT objects, and one object's Structured Text on two sides (HEAD/a revision/the index vs the working tree), with XML metadata stripped — the same view as **Compare with Git (ST)**. Read-only. |
 | Write | `write_object`, `create_object`, `create_member`, `create_folder`, `delete` | Replace a declaration or implementation; create function blocks, programs, functions, interfaces, GVLs and structures, methods, properties (Get and/or Set) and actions, physical and virtual folders; delete any of them. |
@@ -700,24 +801,54 @@ file. Each write says what it changed, and `write_object` returns the file's lan
   running machine; `xae_build` only builds.
 - **Generate C++ or build with g++** — `compile` is the language check only.
 - **Edit anything but Structured Text objects**: no visualizations, task configurations, `.tsproj` or
-  I/O, no library references, and no implementation in a language other than Structured Text. The
-  `.plcproj` changes only as a side effect of a create or delete.
+  I/O, and no implementation in a language other than Structured Text. The `.plcproj` changes only as a
+  side effect of a create or delete, or through the two library reference tools (see
+  [Library tools](#library-tools)).
 - **Move or copy objects** — create and delete only.
 
 ### Library tools
 
-The server has a set of tools that read the same cached [library stub packs](#library-stubs) the unit tests use,
-so an agent can look up a vendor library while it writes PLC code. They work offline, like the rest of the server.
+The server has seven library tools: five read the public [library stub packs](#library-stubs) the unit tests also
+use, so an agent can look up a vendor library while it writes PLC code, one adds an installed library to a
+project and one removes a reference. None of them needs a project open except `add_library_reference` and
+`remove_library_reference`; `suggest_libraries` only reads the
+project when there is one, to mark which libraries your `.plcproj` already references.
+
+The packs are downloaded on demand into the same cache (`~/.tc-toolkit/library-stubs`) and checked against the
+index's SHA-256 when they are downloaded. Already-generated local stub packs from installed `.library` archives
+not in the public index are listed too, each with its automatic description and symbols. A pack's
+`<Lib>.docs.json` supplies the one-line library description, the
+public page and each symbol's folder, kind, owner, summary and link. For a pack that has docs, only that small file
+is fetched to search, so a lookup does not download every `.stlib`; a pack without docs (an older pack, or a cache
+from before the docs existed) has its `.stlib` downloaded when it is searched instead. Packs published before the
+docs existed still work: names, folders, kinds and declarations then come from the `.stlib`'s manifest and shipped
+Structured Text, and the answer says descriptions and links are not available.
 
 | Tool | What it answers |
 |------|-----------------|
 | `list_libraries` | The libraries, filtered by category or keyword, each with a one-line description and its dependencies. |
 | `find_library_symbol` | Which library declares a block, type, interface or global, and in which folder (DUT, GVL, ITF or POU). |
 | `get_library` | A library's description and its contents, grouped by folder. |
-| `get_library_symbol` | One symbol's full declaration (inputs, outputs, types and defaults) and a link to the vendor's public documentation. |
-| `suggest_libraries` | Libraries ranked for a task such as "read a drive parameter over SoE", each marked as already referenced by your `.plcproj` or still to be added in XAE's Library Manager. |
+| `get_library_symbol` | One symbol's full declaration (inputs, outputs, types and defaults), the library version it describes where the stub pack says, and a link to the vendor's public documentation. |
+| `suggest_libraries` | Libraries ranked for a task such as "read a drive parameter over SoE", each marked as already referenced by your `.plcproj`, installed and still to add in XAE's Library Manager, or not installed (the installed state is unknown where the store cannot be read). A not-installed library's line also carries the `tcpkg install` command (or the `tcpkg list` term when its package is unknown) when `tcpkg` is located; otherwise a note says to set `tcToolkit.libraries.tcpkgPath`. |
+| `add_library_reference` | Adds an installed library to a project's `.plcproj` — an unpinned reference, or one pinned to an installed version — with the namespace. Installed libraries only; it never installs anything and never runs `tcpkg`. |
+| `remove_library_reference` | Removes a library reference from a project's `.plcproj` (its Include, title, placeholder or namespace): the reference block, a matching `PlaceholderResolution` override and an `ItemGroup` left empty. |
 
-Every answer says it comes from a stub: the declaration only, with no behaviour.
+Every answer about a library's contents says it comes from a stub: the declaration only, with no behaviour.
+
+When `suggest_libraries` names a library that is not installed, it prints the `tcpkg` command that would
+install it when `tcpkg` is located (otherwise a note says to set `tcToolkit.libraries.tcpkgPath`); an agent
+must show you that command and never run it — only **Install Library…** runs `tcpkg`, after your
+confirmation.
+
+The stub-pack tools follow the same settings as unit tests: `tcToolkit.tests.libraryStubs` (`download` by default;
+`off` uses only what is already cached) and `tcToolkit.tests.libraryStubsFolder` (a folder of `.stlib` files).
+`add_library_reference` and `suggest_libraries` read the installed-library settings instead:
+`tcToolkit.libraries.managedLibrariesPath` and `tcToolkit.libraries.repositoryFolders`.
+`suggest_libraries` also reads `tcToolkit.libraries.tcpkgPath` and `tcToolkit.libraries.tcpkgInstallArgs`
+for the install command it prints (it never runs it). The stub-pack tools are
+read-only, and the only file they write is the pack cache; `add_library_reference` and `remove_library_reference`
+write the `.plcproj` reference and refuse while that file has unsaved edits in the editor. Offline, the cached index and packs are used with a note.
 
 ### Safety
 
@@ -930,8 +1061,9 @@ END_TEST
 The Test Explorer lists each file and its TEST cases. Running them exports the project's objects to a
 temporary folder, compiles them with the compiler bundled in the extension (Node.js 22+ is required) and
 builds the generated C++ with g++. Set `tcToolkit.tests.gppPath` if g++ is not on `PATH`, and
-`tcToolkit.tests.timeoutMs` (default 30000) or `tcToolkit.tests.enabled` as needed. A failing assertion jumps
-to its line in the test file; compiler messages appear in the **TC Toolkit Tests** output. **TC Toolkit: Run All
+`tcToolkit.tests.timeoutMs` (default 120000) or `tcToolkit.tests.enabled` as needed. A failing assertion jumps
+to its line in the test file; compiler messages appear in the **TC Toolkit Tests** output, and VS Code's **Test
+Results** panel shows the run too, with a line per test and a summary. **TC Toolkit: Run All
 Unit Tests** runs every project's tests, and **Run Unit Test File** (editor title and context menus of a
 `*.test.st` file) runs one file.
 
@@ -939,8 +1071,8 @@ Unit Tests** runs every project's tests, and **Run Unit Test File** (editor titl
 
 Code that uses a vendor library block (`AXIS_REF`, `MC_Power`, `F_GetSystemTime` …) only compiles in a test run
 when that library's declarations are present, and on a PC without TwinCAT they are not. **Stub packs** fill that
-gap: a pack declares one library's types, function blocks, functions and interfaces, named as its public
-documentation names them, with empty bodies. A stub block does nothing and keeps its outputs' initial values; a
+gap: a pack declares one library's types, function blocks, functions and interfaces, named as the library
+names them, with empty bodies. A stub block does nothing and keeps its outputs' initial values; a
 stub function returns its type's default value. So you can test your own logic around library calls, but not what
 the library itself would do.
 
@@ -951,7 +1083,27 @@ How a test run uses them:
   [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs), one compiled `.stlib` per library. They are
   downloaded once into `~/.tc-toolkit/library-stubs`, each file is checked against the release's SHA-256, they
   are refreshed at most once a day, and they are used from the cache when you are offline.
-- The **TC Toolkit Tests** output names the packs a run used.
+- A referenced library the public packs do not carry, installed on this machine as a `.library` archive (the
+  library's source file), gets a **local stub pack** generated from its declarations by the bundled compiler and
+  kept in the local stubs library (`~/.tc-toolkit/library-stubs/local/<Library>/`). It is regenerated when the
+  installed archive changes, when a pack it depends on was replaced by another version and when an update of
+  TC Toolkit generates more declarations, and it is used like any pack by the view, completion, diagnostics and test runs.
+  The archive's documentation comments are extracted too and written beside the pack as `<Library>.docs.json`,
+  so the MCP library tools show each symbol's summary and an automatic one-line library description (the
+  installed `projectinfo` description when there is one, otherwise a generated summary of the declarations).
+  Already-generated local packs are listed by the MCP library tools with that description (old docs missing it
+  are repaired from the existing `.stlib` and archive without recompiling), without generating local stubs for
+  every installed `.library` archive when the catalogue opens. The pack's `<Library>.local.json`
+  sidecar and its `.docs.json` carry a notice that it was generated locally from the installed library, holds
+  declarations only,
+  is not affiliated with or endorsed by Beckhoff Automation, grants no license to the underlying declarations,
+  and is for local compilation and unit tests on a PC only (not for a real controller or redistribution without
+  checking the vendor library's terms). Libraries installed only as compiled archives are not read this way.
+- While packs or a local stub are being fetched, the status bar shows a spinner naming what is being fetched — the
+  pack index, each pack in turn, or a local stub being prepared; it disappears as soon as that run has what it
+  needs (a cached run never shows it).
+- The **TC Toolkit Tests** output names the packs a run used, and the ones that describe another version of the
+  library than the project pins.
 
 For example, a function block that switches a drive on through `MC_Power` (from `Tc2_MC2`) can be tested on its
 own. The test reads the stub instance's input to check what your code asked for:
@@ -973,22 +1125,30 @@ reports ready.
 **Settings.** Set `tcToolkit.tests.libraryStubs` to `off` to use no packs, or `tcToolkit.tests.libraryStubsFolder`
 to a folder of your own `.stlib` files to use those instead. The **PLC Libraries** view also shows a pack's
 definitions for a library your machine has no local data for (see
-[PLC Libraries explorer](#plc-libraries-explorer)).
+[PLC Libraries explorer](#plc-libraries-explorer)), and completion and the diagnostics use them too; `off` turns
+all of it off.
 
 **Limits.** A block input or output whose type a pack lacks is left out of it, so a test that sets it fails to
-compile with a clear error rather than running wrongly. *Compile Project* does not use the packs: it keeps the
-exact declarations it builds from the libraries installed on your machine. The stub packs are not made by or
+compile with a clear error rather than running wrongly. *Build Project* takes no declaration from the packs: it
+keeps the exact declarations it builds from the libraries installed on your machine, and reads the packs already
+downloaded only to recognise a library's names (it never downloads one). The stub packs are not made by or
 affiliated with Beckhoff, and are for tests on a PC only.
 
 ## Compare TwinCAT XML as ST
 
-Right-click a TwinCAT object (or use its editor title buttons) to open **Compare with Git (ST)**,
-**Compare with Index (ST)** or **Compare with Revision (ST)**. The diff shows only the ST: XML declarations,
+**Compare with Git (ST)**, **Compare with Index (ST)** and **Compare with Revision (ST)…** are in the Command
+Palette; an open object's editor title has the Git and Revision ones, and a TwinCAT file's context menu in VS
+Code's Explorer has Git and Index; the context menu of a TwinCAT file open as text has all three. The diff shows
+only the ST: XML declarations,
 `Id`, GUIDs, `LineIds`, timestamps and other metadata that changes without a code change are stripped, while
 TwinCAT spellings such as `REFERENCE TO` and `REF=` are kept. The **TC Toolkit ST changes** Source Control view
 lists the repository's changed objects and opens the same diff. A renamed object (`git mv`) is compared with its
 old path, so only its header line differs. A new (untracked) object's original side, and a deleted object's working
 side, holds one line saying so (`// (not in HEAD)`).
+
+A TwinCAT object clicked in Source Control (**Changes**, **Staged Changes**) or in the Timeline opens as the same
+ST diff in place of VS Code's diff of the XML. This needs no Git filter; turn
+`tcToolkit.git.stDiffInSourceControl` off to see the XML diff.
 
 ![Compare with Git (ST) on FB_Cylinder: the committed ST on the left, the working copy on the right, with an added variable and an early return highlighted](images/st-diff.png)
 
@@ -1012,7 +1172,7 @@ old entry is removed from your `settings.json`.
 | `tcToolkit.diagnostics.callArguments` | `true` | Flag named call arguments that aren't parameters of the callee. |
 | `tcToolkit.diagnostics.declarationTypes` | `false` | Flag declarations with an unknown type. Off by default — types from unreadable `.compiled-library-v3` archives are invisible to the indexer, so this can report false positives in projects that use them. |
 | `tcToolkit.diagnostics.typeCompatibility` | `true` | Flag assignments whose value type is clearly incompatible with the target. |
-| `tcToolkit.libraryDefinitions.shell` | `ask` | Which XAE Shell **Update Library Definitions** drives: `ask`, `x64` or `x86`. Signatures can differ between the two, so it asks by default. |
+| `tcToolkit.libraryDefinitions.shell` | `ask` | Which XAE Shell **Update Library Definitions** drives when a referenced library needs XAE (not an installed `.library` archive): `ask`, `x64` or `x86`. Signatures can differ between the two, so it asks by default. |
 | `tcToolkit.startPage.recentProjectsShown` | `2` | How many recent TwinCAT solutions the start page lists (1 to 10). When more are remembered, a **Show all** tile expands the list. |
 | `tcToolkit.xaeShell.path4024` | *(detected)* | Full path to `TcXaeShell.exe` of the XAE Shell for TwinCAT 3.1.4024 (the 32-bit shell). Empty = not found. |
 | `tcToolkit.xaeShell.path4026` | *(detected)* | Full path to `TcXaeShell.exe` of the XAE Shell for TwinCAT 3.1.4026 (the 64-bit shell). Empty = not found. |
@@ -1021,12 +1181,19 @@ old entry is removed from your `settings.json`.
 | `tcToolkit.compiler.generateCpp` | `false` | **Generate C++**: after a check with no errors, write the project as C++ into `CPP_Files/` next to its `.plcproj`. Turning it off also turns off the g++ build. Also in the editor's Actions menu. |
 | `tcToolkit.compiler.buildWithGpp` | `false` | **Build with g++**: also compile that C++ with g++ (a compile check; errors in the Problems panel). Turning it on also turns on *Generate C++*. Also in the editor's Actions menu. |
 | `tcToolkit.compiler.gppPath` | *(detected)* | Full path to `g++` (`g++.exe` on Windows). Empty = `g++` on `PATH`, then the usual Windows install folders; filled with the one found when the build is turned on, never overwritten. Per machine. |
+| `tcToolkit.compiler.strictLibraryTypes` | `false` | Report a type name behind a library or type-system namespace that this machine cannot verify (for example `GLOBAL.TcEventEntry` without the library's data) as an error. Off = an Information note, and the build stays error-free. Applies to **Build Project** and the editor's syntax check. |
 | `tcToolkit.tests.enabled` | `true` | List and run sidecar `*.test.st` files in the Test Explorer. Off hides them without touching the files. |
-| `tcToolkit.tests.timeoutMs` | `30000` | Timeout for one project's test run (compile, build and execute). |
+| `tcToolkit.tests.timeoutMs` | `120000` | Timeout for one project's test run (compile, build and execute). |
 | `tcToolkit.tests.gppPath` | *(empty)* | Full path to the `g++` that runs the tests. Empty = `tcToolkit.compiler.gppPath`, else `g++` on `PATH`. Per machine. |
 | `tcToolkit.tests.libraryStubs` | `download` | `download` loads a stub pack for each library the project references (downloaded once into `~/.tc-toolkit/library-stubs`); `off` loads none. See [Library stubs](#library-stubs). |
 | `tcToolkit.tests.libraryStubsFolder` | *(empty)* | A folder of your own `.stlib` files to use in test runs instead of the downloaded packs. Every `.stlib` in it is compiled into each test run. Per machine. |
+| `tcToolkit.libraries.managedLibrariesPath` | *(empty)* | XAE's installed-libraries (Managed Libraries) folder, read by **Add Library Reference…**. Empty = every existing folder auto-detected on Windows (the ProgramData default and its 3.1 variant, `%TwinCAT3Dir%\Components\Plc\Managed Libraries`, the `Lib` repository folder, then a bounded search); elsewhere set it. Per machine. |
+| `tcToolkit.libraries.repositoryFolders` | `[]` | Extra folders of installed `.library` / `.compiled-library` archives, read by **Add Library Reference…** in addition to the managed store. Per machine. |
+| `tcToolkit.libraries.suggestUpdateDefinitions` | `true` | Offer **Update Library Definitions** in the message after a library is added or its version changed (Windows). *Don't show again* in that message sets it to `false`. Per user. |
+| `tcToolkit.libraries.tcpkgPath` | *(empty)* | Path of Beckhoff's package manager (`tcpkg`), read by **Install Library…**. Empty = the confirmed `C:\Program Files\Beckhoff\TcPkg\TcPkg.exe`, then `TcPkg.exe` / `tcpkg.exe` on `PATH`. Per machine. |
+| `tcToolkit.libraries.tcpkgInstallArgs` | `["-y"]` | Extra arguments for `tcpkg install`; `-y` suppresses `tcpkg`'s own confirmation because the command already asked you. Add the flags your `tcpkg` version needs. Per machine. |
 | `tcToolkit.git.stDiff` | `manual` | `on`/`off` enable or remove the ST filter from plain `git diff` in every repository in the workspace; `manual` leaves it to the **Enable/Disable ST diffs in Git** commands. The filter writes the untracked `.git/info/attributes` and local `diff.tcst.*` Git config. |
+| `tcToolkit.git.stDiffInSourceControl` | `true` | Open a TwinCAT object's Source Control diff (Changes, Staged Changes, Timeline) as Structured Text on both sides. Needs no Git filter. Off = VS Code's own diff of the XML. |
 | `tcToolkit.xaeBuild.showWindow` | `false` | **Show the XAE window**: show the XAE Shell window for the whole *Build through XAE* instead of building headless. The window is always shown during activation, so a licence or download dialog can be answered, and it stays visible after an XAE version switch. Also in the editor's Actions menu. |
 | `tcToolkit.xaeBuild.configuration` | `Release` | The solution configuration *Build through XAE* builds. |
 | `tcToolkit.xaeBuild.platform` | `TwinCAT RT (x64)` | The solution platform it builds (activating onto a user-mode runtime needs its `TwinCAT OS (...)` platform). |
@@ -1080,19 +1247,34 @@ never flagged. Four sources on disk feed the index, and each contributes somethi
   actually uses — fields, enum values, function-block inputs and outputs, and each FB's or interface's
   **methods** with their parameters and return type, inherited ones included;
 - the **`.plcproj`**, which gives the library list and the namespaces;
-- TwinCAT's **browse cache**, which lists the method and property *names* of every referenced
-  library's function blocks and interfaces — including ones the project has not used, which the `.tmc`
-  never mentions. Names only, with no signatures, so where the two overlap the `.tmc` wins and a
-  browse-cache-only method is shown as a bare name rather than a fabricated `()`.
+- TwinCAT's **browse cache**, the contents list it keeps for every library *installed on this PC*, from any
+  vendor. It names the library's function blocks, functions, interfaces and data types, and the methods and
+  properties of its blocks and interfaces, including ones the project has not used. An installed library
+  therefore completes, after its namespace and without it, and passes the syntax check with no export, no build
+  and no stub pack. Names only: the list holds no inputs, outputs, parameters or types, so those complete only
+  once another source knows them, and a method it alone names is shown without a fabricated `()`. Where a library has a list,
+  only the names it declares are offered after the namespace; its enum values and constants are known to the
+  syntax check from the archive installed beside the list (not from a `.compiled-library-v3`, which cannot be read:
+  write such a value with its type, `E_Mode.eAuto`). The list of
+  the version the project references is used when that one is installed, else the newest.
 
 A fifth, optional source is the `library-signatures.xml` produced by **Update Library Definitions**
 (above): function signatures, FB inputs/outputs and global constants for *every* referenced library,
 including ones the project has not used yet. Where it overlaps the `.tmc`, the `.tmc` wins — only it
 carries struct fields, enum values and methods.
 
+What none of these know comes last from the library's [stub pack](#library-stubs): whole libraries on a machine
+without them, and otherwise only the gaps. A stub makes names known and completes them; it never causes an error,
+because it may describe another version than yours.
+
+TwinCAT's own type-system namespaces (`GLOBAL` and the rest of the `Tc3_GlobalTypes_*` family) are not library
+references in the `.plcproj`; they are known without one, so `GLOBAL.TcEventEntry` is read as a qualified type.
+
 One consequence is worth knowing: `.compiled-library-v3` archives use an opaque format that cannot be
-read, so libraries shipping only in that form (the `VisuElems` family, for instance) contribute no
-symbols. That causes no false error — unknown simply stays unflagged.
+read, so nothing comes from the archive of a library shipping only in that form (the `VisuElems` family, for
+instance); its names then come from the other sources: the `.tmc` for what the project uses, the browse cache,
+**Update Library Definitions**, or a stub pack. That causes no
+false error — unknown simply stays unflagged.
 
 ## Known limitations
 
@@ -1102,16 +1284,15 @@ symbols. That causes no false error — unknown simply stays unflagged.
 - **Library ACTIONs are not completable** (methods, properties, fields and I/O are). The `.tmc` does
   not export them, so e.g. `AXIS_REF.ReadStatus` is unknown to completion. It is never flagged either.
 - A library type is only known once the project **uses** it: the `.tmc` exports what the project
-  resolves, so an unused library's types appear only if you run **Update Library Definitions**.
-- **Member completion stops after one hop**: `axis.Status.▮` offers nothing, because a member's type
-  is only indexed when the document itself names it.
+  resolves, so an unused library's types come from TwinCAT's browse cache when the library is installed on this
+  PC (names only), from its [stub pack](#library-stubs), or from **Update Library Definitions**.
 - The inline **references peek** only shows occurrences in the active component's visible panes — a
   constraint of the split-pane editor. Cross-file and cross-component usages appear in the **PLC
   References** panel instead.
 - **Build and activate through XAE** does not do remote targets, building a single PLC project of a
   multi-project solution, or writing routes (see [its section](#build-and-activate-through-xae)).
 - Through the **MCP server** an agent cannot rename, activate, go online, generate C++ or edit anything but
-  Structured Text objects, and its deletes are permanent (see [what an agent cannot do](#what-an-agent-cannot-do)).
+  Structured Text objects and library references, and its deletes are permanent (see [what an agent cannot do](#what-an-agent-cannot-do)).
 - The MCP server's **unsaved-edit protection does not reach a remote window** (WSL, SSH or a dev container;
   see [Remote windows](#remote-windows)):
   the extension then runs on the remote machine, with its own home folder and process ids, so a server on

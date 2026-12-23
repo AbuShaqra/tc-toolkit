@@ -48,6 +48,7 @@ const {
     readBrowserCacheDoc
 } = require('./parseCache');
 const { readLibraryReferences, collectPlcProjFiles } = require('./plcprojRefs');
+const { addKnownLibraryNamespace, clearKnownLibraryNamespaces, globalTypesNamespace } = require('./libraries');
 const log = require('./log');
 const { createArchiveStore } = require('./archiveStore');
 
@@ -127,7 +128,16 @@ function createLibraryRegistry() {
         typeSystemEnumValues: new Set(),
         browserCacheNamespaceTypes: new Map(),
         browserCacheNamespaceMembers: new Map(),
-        nestedNamespaceSymbols: new Map()
+        nestedNamespaceSymbols: new Map(),
+        exportedLibraries: new Set(),
+        // Roadmap R30's evidence gate: true once a signature dump was read for this project. A
+        // `.tmc` is NOT evidence (amended 2026-12-15): it exports the types the project used at the
+        // last XAE build, so a type added since would become a false error. Without a dump, an
+        // unknown namespace head is Information, never an error.
+        signatureEvidence: false,
+        // The stub packs' layer (libraryStubs.js applyLibraryStubs): {types, namespaces, symbols, enumValues},
+        // read only where the maps above have nothing better. Kept apart so the catalog never reports it as local.
+        stubs: null
     };
 }
 
@@ -491,8 +501,11 @@ function harvestArchiveFile(filePath) {
 /**
  * @typedef {Object} LibraryType
  * @property {string} name Type name, in the `.tmc`'s spelling.
- * @property {'struct'|'fb'|'enum'|'opaque'|'function'|'interface'|'gvl'} kind What the `.tmc` block
- *           (or the signatures dump) describes. `'interface'` and `'gvl'` come only from signatures.
+ * @property {'struct'|'fb'|'enum'|'opaque'|'function'|'interface'|'gvl'|'pou'} kind What the `.tmc` block
+ *           (or the signatures dump) describes. `'interface'` and `'gvl'` come only from signatures;
+ *           `'pou'` (a function or a function block, not known which) only from a contents list.
+ * @property {boolean} [contents] Known from the installed library's contents list only (names, no types): any
+ *           other source that describes the type says more.
  * @property {string} [namespace] Owning library namespace, in the .plcproj's spelling ('' if none).
  * @property {LibraryMember[]} members Fields / call parameters / enum members. Empty for 'opaque'.
  * @property {LibraryMethod[]} [methods] Methods of an FB or interface (from the `.tmc`, with parameters;
@@ -832,16 +845,19 @@ function parseIncludeTriple(include) {
  * @param {string} resolution Raw `<DefaultResolution>` text ('' when the element has none).
  * @param {string} namespace The declared namespace, in the .plcproj's spelling.
  * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @param {string} [override] The project's own resolution of the placeholder, which decides instead of
+ *   `resolution`; '' for one that cannot be read, whose version is then not known.
  */
-function addCatalogEntry(kind, include, resolution, namespace, index) {
+function addCatalogEntry(kind, include, resolution, namespace, index, override) {
     const fromInclude = parseIncludeTriple(include);
     // DefaultResolution is the vendor's own naming and therefore wins; the Include is the fallback
     // (a pinned LibraryReference has no DefaultResolution at all).
-    const resolved = resolution ? parseDefaultResolution(resolution) : { title: '', version: '', company: '' };
+    const text = override || resolution;
+    const resolved = text ? parseDefaultResolution(text) : { title: '', version: '', company: '' };
     ensureLibraryRegistry(index).libraryCatalog.set(`${kind}|${include}|${namespace}`, {
         include: String(include || '').trim(),
         title: resolved.title || fromInclude.title || namespace,
-        version: resolved.version || fromInclude.version || '',
+        version: override === '' ? '' : resolved.version || fromInclude.version || '',
         company: resolved.company || fromInclude.company || '',
         namespace: namespace,
         kind: kind
@@ -870,7 +886,7 @@ function isInternalLibraryName(name) {
  * *before* the archives and the `.tmc` are harvested. Both are honest about what is actually known: a
  * library with no readable archive and no `.tmc` types reports 0 and `[]` rather than a guess.
  * @param {Object} [index] The project's symbol index. Omit for the default registry.
- * @returns {Array<LibraryCatalogEntry & {symbolCount: number, types: LibraryType[]}>} Sorted by
+ * @returns {Array<LibraryCatalogEntry & {exported: boolean, symbolCount: number, types: LibraryType[]}>} Sorted by
  *          namespace, case-insensitively (Structured Text is case-insensitive).
  */
 function getLibraryCatalog(index) {
@@ -881,6 +897,11 @@ function getLibraryCatalog(index) {
         company: entry.company,
         namespace: entry.namespace,
         kind: entry.kind,
+        // True once *Update Library Definitions* has exported this library: the list of its types, and its
+        // functions' and function blocks' parameters, are then complete (the dump has no struct fields, enum
+        // values or methods), which limits what a stub may add (src/core/stubCatalog.js).
+        exported: [entry.namespace, entry.title, entry.include].some(name =>
+            libRegistryFor(index).exportedLibraries.has(String(name || '').split(',')[0].trim().toLowerCase())),
         symbolCount: getNamespaceSymbols(entry.namespace, index).length,
         // Copied, not shared: the catalog crosses a JSON-RPC boundary, and the registry's own type
         // objects must never be mutable from outside it.
@@ -968,10 +989,20 @@ function indexLibraryTitles(rootDir, index) {
             if (block.include) addLibraryTitle(block.include.split(',')[0], namespace, index);
             // `<DefaultResolution>Recipe Management, * (System)</DefaultResolution>` — likewise.
             if (block.resolution) addLibraryTitle(block.resolution.split(',')[0], namespace, index);
+            // R30 B2: a referenced library's title may still be one of the virtual global-types family.
+            for (const candidate of [namespace, String(block.include || '').split(',')[0], String(block.resolution || '').split(',')[0]]) {
+                const virtual = globalTypesNamespace(candidate);
+                if (virtual) addKnownLibraryNamespace(virtual, index);
+            }
 
             // The same three strings, kept whole this time: the "PLC Libraries" view shows the
             // library → namespace mapping, and this block is where all of it is already parsed.
-            addCatalogEntry(block.kind, block.include, block.resolution, namespace, index);
+            addCatalogEntry(block.kind, block.include, block.resolution, namespace, index, block.override);
+        }
+        // Last, and only a title no reference of its own claims: it would make that one ambiguous.
+        for (const block of blocks) {
+            const title = block.namespace && block.override ? block.override.split(',')[0] : '';
+            if (title && !reg.libraryTitles.has(normalizeTitle(title))) addLibraryTitle(title, block.namespace, index);
         }
     }
     return reg.namespaceNames.size;
@@ -1083,10 +1114,12 @@ function collectArchives(dirPath, out) {
  * namespace map is an *addition*, never a filter.
  * @param {string} rootDir Absolute folder path.
  * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @param {string[]} [filesOut] Receives the archive paths this walk found, so a caller that also
+ *   needs the titles (libraryDecls.js) reuses this walk instead of a second one.
  * @returns {{archives: number, failed: number, mapped: number, symbols: number, ms: number}}
  *          Indexing statistics; `mapped` counts the archives attributed to a namespace.
  */
-function indexLibrarySymbols(rootDir, index) {
+function indexLibrarySymbols(rootDir, index, filesOut) {
     const started = Date.now();
     const stats = { archives: 0, failed: 0, mapped: 0, symbols: 0, ms: 0 };
     if (!rootDir || !fs.existsSync(rootDir)) return stats;
@@ -1096,6 +1129,7 @@ function indexLibrarySymbols(rootDir, index) {
 
     const files = [];
     collectArchives(rootDir, files);
+    if (Array.isArray(filesOut)) filesOut.push(...files);
 
     for (const file of files) {
         // The harvest caches stay MODULE GLOBALS, shared across every project's registry — see their
@@ -1108,6 +1142,12 @@ function indexLibrarySymbols(rootDir, index) {
         stats.archives++;
         const namespace = archiveNamespace(file, index);
         if (namespace) stats.mapped++;
+        // R30 B2: a `Tc3_GlobalTypes_MC.compiled-library` under `_Libraries` names its virtual
+        // namespace even though no `.plcproj` references it.
+        for (const title of [path.basename(file).replace(LIBRARY_EXT, ''), path.basename(path.dirname(path.dirname(file)))]) {
+            const virtual = globalTypesNamespace(title);
+            if (virtual) addKnownLibraryNamespace(virtual, index);
+        }
         for (const name of names) {
             const key = name.toLowerCase();
             if (!reg.librarySymbols.has(key)) reg.librarySymbols.set(key, name);
@@ -1158,8 +1198,8 @@ const TMC_ARRAY_DIM = /<LBound>(-?\d+)<\/LBound>\s*<Elements>(\d+)<\/Elements>/g
 /** A member's `ItemType` property — present on FB call parameters, absent on struct fields. */
 const TMC_ITEM_TYPE = /<Name>ItemType<\/Name>\s*<Value>([^<]+)<\/Value>/;
 
-/** An enum member: `<EnumInfo><Text>OP</Text><Enum>8</Enum></EnumInfo>`. */
-const TMC_ENUM_TEXT = /<EnumInfo>\s*<Text>([^<]*)<\/Text>/g;
+/** An enum member: `<EnumInfo><Text>OP</Text><Enum>8</Enum></EnumInfo>`; the name may be a CDATA section. */
+const TMC_ENUM_TEXT = /<EnumInfo>\s*<Text>\s*(?:<!\[CDATA\[)?([^<\]]*)(?:\]\]>)?\s*<\/Text>/g;
 
 /**
  * A method of a function block or interface. `<Method>` blocks do not nest, so a non-greedy body is
@@ -1391,6 +1431,14 @@ function indexTypeSystem(rootDir, index, listing) {
             continue; // unreadable: contribute nothing rather than guess
         }
         stats.files++;
+        // Every `Namespace="…"` attribute names a namespace the type system proves exists, whether or
+        // not the `.plcproj` references it. Registered in the type-system registry only (never the one
+        // completion reads), so `MC_Type` behind `MC.` is not reported as an undeclared head. A `.tmc`
+        // is NOT complete evidence (R30 amended): it exports only the types used at the last build.
+        const namesAttrXml = xml.replace(/<Comment>[\s\S]*?<\/Comment>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+        let nsAttr;
+        const nsAttrRegex = /\bNamespace\s*=\s*"([^"]*)"/g;
+        while ((nsAttr = nsAttrRegex.exec(namesAttrXml)) !== null) addKnownLibraryNamespace(nsAttr[1], index);
         const blocks = xml.match(/<DataType>[\s\S]*?<\/DataType>/g) || [];
         for (const block of blocks) {
             const type = parseTmcDataType(block, index);
@@ -1477,7 +1525,18 @@ function attributeTmcType(attrs, name, index) {
  */
 function getLibraryType(name, index) {
     if (!name) return undefined;
-    return libRegistryFor(index).typeSystemTypes.get(String(name).toLowerCase());
+    return effectiveType(libRegistryFor(index), String(name).toLowerCase());
+}
+
+/**
+ * One type by lower-cased name: the stub layer's record where there is one (it is the local record with its
+ * gaps filled, or a type nothing local describes), else the local one.
+ * @param {Object} reg
+ * @param {string} key
+ * @returns {LibraryType|undefined}
+ */
+function effectiveType(reg, key) {
+    return (reg.stubs && reg.stubs.types.get(key)) || reg.typeSystemTypes.get(key);
 }
 
 /**
@@ -1491,7 +1550,23 @@ function getLibraryType(name, index) {
  */
 function isTypeSystemEnumValue(name, index) {
     if (!name) return false;
-    return libRegistryFor(index).typeSystemEnumValues.has(String(name).toLowerCase());
+    const reg = libRegistryFor(index);
+    const key = String(name).toLowerCase();
+    return reg.typeSystemEnumValues.has(key) || !!(reg.stubs && reg.stubs.enumValues.has(key));
+}
+
+/**
+ * Whether a complete namespace list was indexed for this project (roadmap R30 C): a signature dump
+ * was read. Only then may the syntax check call an unknown namespace head an error; without it, a
+ * machine without XAE has no proof, and the head is Information (R30 D). A `.tmc` is deliberately
+ * NOT evidence (amended 2026-12-15): it is a build-time export of the types used then, so a type
+ * added after the last XAE build would otherwise become a false error. Stub packs do not count
+ * either: one pack describes one library, not the namespaces of the machine.
+ * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @returns {boolean}
+ */
+function hasLibraryEvidence(index) {
+    return libRegistryFor(index).signatureEvidence === true;
 }
 
 /**
@@ -1511,9 +1586,67 @@ function isTypeSystemEnumValue(name, index) {
  */
 function getLibraryTypeNode(name, index) {
     if (!name) return null;
-    const info = libRegistryFor(index).typeSystemTypes.get(String(name).toLowerCase());
+    const info = effectiveType(libRegistryFor(index), String(name).toLowerCase());
     if (!info) return null;
     return makeLibraryNode(info.name || name, info);
+}
+
+/**
+ * Whether the symbol index holds a NON-external node of `name` — a project DUT or POU, case-insensitively.
+ * The registry's `typeSystemTypes` also lists project DUTs, so a qualified lookup must not take one of them
+ * for a library type (the bare fallback in completion/namedParams makes the same `external` test).
+ * @param {Object|undefined} index
+ * @param {string} name
+ * @returns {boolean}
+ */
+function projectNodeInIndex(index, name) {
+    if (!index || !name) return false;
+    const lower = String(name).toLowerCase();
+    return Object.keys(index).some((key) => key.toLowerCase() === lower && index[key] && !index[key].external);
+}
+
+/**
+ * The node of a library type written with its namespace (`Tc2_MC2.MC_Power`), from that library's own record:
+ * two referenced libraries may declare one name, and the bare lookup knows only one of them. Not registered.
+ * @param {string} typePath `Namespace.Name`; of a longer path, the last two parts.
+ * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @returns {Object|null} null when the path is not that, or the library does not describe the name.
+ */
+function getQualifiedLibraryNode(typePath, index) {
+    const parts = String(typePath || '').toLowerCase().split('.').slice(-2);
+    if (parts.length !== 2) return null;
+    const reg = libRegistryFor(index);
+    const stubs = reg.stubs && reg.stubs.namespaces.get(parts[0]);
+    const stub = stubs && stubs.get(parts[1]);
+    // A real type the `.tmc` gives without a namespace is reachable bare only. When a virtual pack's
+    // placeholder (R33) is all that is filed for the qualified spelling, the structured real record
+    // wins; a stub bucket or a type-system record that exists is still preferred (it carries more,
+    // and an opaque bare name is exactly what a stub fills). A project DUT shares that table with
+    // `namespace:''` too, so it must never answer under a namespace: the symbol index owns the name.
+    const real = reg.typeSystemTypes.get(parts[1]);
+    const realBare = real && !real.namespace && real.kind !== 'opaque' && real.contents !== true
+        && !projectNodeInIndex(index, parts[1]);
+    const info = stub
+        || (reg.typeSystemNamespaces.get(parts[0]) || []).find(t => t.name.toLowerCase() === parts[1])
+        || (realBare ? real : null);
+    if (!info) return null;
+    // The `.tmc` often gives a type without its namespace; it then says more than the list's bare names.
+    const bare = info.contents ? reg.typeSystemTypes.get(parts[1]) : null;
+    if (!bare || bare.namespace || bare.kind === 'opaque') return makeLibraryNode(info.name, info);
+    return makeLibraryNode(info.name, { ...bare, methods: bare.methods && bare.methods.length > 0 ? bare.methods : info.methods, properties: info.properties });
+}
+
+/**
+ * What the stub layer adds to one library namespace: types nothing local describes, and local ones with their
+ * gaps filled.
+ * @param {string} namespace Namespace, any casing.
+ * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @returns {LibraryType[]}
+ */
+function getStubNamespaceTypes(namespace, index) {
+    const { stubs } = libRegistryFor(index);
+    const bucket = stubs && namespace ? stubs.namespaces.get(String(namespace).toLowerCase()) : null;
+    return bucket ? Array.from(bucket.values()) : [];
 }
 
 /**
@@ -1673,12 +1806,21 @@ function mergeSignatureRecords(records, index) {
     };
     const reg = ensureLibraryRegistry(index);
 
+    // R30 B2: a `Tc3_GlobalTypes_*` title names a namespace TwinCAT provides virtually. Registered
+    // per LIBRARY, not per type record, so one holding only functions or FBs still registers.
+    for (const title of records.libraries || []) {
+        const virtual = globalTypesNamespace(title);
+        if (virtual) addKnownLibraryNamespace(virtual, index);
+    }
     for (const record of records.types) {
         // toRegistryTypes can only fill `namespace` with the library's TITLE — that is all the XML
         // carries. Translate it to the real ST namespace before anything is attributed, or the types
         // land under a key ("TwinCat Dynamic Collections") that nothing ever looks up and the Libraries
         // view shows an empty library.
+        // By title as well: a title two references share maps to no namespace (see getLibraryCatalog's `exported`).
+        if (record.namespace) reg.exportedLibraries.add(record.namespace.toLowerCase());
         record.namespace = namespaceForLibraryTitle(record.namespace, index);
+        if (record.namespace) reg.exportedLibraries.add(record.namespace.toLowerCase());
 
         const key = record.name.toLowerCase();
         const existing = reg.typeSystemTypes.get(key);
@@ -1784,6 +1926,8 @@ function indexLibrarySignatures(rootDir, index, listing) {
         const records = signatureRecordsFor(file);
         if (!records) continue; // unreadable dump: contribute nothing rather than guess
         stats.files++;
+        // R30 C: a dump is a complete namespace list, so an unknown head can be proved wrong.
+        ensureLibraryRegistry(index).signatureEvidence = true;
         const one = mergeSignatureRecords(records, index);
         stats.functions += one.functions;
         stats.functionBlocks += one.functionBlocks;
@@ -1804,15 +1948,21 @@ function indexLibrarySignatures(rootDir, index, listing) {
  * only methods are added, as bare names. Purely additive; every enriched node stays `external: true`, so
  * nothing here can license a diagnostic.
  *
- * Must run AFTER indexLibrarySignatures: it enriches types already filed under a namespace (the tree only
- * shows those) and never introduces new ones. Mutates the registry's own type objects in place, which
+ * A library XAE has not exported (`exportedLibraries`) also gets every type this list names and nothing else
+ * describes: an installed library then completes and is known to the syntax check with no export, no build and no
+ * stub pack. A function and a function block look alike in the list, so one that cannot be told is filed as
+ * `pou` (known by name only). The archive installed beside the list gives the names the list lacks (an enum's
+ * values, global constants), for the syntax check only.
+ *
+ * Must run AFTER indexLibrarySignatures: whatever the signatures or the `.tmc` filed wins. Mutates the registry's own type objects in place, which
  * getLibraryCatalog then copies across the JSON-RPC boundary.
  * @param {string} rootDir Absolute workspace folder — its `.plcproj` library references (already in
  *        libraryCatalog) decide which browsercaches are read.
  * @param {Object} [index] The project's symbol index. Omit for the default registry.
+ * @param {string[]} [stores] The installed-library stores, for a test; default: this machine's.
  * @returns {{libraries: number, types: number, methods: number, properties: number, ms: number}}
  */
-function indexBrowserCache(rootDir, index) {
+function indexBrowserCache(rootDir, index, stores) {
     const started = Date.now();
     const stats = { libraries: 0, types: 0, methods: 0, properties: 0, ms: 0 };
     if (!rootDir || !fs.existsSync(rootDir)) { stats.ms = Date.now() - started; return stats; }
@@ -1821,7 +1971,7 @@ function indexBrowserCache(rootDir, index) {
     for (const entry of reg.libraryCatalog.values()) {
         if (!entry.namespace) continue;
         // The .plcproj gives a library three spellings; any may be its Managed Libraries folder name.
-        const bcFile = findBrowserCacheFile(entry.company, [entry.title, entry.include, entry.namespace]);
+        const bcFile = findBrowserCacheFile(entry.company, [entry.title, entry.include, entry.namespace], entry.version, stores);
         if (!bcFile) continue;
         // Cached across projects, and NOT cloned: everything this function keeps out of `parsed` is
         // freshly constructed, so nothing it stores can alias the shared document (parseCache.js).
@@ -1846,6 +1996,13 @@ function indexBrowserCache(rootDir, index) {
         // A name that is also a type in its own right is NOT member-only — ActStop is a member,
         // MC_Power is both listed and declared. Resolve the overlap in favour of the type.
         for (const key of topLevel.keys()) memberNames.delete(key);
+
+        const exported = [entry.namespace, entry.title].some((n) => reg.exportedLibraries.has(String(n || '').toLowerCase()));
+        if (!exported) addBrowserCacheTypes(parsed, entry.namespace, index);
+        for (const name of installedArchiveNames(bcFile)) {
+            const key = name.toLowerCase();
+            if (!reg.librarySymbols.has(key)) reg.librarySymbols.set(key, name);
+        }
 
         const nsTypes = getTypeSystemNamespaceTypes(entry.namespace, index);
         if (nsTypes.length === 0) continue;
@@ -1882,6 +2039,39 @@ function indexBrowserCache(rootDir, index) {
 
     stats.ms = Date.now() - started;
     return stats;
+}
+
+/**
+ * The names in the library archive installed beside a browsercache; none for the unreadable `-v3` form.
+ * @param {string} browserCacheFile
+ * @returns {string[]}
+ */
+function installedArchiveNames(browserCacheFile) {
+    const dir = path.dirname(browserCacheFile);
+    let files;
+    try { files = fs.readdirSync(dir); } catch { return []; }
+    return files.filter((f) => LIBRARY_EXT.test(f)).flatMap((f) => harvestArchiveFile(path.join(dir, f)) || []);
+}
+
+/**
+ * Files what a browsercache names and the registry lacks: types under the namespace, variable lists as names.
+ * Every record is made here, so nothing aliases the shared parsed document. Members are added by the caller.
+ * @param {Map<string, import('./browserCache').BrowserCacheType>} parsed
+ * @param {string} namespace
+ * @param {Object} [index]
+ */
+function addBrowserCacheTypes(parsed, namespace, index) {
+    const reg = ensureLibraryRegistry(index);
+    const known = new Set(getTypeSystemNamespaceTypes(namespace, index).map((t) => t.name.toLowerCase()));
+    for (const [key, type] of parsed) {
+        if (!reg.librarySymbols.has(key)) reg.librarySymbols.set(key, type.name);
+        addNamespaceSymbol(namespace, type.name, index);
+        if (type.kind === 'gvl' || known.has(key)) continue;
+        /** @type {LibraryType} */
+        const record = { name: type.name, kind: type.kind === 'dut' ? 'opaque' : type.kind, namespace, members: [], contents: true };
+        pushNamespaceType(record, index);
+        if (!reg.typeSystemTypes.has(key)) reg.typeSystemTypes.set(key, record);
+    }
 }
 
 /**
@@ -2063,7 +2253,7 @@ const IDENTIFIER_SCAN = /[A-Za-z_][A-Za-z0-9_]*/g;
  * @returns {Object} Symbol index node.
  */
 function makeLibraryNode(name, info) {
-    const structured = info && info.kind !== 'opaque';
+    const structured = info && info.kind !== 'opaque' && info.kind !== 'pou';
     return {
         name: name,
         type: 'LIBRARY',
@@ -2093,7 +2283,8 @@ function makeLibraryNode(name, info) {
         methods: structured && info.methods
             ? info.methods.map(m => ({ name: m.name, returnType: m.returnType, variables: m.params }))
             : [],
-        properties: [],
+        // Names only, with no type: the type of an unknown property stays unknown.
+        properties: structured && info.properties ? info.properties.map(p => ({ name: p.name, type: '' })) : [],
         actions: []
     };
 }
@@ -2128,7 +2319,8 @@ function registerLibrarySymbolNodes(index, code) {
     // register against a real-but-unindexed symbol index) working unchanged.
     if (!index || !code) return 0;
     const reg = libRegistryFor(index);
-    if (reg.librarySymbols.size === 0) return 0;
+    const stubSymbols = reg.stubs ? reg.stubs.symbols : new Map();
+    if (reg.librarySymbols.size === 0 && stubSymbols.size === 0) return 0;
 
     // Names already in the index, compared case-insensitively: a real project symbol must never be
     // shadowed by a same-named library symbol, whatever its casing.
@@ -2142,9 +2334,9 @@ function registerLibrarySymbolNodes(index, code) {
         const lower = m[0].toLowerCase();
         if (seen.has(lower) || known.has(lower)) continue;
         seen.add(lower);
-        const real = reg.librarySymbols.get(lower);
+        const real = reg.librarySymbols.get(lower) || stubSymbols.get(lower);
         if (!real) continue;
-        index[real] = makeLibraryNode(real, reg.typeSystemTypes.get(lower));
+        index[real] = makeLibraryNode(real, effectiveType(reg, lower));
         known.add(lower);
         added++;
     }
@@ -2172,7 +2364,10 @@ function clearLibrarySymbols(index) {
     reg.namespaceListCache.clear();
     reg.typeSystemTypes.clear();
     reg.typeSystemNamespaces.clear();
+    reg.exportedLibraries.clear();
     reg.typeSystemEnumValues.clear();
+    reg.signatureEvidence = false;
+    clearKnownLibraryNamespaces(index);
     reg.browserCacheNamespaceTypes.clear();
     reg.browserCacheNamespaceMembers.clear();
     reg.nestedNamespaceSymbols.clear();
@@ -2193,6 +2388,7 @@ module.exports = {
     // ZIP / string-table primitives (exported for the harness)
     readZipEntries,
     readZipEntryData,
+    readVarint,
     parseStringTable,
     harvestArchive,
     // The one entry point for reading an archive off disk: content-identity cached (see its
@@ -2232,12 +2428,17 @@ module.exports = {
     namespaceForLibraryTitle,
     getLibraryType,
     isTypeSystemEnumValue,
+    hasLibraryEvidence,
     getTypeSystemNamespaceTypes,
+    getStubNamespaceTypes,
+    libRegistryFor,
+    ensureLibraryRegistry,
     getBrowserCacheNamespaceTypes,
     isBrowserCacheMemberName,
     getNestedNamespaceSymbols,
     findInstalledLibraryArchive,
     getLibraryTypeNode,
+    getQualifiedLibraryNode,
     // symbol index integration
     registerLibrarySymbolNodes
 };

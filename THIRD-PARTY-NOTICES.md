@@ -37,7 +37,7 @@ Monaco bundles further components under `media/monaco-editor/vs/`:
 - Location: `resources/compiler/` (`compiler.cjs`, `libs/`), run as a separate Node.js process —
   never loaded into the extension; and its C++ runtime headers, `resources/compiler/include/`, which
   only the optional g++ build of generated C++ reads (they are passed to g++, never loaded either)
-- Version: 0.7.0, built from commit `95fa9e716dcd7dffe576701417afe074957ed564` of
+- Version: 0.7.0, built from commit `51b76e7ffa4a8a987ba6dcd47cdbc7d97adbfc3b` of
   https://github.com/AbuShaqra/STruCpp (a fork of https://github.com/Autonomy-Logic/STruCpp)
 - Copyright © 2025 Autonomy® and contributors (see `resources/compiler/COPYING.RUNTIME`)
 - License: GNU General Public License version 3 (GPL-3.0-only) — full text at
@@ -47,9 +47,8 @@ Monaco bundles further components under `media/monaco-editor/vs/`:
   (`include/*.hpp`) and the two libraries are GPL-3.0-only WITH the STruC++ Runtime Library
   Exception, as `COPYING` lists them: C++ generated from your program may include them without
   your program becoming GPL-licensed
-- Corresponding source: the commit above —
-  https://github.com/AbuShaqra/STruCpp/tree/95fa9e716dcd7dffe576701417afe074957ed564 — with the
-  build command and a checksum of every file in
+- Corresponding source: https://github.com/AbuShaqra/STruCpp/tree/51b76e7ffa4a8a987ba6dcd47cdbc7d97adbfc3b
+  with the build command and a checksum of every file in
   [`resources/compiler/SOURCE.md`](resources/compiler/SOURCE.md)
 
 `compiler.cjs` is a single-file bundle that contains:

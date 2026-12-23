@@ -12,13 +12,15 @@ const {
     getNamespaceSymbols,
     getLibraryNamespaceNames,
     getTypeSystemNamespaceTypes,
+    getStubNamespaceTypes,
     getBrowserCacheNamespaceTypes,
     isBrowserCacheMemberName,
     getNestedNamespaceSymbols,
     getLibraryTypeNode
 } = require('../libsymbols');
 const { walkExtendsChain, resolvePathType, isCallParamScope } = require('../features/core');
-const { scopeLabel } = require('./namedParams');
+const { scopeLabel, nodeOfType } = require('./namedParams');
+const { LIB_KIND_ITEM, LIB_INTERNAL_NAME, ARCHIVE_NOISE } = require('./libraryKinds');
 
 // sortText prefix for a library symbol the `.tmc` knows to be a real top-level type. A namespace's
 // string table cannot tell a type from an internal member name, so `Tc2_MC2.▮` is a mix of both;
@@ -43,14 +45,6 @@ const LIB_BC_TYPE_SORT_PREFIX = '1_';
  * 'zz_' is the only shape that lands last under both.
  */
 const LIB_MEMBER_SORT_PREFIX = 'zz_';
-
-/** LSP CompletionItemKind per `.tmc` type kind (Class / Struct / Enum / Interface). */
-const LIB_KIND_ITEM = {
-    fb: { kind: 7, label: 'Function Block' },
-    struct: { kind: 22, label: 'Struct' },
-    enum: { kind: 13, label: 'Enum' },
-    interface: { kind: 8, label: 'Interface' }
-};
 
 /**
  * The symbols of one library namespace — the answer to `Tc2_MC2.▮`.
@@ -79,9 +73,10 @@ const LIB_KIND_ITEM = {
  *   3. names the browsercache knows only as a METHOD or PROPERTY of some type in the library
  *      (`Tc2_MC2.ActStop`) — not writable in this position, so they sink.
  *
- * Nothing is dropped, at any tier. The browsercache covers only libraries installed on this
- * machine and the `.tmc` only appears after a build, so both are evidence of presence, never of
- * absence — filtering on either would hide real types on the machines that lack them.
+ * **Where the library's browsercache was read, only what some source declares is offered** (tiers 0 and 1, and
+ * the stub pack): it is the library's complete contents list, so the rest of the string table is enum values,
+ * variable names, keywords and folders (365 of 460 names for a library of 95; user, 2026-12-12). Without one,
+ * nothing is dropped but ARCHIVE_NOISE: the `.tmc` is evidence of presence, never of absence.
  * @param {string} namespace The head of the dotted path under the caret.
  * @param {Object} [index] The project's symbol index — its library registry. Omit for the default.
  * @returns {Array<Object>} Completion items (possibly empty).
@@ -96,9 +91,18 @@ function libraryNamespaceMembers(namespace, index) {
     const declared = getBrowserCacheNamespaceTypes(namespace, index);
     const isMember = name => isBrowserCacheMemberName(namespace, name, index);
 
+    // The library's stub pack adds what nothing local lists, and the kind of what is known by name only.
+    const names = new Map(getNamespaceSymbols(namespace, index).map(name => [name.toLowerCase(), name]));
+    for (const t of getStubNamespaceTypes(namespace, index)) {
+        known.set(t.name.toLowerCase(), t);
+        if (!names.has(t.name.toLowerCase())) names.set(t.name.toLowerCase(), t.name);
+    }
+
     const items = [];
-    for (const name of getNamespaceSymbols(namespace, index)) {
+    for (const name of names.values()) {
         if (STANDARD_TYPES.has(name.toUpperCase())) continue;
+        const key = name.toLowerCase();
+        if (!known.has(key) && !declared.has(key) && (declared.size > 0 || ARCHIVE_NOISE.has(key))) continue;
         items.push(rankNamespaceSymbol(name, label, known, declared, isMember));
     }
     return items;
@@ -217,11 +221,12 @@ function rankNamespaceSymbol(name, label, tmcTypes, bcTypes, isMember) {
     const tmcType = tmcTypes.get(key);
     const tmcShape = tmcType ? LIB_KIND_ITEM[tmcType.kind] : null;
     if (tmcShape) {
+        const internal = LIB_INTERNAL_NAME.test(name);
         return {
             label: name,
             kind: tmcShape.kind,
             detail: `${tmcShape.label} (${label})`,
-            sortText: LIB_TYPE_SORT_PREFIX + name
+            sortText: (internal ? LIB_MEMBER_SORT_PREFIX : LIB_TYPE_SORT_PREFIX) + name
         };
     }
 
@@ -233,7 +238,7 @@ function rankNamespaceSymbol(name, label, tmcTypes, bcTypes, isMember) {
             label: name,
             kind: bcShape.kind,
             detail: `${bcShape.label} (${label})`,
-            sortText: LIB_BC_TYPE_SORT_PREFIX + name
+            sortText: (LIB_INTERNAL_NAME.test(name) ? LIB_MEMBER_SORT_PREFIX : LIB_BC_TYPE_SORT_PREFIX) + name
         };
     }
 
@@ -270,7 +275,10 @@ function rankNamespaceSymbol(name, label, tmcTypes, bcTypes, isMember) {
  *          (an archive name has no members), which is the safe answer, not a bug.
  */
 function libraryTypeMembers(node, symbolIndex) {
-    const items = (node.variables || []).map(v => {
+    const owners = [node, ...walkExtendsChain(node, symbolIndex).ancestors];
+    const seen = new Set();
+    const first = name => !seen.has(name.toLowerCase()) && !!seen.add(name.toLowerCase());
+    const items = owners.flatMap(owner => owner.variables || []).filter(v => first(v.name)).map(v => {
         if (v.scope === 'ENUM') {
             return { label: v.name, kind: 20 /* EnumMember */, detail: `Enum Member (of ${node.name})` };
         }
@@ -284,13 +292,18 @@ function libraryTypeMembers(node, symbolIndex) {
     // The library FB's methods, and those it inherits. `.tmc` `<Method>` blocks are declared on the
     // type that owns them, so an inherited method is only reachable by walking `<ExtendsType>` — the
     // same walk a project FB gets.
-    for (const owner of [node, ...walkExtendsChain(node, symbolIndex).ancestors]) {
-        for (const m of (owner.methods || [])) {
+    for (const owner of owners) {
+        for (const m of (owner.methods || []).filter(x => first(x.name))) {
+            // No parameter list at all: only the name is known, so no return type is claimed either.
+            const known = m.returnType || m.variables;
             items.push({
                 label: m.name,
                 kind: 2 /* Method */,
-                detail: `Method : ${m.returnType || 'VOID'} (of ${owner.name})`
+                detail: `Method${known ? ` : ${m.returnType || 'VOID'}` : ''} (of ${owner.name})`
             });
+        }
+        for (const p of (owner.properties || []).filter(x => first(x.name))) {
+            items.push({ label: p.name, kind: 10 /* Property */, detail: `Property (of ${owner.name})` });
         }
     }
     return items;
@@ -398,8 +411,7 @@ function provideMemberAccessCompletions(textBeforeCursor, pou, method, symbolInd
     // segment can never be answered under some other library's prefix.
     let externalNode = (resolvedNode && resolvedNode.external) ? resolvedNode : null;
     if (!externalNode && resolvedType && resolvedType.includes('.')) {
-        const bare = findNode(symbolIndex, resolvedType.split('.').pop());
-        if (bare && bare.external) externalNode = bare;
+        externalNode = nodeOfType(symbolIndex, resolvedType);
     }
     if (externalNode) return libraryTypeMembers(externalNode, symbolIndex);
 

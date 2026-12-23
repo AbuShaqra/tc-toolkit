@@ -39,6 +39,8 @@ media/devHostTestHook.js
 # extension references it; the marketplace icon package.json points at is media/marketplace-icon.png.
 media/icon.png
 media/readme/**
+# Local AI-agent client config written by Connect AI Agent in a workspace root; never extension data.
+.mcp.json
 CLAUDE.md
 AGENTS.md
 HANDOFF.md

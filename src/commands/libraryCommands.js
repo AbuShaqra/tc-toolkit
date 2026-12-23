@@ -1,9 +1,10 @@
 /**
  * @file libraryCommands.js
  * @description Registers the "PLC Libraries" view commands: refresh, regenerate the library
- * signatures by driving a TwinCAT XAE shell, copy a namespace / qualified name, and insert a library
- * symbol (name-only or with its full parameter list) at the caret. The signature regeneration is the
- * one place the extension touches TwinCAT — see src/xaeShell.js — and only when the user asks for it.
+ * signatures from installed .library archives (or by driving a TwinCAT XAE shell for libraries that
+ * need it), copy a namespace / qualified name, and insert a library symbol (name-only or with its full
+ * parameter list) at the caret. The XAE drive is the one place the extension touches TwinCAT — see
+ * src/xaeShell.js — and only when the user asks for it.
  */
 
 const vscode = require('vscode');
@@ -11,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const { findTwinCatShells, runSignatureGenerator } = require('../xaeShell');
 const { insertTextForNode, formattedDefinitionForNode } = require('../libraryTreeProvider');
+const { librarySignaturesFromArchives, mergeSignatureXml } = require('../core/libraryArchiveSignatures');
 
 /**
  * Registers the PLC Libraries view commands.
@@ -21,8 +23,10 @@ const { insertTextForNode, formattedDefinitionForNode } = require('../libraryTre
  * @param {() => any} deps.getClient Returns the live LSP client, or undefined before start.
  * @param {import('../indexInputs').OwnWriteGate} deps.ownIndexWrites Suppresses the host's
  *   `.tmc`/signatures watcher while this command writes the dump and re-indexes on its own.
+ * @param {() => void} [deps.refreshOpenDiagnostics] Asks the open custom-editor panes to re-request
+ *   diagnostics; called after the definitions reindex so the fresh dump is seen without a reload.
  */
-function registerLibraryCommands(context, { libraryProvider, provider, getClient, ownIndexWrites }) {
+function registerLibraryCommands(context, { libraryProvider, provider, getClient, ownIndexWrites, refreshOpenDiagnostics }) {
     /**
      * Tells the user where the insert commands actually live. Both need the tree node the context
      * menu was opened on, so from the Command Palette they have nothing to act on.
@@ -47,19 +51,79 @@ function registerLibraryCommands(context, { libraryProvider, provider, getClient
                 return;
             }
 
+            const workspaceFolder = folders[0].uri.fsPath;
+
+            // Installed .library archives carry their declarations: when they cover every referenced
+            // library, the dump is written from them with no XAE; the XAE driver below stays for the
+            // compiled-library archives and other libraries it still has to export.
+            const librariesConfig = vscode.workspace.getConfiguration('tcToolkit.libraries');
+            let archive = { xml: '', covered: [], missing: [], references: [], notes: [] };
+            try {
+                archive = await librarySignaturesFromArchives(workspaceFolder, {
+                    managedLibrariesPath: String(librariesConfig.get('managedLibrariesPath', '') || '').trim(),
+                    repositoryFolders: librariesConfig.get('repositoryFolders', [])
+                });
+            } catch (e) {
+                archive.notes = [`Installed .library archives could not be read: ${e instanceof Error ? e.message : String(e)}`];
+            }
+            if (archive.references.length > 0 && archive.missing.length === 0 && archive.covered.length > 0) {
+                const output = vscode.window.createOutputChannel('TC Toolkit Library Definitions');
+                output.clear();
+                output.show(true);
+                for (const line of archive.notes) output.appendLine(line);
+                output.appendLine(`Using installed .library archives for ${archive.covered.length} referenced librar${archive.covered.length === 1 ? 'y' : 'ies'}.`);
+                const code = await ownIndexWrites.run(async () => {
+                    const exit = await vscode.window.withProgress({
+                        location: vscode.ProgressLocation.Notification,
+                        title: 'Updating library definitions',
+                        cancellable: false
+                    }, async (progress) => {
+                        progress.report({ message: `Writing library definitions from ${archive.covered.length} installed .library archive(s)...` });
+                        const dumpPath = path.join(workspaceFolder, 'library-signatures.xml');
+                        try {
+                            fs.writeFileSync(dumpPath, archive.xml, 'utf8');
+                            output.appendLine(`Wrote ${archive.xml.length} characters to ${dumpPath}`);
+                            return 0;
+                        } catch (e) {
+                            const message = e instanceof Error ? e.message : String(e);
+                            output.appendLine(`Failed to write ${dumpPath}: ${message}`);
+                            vscode.window.showErrorMessage(`Failed to update library definitions: ${message}`);
+                            return 1;
+                        }
+                    });
+                    if (exit !== 0) return exit;
+                    const client = getClient();
+                    if (client) {
+                        try {
+                            await client.sendRequest('custom/reindex', { folders: folders.map(f => f.uri.toString()) });
+                            if (typeof refreshOpenDiagnostics === 'function') refreshOpenDiagnostics();
+                        } catch (e) {
+                            console.error('Failed to re-index after updating library definitions:', e);
+                        }
+                    }
+                    return exit;
+                });
+                if (code !== 0) return;
+                libraryProvider.refresh();
+                vscode.window.showInformationMessage(`Library definitions updated from ${archive.covered.length} installed .library archive${archive.covered.length === 1 ? '' : 's'}.`);
+                return;
+            }
+
             // A path set in tcToolkit.xaeShell.* (and present on disk) wins over discovery for its shell.
             const xaeConfig = vscode.workspace.getConfiguration('tcToolkit.xaeShell');
             const shells = findTwinCatShells({ path4024: xaeConfig.get('path4024', ''), path4026: xaeConfig.get('path4026', '') });
             if (shells.length === 0) {
+                const missing = archive.missing.map((r) => r.title).filter(Boolean);
                 vscode.window.showErrorMessage(
                     'Updating library definitions requires a TwinCAT XAE installation (TcXaeShell) on this machine, ' +
-                    'because only TwinCAT itself can export library signatures. The extension works fully offline ' +
-                    'without it — you will just miss signatures for libraries the project does not already use.'
+                    'because only TwinCAT itself can export library signatures for compiled libraries and libraries not installed as .library archives' +
+                    (missing.length ? ` (needs XAE: ${missing.join(', ')})` : '') + '.'
+                    + (archive.notes.length ? ` ${archive.notes.join(' ')}` : '')
+                    + ' The extension works fully offline without it — you will just miss signatures for libraries the project does not already use.'
                 );
                 return;
             }
 
-            const workspaceFolder = folders[0].uri.fsPath;
             const scriptPath = path.join(context.extensionPath, 'scripts', 'generate-library-signatures.ps1');
             if (!fs.existsSync(scriptPath)) {
                 vscode.window.showErrorMessage(`Generator script not found: ${scriptPath}`);
@@ -109,6 +173,7 @@ function registerLibraryCommands(context, { libraryProvider, provider, getClient
             const output = vscode.window.createOutputChannel('TC Toolkit Library Definitions');
             output.clear();
             output.show(true);
+            for (const line of archive.notes) output.appendLine(line);
 
             // The dump write and our own re-index run inside the gate, so the watcher does not answer the
             // write with a second full scan.
@@ -131,6 +196,17 @@ function registerLibraryCommands(context, { libraryProvider, provider, getClient
                     );
                     return exit;
                 }
+                // Keep the archive-derived definitions for installed .library libraries covered above.
+                if (archive.covered.length > 0 && archive.xml) {
+                    const dumpPath = path.join(workspaceFolder, 'library-signatures.xml');
+                    try {
+                        const merged = mergeSignatureXml(fs.readFileSync(dumpPath, 'utf8'), archive.xml);
+                        fs.writeFileSync(dumpPath, merged, 'utf8');
+                        output.appendLine(`Wrote library definitions from ${archive.covered.length} installed .library archive(s) into the dump.`);
+                    } catch (e) {
+                        output.appendLine(`Could not merge .library definitions: ${e instanceof Error ? e.message : String(e)}`);
+                    }
+                }
 
                 // The dump is only data on disk until the LSP re-reads it: custom/reindex is what runs
                 // indexLibrarySignatures and merges it into the type registry. Refresh the view afterwards so
@@ -139,6 +215,10 @@ function registerLibraryCommands(context, { libraryProvider, provider, getClient
                 if (client) {
                     try {
                         await client.sendRequest('custom/reindex', { folders: folders.map(f => f.uri.toString()) });
+                        // The index now holds the dump, but an open pane still shows the diagnostics from
+                        // before it (the webview only re-requests them on an edit or this message), so a
+                        // type the dump now verifies kept its "could not be verified" note until a reload.
+                        if (typeof refreshOpenDiagnostics === 'function') refreshOpenDiagnostics();
                     } catch (e) {
                         console.error('Failed to re-index after updating library definitions:', e);
                     }

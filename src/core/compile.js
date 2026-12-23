@@ -22,7 +22,19 @@ const path = require('path');
 const { parseTwinCatXml } = require('../xmlParser');
 const { checkSetup, buildCheckInputs, runCheck, summarize } = require('../compileCheck');
 const { prepareLibraryCheck } = require('../libraryDecls');
+const { installedLibraryKnowledge } = require('./libraryReferences');
 const { projectDefineArgs, fileDefineArgs } = require('../compilerDefines');
+
+/**
+ * The installed libraries' namespace/title list for a check (roadmap R30 B4): the pre-gather the
+ * async callers do so `libraryDecls.js` can stay synchronous. Never throws: a failure simply leaves
+ * the list out, and the check runs as before.
+ * @param {Object} [options] Passed to libraryReferences.discoverInstalledLibraries.
+ * @returns {Promise<{namespaces: string[], titles: string[], unknown?: boolean, partial?: boolean}|null>}
+ */
+async function readInstalledLibraries(options) {
+    try { return await installedLibraryKnowledge(options || {}); } catch (e) { return null; }
+}
 
 /**
  * @typedef {Object} CompileProject The project a check runs on (a project map entry).
@@ -77,6 +89,9 @@ function checkCompileSetup(settings, { extensionRoot, spawn, nodeDiscovery }) {
  *   counts the file as unreadable.
  * @param {(plcprojPath: string) => string} o.readPlcproj The `.plcproj` text (for its defines).
  * @param {Function} [o.spawn] Child-process factory, for tests.
+ * @param {{namespaces: string[], titles: string[], unknown?: boolean, partial?: boolean}|null} [o.installedLibraries]
+ *   The pre-gathered installed-store list (R30 B4); omitted, none is used.
+ * @param {boolean} [o.strictLibraryTypes] Keep an unverified library type an error (R30 D).
  * @param {(cancel: () => void) => void} [o.onCancel] Registers the run's cancel.
  * @param {() => boolean} [o.isCancelled] Polled between files while they are read.
  * @param {(defines: CompileDefines) => void} [o.onDefines] Told the defines before the compiler runs.
@@ -102,7 +117,9 @@ async function runProjectCheck(o) {
         projectDir: project.dir,
         roots: o.roots || [],
         inputs: built.inputs,
-        compilerPath: setup.compilerPath
+        compilerPath: setup.compilerPath,
+        installedLibraries: o.installedLibraries,
+        strictLibraryTypes: o.strictLibraryTypes === true
     });
     // The project's compiler defines choose the branches of {IF defined(X)} pragmas; an object's own
     // defines apply to the unit built from that object only.
@@ -125,7 +142,7 @@ async function runProjectCheck(o) {
         spawn: /** @type {any} */ (o.spawn),
         onCancel: o.onCancel
     };
-    const result = await runCheck({ ...compilerRun, libraryFilter: library.filter });
+    const result = await runCheck({ ...compilerRun, libraryFilter: library.filter, libraryReclassify: library.reclassify });
     return { result, built, unreadable, library, defines, compilerRun };
 }
 
@@ -152,7 +169,7 @@ const LIBRARY_DUMP_HINT = 'Run "TC Toolkit: Update Library Definitions" to check
  * @returns {string[]}
  */
 function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
-    const { result, built, unreadable, defines } = outcome;
+    const { result, built, unreadable, defines, library } = outcome;
     /** @type {string[]} */
     const notes = [];
     // Diagnostics that name no object cannot be placed; they are shown, never dropped.
@@ -164,11 +181,28 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
     if (left > 0) notes.push(`${left} file(s) could not be read as TwinCAT objects and were not compiled.`);
     if (built.skipped.length > 0) notes.push(`${built.skipped.length} SFC transition(s) were not compiled.`);
     if (result.filteredLibraryDiagnostics > 0) {
-        notes.push(`${result.filteredLibraryDiagnostics} error(s) on library symbols with no declaration available were not shown.`);
+        // Name what was suppressed when the filter can say: "no errors" next to an unnamed suppressed
+        // error reads like a failure, when it is the conservative library filter doing its job (R32).
+        const names = library && typeof library.undeclaredUses === 'function'
+            ? library.undeclaredUses(result.filteredLibrary).map((/** @type {{name: string}} */ u) => u.name).filter(Boolean)
+            : [];
+        const shown = names.slice(0, 3).join(', ');
+        notes.push(`${result.filteredLibraryDiagnostics} error(s) on library symbols with no declaration available were not shown` +
+            (shown ? `: ${shown}${names.length > 3 ? '; …' : ''}` : '') + '.');
+    }
+    if (result.information > 0) {
+        notes.push(`${result.information} library name(s) could not be verified here and are shown as Information in the Problems panel, not as errors.`);
     }
     if (result.libraryMessages.length > 0) {
         notes.push(`${result.libraryMessages.length} message(s) about the generated library declarations (not your code) were not shown: ` +
             result.libraryMessages.slice(0, 2).map((/** @type {{message: string}} */ m) => m.message).join('; ') + (result.libraryMessages.length > 2 ? '; …' : '') + '.');
+    }
+    const missingDefines = Array.isArray(result.missingDefines) ? result.missingDefines : [];
+    if (missingDefines.length > 0) {
+        const names = [...new Set(missingDefines.map((/** @type {{name: string}} */ m) => m.name))];
+        const replaced = Number(result.suppressedUndeclared) || 0;
+        notes.push(`Compiler define${names.length === 1 ? '' : 's'} not set: ${names.join(', ')}` +
+            (replaced > 0 ? ` (${replaced} undeclared-variable error(s) replaced by the hint)` : '') + '.');
     }
     if (defines && defines.notes.length > 0) {
         notes.push(`${defines.notes.length} note(s) on the project's compiler defines: see ${definesWhere}.`);
@@ -206,6 +240,9 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
  * @param {import('../compileCheck').NodeDiscovery} [o.nodeDiscovery]
  * @param {(cancel: () => void) => void} [o.onCancel]
  * @param {() => boolean} [o.isCancelled]
+ * @param {boolean} [o.strictLibraryTypes] Keep an unverified library type an error (R30 D).
+ * @param {{namespaces: string[], titles: string[], unknown?: boolean, partial?: boolean}|null} [o.installedLibraries]
+ *   A pre-gathered installed-store list; omitted, one is gathered here (R30 B4).
  * @param {string} [o.definesWhere] Where the defines' notes go (default: the result's `defines`).
  * @param {string} [o.dumpHintText] The library-definitions hint in this caller's words (default
  *   {@link LIBRARY_DUMP_HINT}, which names the VS Code command).
@@ -214,9 +251,12 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
 async function compileProject(o) {
     const setup = await checkCompileSetup(o.settings, { extensionRoot: o.extensionRoot, spawn: o.spawn, nodeDiscovery: o.nodeDiscovery });
     if (!setup.ok) return { ok: false, reason: 'setup', message: setup.problems.map(p => p.message).join(' ') };
+    // R30 B4: an installed-store list, gathered once per run (never per keystroke) and never fatal.
+    const installedLibraries = o.installedLibraries !== undefined ? o.installedLibraries : await readInstalledLibraries();
     const outcome = await runProjectCheck({
         project: o.project, setup, extensionRoot: o.extensionRoot, roots: o.roots, readText: o.readText, readPlcproj: o.readPlcproj,
-        spawn: o.spawn, onCancel: o.onCancel, isCancelled: o.isCancelled
+        spawn: o.spawn, onCancel: o.onCancel, isCancelled: o.isCancelled,
+        installedLibraries, strictLibraryTypes: o.strictLibraryTypes === true
     });
     if (!outcome || (outcome.result && outcome.result.status === 'cancelled')) return { ok: false, reason: 'cancelled' };
     if (!outcome.result) return { ok: false, reason: 'empty', message: `${o.projectName} has no TwinCAT objects to compile.` };
@@ -229,4 +269,4 @@ async function compileProject(o) {
     };
 }
 
-module.exports = { checkCompileSetup, runProjectCheck, checkNotes, needsLibraryDumpHint, compileProject, LIBRARY_DUMP_HINT };
+module.exports = { checkCompileSetup, runProjectCheck, checkNotes, needsLibraryDumpHint, compileProject, readInstalledLibraries, LIBRARY_DUMP_HINT };

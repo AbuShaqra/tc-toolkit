@@ -51,7 +51,7 @@ const { parseTwinCatXml } = require('../src/xmlParser');
 const { createProjectMap } = require('../src/lsp/projectMap');
 const cc = require('../src/compileCheck');
 const { prepareLibraryCheck } = require('../src/libraryDecls');
-const { buildSynthLibProject } = require('./_synthLibProject');
+const { buildSynthLibProject, pouXml } = require('./_synthLibProject');
 const { projectDefineArgs, fileDefineArgs } = require('../src/compilerDefines');
 
 const GATE = 'compile-real';
@@ -109,9 +109,12 @@ function assert(cond, msg) {
         const built = cc.buildCheckInputs(read(filePaths, edit), parseTwinCatXml);
         const lib = libraryOptions === null ? null
             : prepareLibraryCheck({ projectDir: (libraryOptions && libraryOptions.projectDir) || path.dirname(filePaths[0]),
-                roots: (libraryOptions && libraryOptions.roots) || [sampleDir], inputs: built.inputs, compilerPath: setup.compilerPath });
+                roots: (libraryOptions && libraryOptions.roots) || [sampleDir], inputs: built.inputs, compilerPath: setup.compilerPath,
+                strictLibraryTypes: !!(libraryOptions && libraryOptions.strictLibraryTypes),
+                installedLibraries: (libraryOptions && libraryOptions.installedLibraries) || null });
         const result = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: lib ? lib.inputs : built.inputs, extraFiles: lib ? lib.extraFiles : [], libraryFilter: lib ? lib.filter : undefined,
+            libraryReclassify: lib ? lib.reclassify : undefined,
             defineArgs: typeof defineArgs === 'function' ? defineArgs(lib ? lib.inputs : built.inputs) : defineArgs });
         return { built, result, lib };
     };
@@ -212,12 +215,15 @@ function assert(cond, msg) {
                 const r = await checkFiles([...proj.objectFiles.values()].sort(), null, { projectDir: proj.dir, roots: [tmp] },
                     (inputs) => [...defines.args, ...fileDefineArgs(defines.objects, inputs, proj.plcprojPath).args]);
                 // Upper-cased: the compiler names a variable as declared from fork 0ca7eec on (upper-case before).
-                const names = r.result.diagnostics.filter(d => d.severity === 'error').map(d => ((/'(\w+)'/.exec(d.message) || [])[1] || d.message).toUpperCase());
-                return { r, defines, names };
+                const names = r.result.diagnostics.filter(d => d.severity === 'error' && /^Undeclared variable\b/i.test(d.message))
+                    .map(d => ((/'(\w+)'/.exec(d.message) || [])[1] || d.message).toUpperCase());
+                const missing = (r.result.missingDefines || []).map(m => m.name.toUpperCase());
+                return { r, defines, names, missing };
             };
             let d = await runWith(null);
-            assert(d.r.result.status === 'done' && d.defines.args.length === 0 && d.names.join() === 'NSIMOFF,NMODEOFF',
-                `DEFINES: with no <CompilerDefines> both ELSE branches compile, and their undeclared names are errors (${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.defines.args.length === 0 && d.names.join() === 'NSIMOFF' && d.missing.join() === 'TKMODE' &&
+                d.r.result.suppressedUndeclared === 1 && !d.r.result.diagnostics.some(x => /'nModeOff'/i.test(x.message)),
+                `DEFINES: with no <CompilerDefines> the undefined hasvalue define gives one hint and replaces its ELSE branch's undeclared cascade; the other ELSE branch's error stays (${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
             const simLine = d.r.result.diagnostics.find(x => /NSIMOFF/i.test(x.message));
             assert(!!simLine && path.basename(simLine.filePath) === 'MAIN.TcPOU' && simLine.pane === 'impl' && simLine.line === 14,
                 `DEFINES: the error is placed on its line in MAIN's implementation pane (${simLine ? show(simLine) : 'none'})`);
@@ -237,14 +243,42 @@ function assert(cond, msg) {
             d = await runWith("nSimOff := '3'");
             const simMsg = (d.r.result.diagnostics.find(x => x.severity === 'error' && /NSIMOFF/i.test(x.message)) || { message: '' }).message;
             assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define nSimOff=3' && d.defines.notes.length === 0 &&
-                d.names.join() === 'NSIMOFF,NMODEOFF' && /Undeclared variable/i.test(simMsg) && !/CONSTANT/i.test(simMsg),
+                d.names.join() === 'NSIMOFF' && d.missing.join() === 'TKMODE' && /Undeclared variable/i.test(simMsg) && !/CONSTANT/i.test(simMsg),
                 `DEFINES: a numeric value is passed exactly and declares no global constant (${d.defines.args.join(' ')}; ${simMsg})`);
             // Conditions are evaluated for Debug | TwinCAT RT (x64): a Debug group selects the IF branch, a Release one does not.
             d = await runWith(null, "  <PropertyGroup Condition=\" '$(Configuration)|$(Platform)' == 'Debug|TwinCAT RT (x64)' \">\r\n" +
                 '    <CompilerDefines>TkSim</CompilerDefines>\r\n  </PropertyGroup>\r\n' +
                 "  <PropertyGroup Condition=\" '$(Configuration)' == 'Release' \">\r\n    <CompilerDefines>$(CompilerDefines), TkMode := 'fast'</CompilerDefines>\r\n  </PropertyGroup>");
-            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkSim' && d.defines.notes.length === 0 && d.names.join() === 'NMODEOFF',
-                `DEFINES: a Debug-conditioned define selects its IF branch, a Release-only one does not, and neither gives a note (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkSim' && d.defines.notes.length === 0 &&
+                d.names.length === 0 && d.missing.join() === 'TKMODE',
+                `DEFINES: a Debug-conditioned define selects its IF branch, a Release-only one does not, and neither gives a note; the still-missing hasvalue define is one hint (${d.defines.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
+            // System Manager / variant defines in the solution's _Config/PLC/*.xti: the active variant's
+            // <Defines> selects the same branches, without any <CompilerDefines> in the .plcproj.
+            const xtiDir = path.join(tmp, '_Config', 'PLC');
+            fs.mkdirSync(xtiDir, { recursive: true });
+            const xtiPath = path.join(xtiDir, `${path.basename(plcprojPath, '.plcproj')}.xti`);
+            const relPrj = path.relative(xtiDir, plcprojPath).replace(/\//g, '\\');
+            const writeXti = (active, defines) => fs.writeFileSync(xtiPath, [
+                '<?xml version="1.0"?>',
+                `<TcSmItem TcSmVersion="1.0" ClassName="CNestedPlcProjDef" TcProjectVariant="${active}">`,
+                `  <Project GUID="{g}" Name="${second.name}" PrjFilePath="${relPrj}" CompilerDefines="TkNoSuch">`,
+                '    <ProjectVariant PvUseDefine="true">',
+                `      <Variant><Name>Venice</Name><Defines>${defines}</Defines></Variant>`,
+                '      <Variant><Name>HPR40</Name><Defines>TkNoSuch</Defines></Variant>',
+                '    </ProjectVariant>',
+                '  </Project>',
+                '</TcSmItem>'].join('\r\n'));
+            writeXti('Venice', "TkSim, TkMode := 'fast'");
+            d = await runWith(null);
+            assert(d.r.result.status === 'done' && d.r.result.errors === 0 &&
+                d.defines.args.join(' ') === '--pragma-define TkSim --pragma-define TkMode=fast' && d.defines.notes.length === 0,
+                `XTI DEFINES: the active Venice variant's <Defines> in _Config/PLC/*.xti selects both branches: 0 errors (${d.defines.args.join(' ')}; ${d.names.join(', ')})`);
+            writeXti('HPR40', "TkSim, TkMode := 'fast'");
+            d = await runWith(null);
+            assert(d.r.result.status === 'done' && d.defines.args.join(' ') === '--pragma-define TkNoSuch' && d.names.join() === 'NSIMOFF' &&
+                d.missing.join() === 'TKMODE' && d.r.result.suppressedUndeclared === 1,
+                `XTI DEFINES: switching TcProjectVariant to HPR40 reads that variant's <Defines>, not the default or Venice; the define it lacks gets one hint instead of the cascade (${d.defines.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
+            fs.rmSync(path.join(tmp, '_Config'), { recursive: true, force: true });
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });
         }
@@ -293,8 +327,10 @@ function assert(cond, msg) {
                     fileArgs = fileDefineArgs(defines.objects, inputs, proj.plcprojPath);
                     return [...defines.args, ...fileArgs.args];
                 });
-                const names = r.result.diagnostics.filter(x => x.severity === 'error').map(x => ((/'(\w+)'/.exec(x.message) || [])[1] || x.message).toUpperCase()).sort();
-                return { r, defines, fileArgs, names };
+                const names = r.result.diagnostics.filter(x => x.severity === 'error' && /^Undeclared variable\b/i.test(x.message))
+                    .map(x => ((/'(\w+)'/.exec(x.message) || [])[1] || x.message).toUpperCase()).sort();
+                const missing = (r.result.missingDefines || []).map(m => m.name.toUpperCase()).sort();
+                return { r, defines, fileArgs, names, missing };
             };
             let d = await runWith("TkLevel := '4'", 'TkLocal', null);
             const valveUnit = (d.r.lib ? d.r.lib.inputs : d.r.built.inputs).find(i => path.basename(i.filePath) === 'FB_Valve.TcPOU');
@@ -310,12 +346,14 @@ function assert(cond, msg) {
             assert(d.r.result.status === 'done' && d.names.join() === 'NCYLLEVELOFF',
                 `FILE DEFINES: a per-object value wins over the project's for hasvalue, in that object only (${d.names.join(', ')})`);
             d = await runWith('TkOther', 'TkLocal', null);
-            assert(d.r.result.status === 'done' && d.names.join() === 'NCYLLEVELOFF,NVALVELEVELOFF,NVALVEPROJOFF',
-                `FILE DEFINES: without the project value both hasvalue blocks and project_defined take ELSE, and the GVL constant does not make it defined (${d.names.join(', ')})`);
+            assert(d.r.result.status === 'done' && d.names.join() === 'NVALVEPROJOFF' && d.missing.join() === 'TKLEVEL' &&
+                d.r.result.suppressedUndeclared === 2 && !d.r.result.diagnostics.some(x => /'n(?:CylLevelOff|ValveLevelOff)'/i.test(x.message)),
+                `FILE DEFINES: without the project value the missing TkLevel gives one hint in place of both hasvalue ELSE branches, project_defined still takes ELSE, and the GVL constant does not make it defined (${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
             d = await runWith('TkOther', "TkLocal, TkLevel := '4'", null);
-            assert(d.r.result.status === 'done' && d.names.join() === 'NCYLLEVELOFF,NVALVEPROJOFF' &&
+            assert(d.r.result.status === 'done' && d.names.join() === 'NVALVEPROJOFF' && d.missing.join() === 'TKLEVEL' &&
+                d.r.result.suppressedUndeclared === 1 &&
                 d.fileArgs.args.join(' ') === `--file-define ${valveUnit ? valveUnit.name : '?'}=TkLocal --file-define ${valveUnit ? valveUnit.name : '?'}=TkLevel=4`,
-                `FILE DEFINES: a per-object TkLevel satisfies hasvalue in FB_Valve but project_defined() does not see it (${d.fileArgs.args.join(' ')}; ${d.names.join(', ')})`);
+                `FILE DEFINES: a per-object TkLevel satisfies hasvalue in FB_Valve but project_defined() does not see it; FB_Cylinder's missing one is one hint (${d.fileArgs.args.join(' ')}; ${d.names.join(', ')}; missing ${d.missing.join(', ')})`);
         } finally {
             fs.rmSync(tmp, { recursive: true, force: true });
         }
@@ -381,10 +419,10 @@ function assert(cond, msg) {
     // ── Library declarations (R3.4) on a synthetic library ──────────────────────────────────────
     {
         const synth = (options) => buildSynthLibProject(options);
-        const runSynth = async (options, withLibrary = true) => {
+        const runSynth = async (options, withLibrary = true, libraryOptions = {}) => {
             const p = synth(options);
             try {
-                const r = await checkFiles(p.files, null, withLibrary ? { projectDir: p.projectDir, roots: [p.ws] } : null);
+                const r = await checkFiles(p.files, null, withLibrary ? { projectDir: p.projectDir, roots: [p.ws], ...libraryOptions } : null);
                 return { ...r, p };
             } finally { p.cleanup(); }
         };
@@ -424,9 +462,126 @@ function assert(cond, msg) {
         const qualified = 'nSum := SynMotion.F_SynNope(1);';
         r = await runSynth(plantMain(qualified));
         le = libErrs(r);
-        for (const d of le) console.log(`    ${show(d)}`);
+        const qInfo = r.result.diagnostics.filter(d => d.severity === 'information');
+        for (const d of [...le, ...qInfo]) console.log(`    ${show(d)}`);
+        // R30 D: the qualifier is known, but nothing here verifies F_SynNope, so the name is
+        // Information (never an error by default) at its column in the pane.
+        assert(le.length === 0 && qInfo.length === 1 && qInfo[0].line === plantLine &&
+            qInfo[0].column === qualified.indexOf('F_SynNope') + 1 && /'F_SynNope'/.test(qInfo[0].message),
+            'LIB: an unknown name behind a known library qualifier is Information, at its column in the pane (the qualifier is blanked, not removed)');
+        r = await runSynth(plantMain(qualified), true, { strictLibraryTypes: true });
+        le = libErrs(r);
         assert(le.length === 1 && le[0].line === plantLine && le[0].column === qualified.indexOf('F_SynNope') + 1 && /'F_SynNope'/.test(le[0].message),
-            'LIB: an unknown name behind a library qualifier is reported, at its column in the pane (the qualifier is blanked, not removed)');
+            'LIB: strictLibraryTypes makes that unknown library name an error again');
+        // TwinCAT's virtual GLOBAL namespace (automatic since build 4026): `GLOBAL.T_SynGlobal` is
+        // correct code. The qualifier is blanked, so the bare type reaches the compiler and the
+        // library filter drops it; the project's own symbols are unchanged.
+        const editMain = (declLine, implLine) => ({ edit: (name, o) => (name === 'MAIN' ? {
+            decl: o.decl.replace(/\r\nEND_VAR$/, `\r\n${declLine}\r\nEND_VAR`),
+            impl: implLine ? `${o.impl}\r\n${implLine}` : o.impl
+        } : o) });
+        let g = await runSynth(editMain('\tstGlobal : GLOBAL.T_SynGlobal;', ''));
+        for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);
+        le = libErrs(g);
+        assert(g.result.status === 'done' && le.length === 0 && g.result.filteredLibraryDiagnostics > ok.result.filteredLibraryDiagnostics,
+            `GLOBAL: the virtual namespace qualifier is blanked and its bare type filtered (${le.length} error(s), ` +
+            `${g.result.filteredLibraryDiagnostics} filtered against ${ok.result.filteredLibraryDiagnostics})`);
+        // The guard: a variable the unit declares itself is not a namespace head, so it is not
+        // blanked. bMine is declared only by the project (neither the dump nor the .tmc has it), so an
+        // over-strip would leave `bMine := TRUE;` and no library filter could mask that error.
+        g = await runSynth(editMain('\tglobal : FB_UserOwnName;', 'global.bMine := TRUE;'));
+        for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);
+        le = libErrs(g);
+        assert(g.result.status === 'done' && le.length === 0 && g.result.filteredLibraryDiagnostics === ok.result.filteredLibraryDiagnostics,
+            `GLOBAL: a local variable named global is left alone — no over-strip (${le.length} error(s), ` +
+            `${g.result.filteredLibraryDiagnostics} filtered against ${ok.result.filteredLibraryDiagnostics})`);
+        // A range's second dot is not a member access: a qualified constant in an ARRAY bound is
+        // blanked, and the compiler's bound error (the bare constant is not one) is filtered.
+        g = await runSynth(editMain('\taGlobalBuf : ARRAY [0..GLOBAL.cSynMax] OF INT;', ''));
+        for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);
+        le = libErrs(g);
+        assert(g.result.status === 'done' && le.length === 0,
+            `GLOBAL: a qualified constant in an ARRAY bound is blanked and its bound error filtered (${le.length} error(s))`);
+        // ── R30 D/C: an unverified namespace-qualified type is Information, never green ───────────
+        g = await runSynth(editMain('\tstUnknown : GLOBAL.T_SynUnknown;', ''));
+        for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);
+        assert(g.result.status === 'done' && g.result.errors === 0 &&
+            g.result.diagnostics.some(d => d.severity === 'information' && /T_SynUnknown/.test(d.message) && /could not be verified here/.test(d.message)),
+            `R30 D: a known head (GLOBAL) with an unverified type is 0 errors and 1 Information (${g.result.errors} error(s))`);
+        g = await runSynth(editMain('\tstUnknown : GLOBAL.T_SynUnknown;', ''), true, { strictLibraryTypes: true });
+        for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);
+        le = libErrs(g);
+        assert(g.result.errors === 1 && le.length === 1 && /T_SynUnknown/.test(le[0].message),
+            'R30 D: strictLibraryTypes keeps the same name an error');
+        // C: the fixture's signature dump is complete evidence, so a nonsense head is proved wrong
+        // and stays an error (a .tmc alone is deliberately not evidence — see the tmcOnly case).
+        g = await runSynth(editMain('\tstNonsense : Nonsense.Typo;', ''));
+        for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);
+        le = libErrs(g);
+        assert(g.result.errors === 1 && le.length === 1 && /Nonsense|Typo/.test(le[0].message),
+            'R30 C: a nonsense head with complete evidence stays an error');
+        // The no-XAE rule: no .tmc, no dump, no _Libraries — nothing red, even for a nonsense head
+        // and for a qualified expression (`nX := Nonsense.x;`).
+        {
+            const noXaeRoot = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tc_noxae_'));
+            const noXaeDir = path.join(noXaeRoot, 'NoXae_PLC');
+            fs.mkdirSync(noXaeDir, { recursive: true });
+            const noXaeFile = path.join(noXaeDir, 'P_NoXae.TcPOU');
+            fs.writeFileSync(noXaeFile, pouXml('P_NoXae',
+                'PROGRAM P_NoXae\r\nVAR\r\n\tstX : Nonsense.Typo;\r\n\tnX : DINT;\r\nEND_VAR', 'nX := Nonsense.x;'));
+            const nr = await checkFiles([noXaeFile], null, { projectDir: noXaeDir, roots: [noXaeRoot] });
+            for (const d of [...nr.result.diagnostics, ...nr.result.general]) console.log(`    ${show(d)}`);
+            assert(nr.result.status === 'done' && nr.result.errors === 0 &&
+                nr.result.diagnostics.some(d => d.severity === 'information' && /Nonsense|Typo/.test(d.message)),
+                `R30 D: a machine with no namespace list (no XAE) reports the nonsense head as Information, nothing red (${nr.result.errors} error(s))`);
+            assert(nr.result.diagnostics.some(d => d.severity === 'information' && /'Nonsense'/.test(d.message)),
+                'R30 D: a qualified expression head with no evidence is Information too');
+            fs.rmSync(noXaeRoot, { recursive: true, force: true });
+        }
+        // R31: the expression-head set is per file. A `FooHead.bar` in one object must not soften
+        // another object's bare `Undeclared variable 'FooHead'`; with a complete dump both are errors.
+        {
+            const headsRoot = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tc_r31_heads_'));
+            const headsDir = path.join(headsRoot, 'Heads_PLC');
+            fs.mkdirSync(headsDir, { recursive: true });
+            const headAFile = path.join(headsDir, 'P_HeadA.TcPOU');
+            const headBFile = path.join(headsDir, 'P_HeadB.TcPOU');
+            fs.writeFileSync(headAFile, pouXml('P_HeadA',
+                'PROGRAM P_HeadA\r\nVAR\r\n\tnX : DINT;\r\nEND_VAR', 'nX := FooHead.bar;'));
+            fs.writeFileSync(headBFile, pouXml('P_HeadB',
+                'PROGRAM P_HeadB\r\nVAR\r\n\tnY : DINT;\r\nEND_VAR', 'nY := FooHead;'));
+            const both = await checkFiles([headAFile, headBFile], null, { projectDir: headsDir, roots: [headsRoot] });
+            for (const d of [...both.result.diagnostics, ...both.result.general]) console.log(`    ${show(d)}`);
+            const headA = both.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadA.TcPOU' && /FooHead/i.test(d.message));
+            const headB = both.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadB.TcPOU' && /FooHead/i.test(d.message));
+            assert(both.result.status === 'done' && !!headA && headA.severity === 'information' && !!headB && headB.severity === 'error',
+                `R31: without evidence, FooHead.bar is Information in its own file while the bare FooHead in another file stays an error ` +
+                `(A ${headA ? headA.severity : 'none'}, B ${headB ? headB.severity : 'none'})`);
+            fs.writeFileSync(path.join(headsRoot, 'library-signatures.xml'),
+                '<?xml version="1.0"?><LibrarySignatures></LibrarySignatures>');
+            const proved = await checkFiles([headAFile, headBFile], null, { projectDir: headsDir, roots: [headsRoot] });
+            for (const d of [...proved.result.diagnostics, ...proved.result.general]) console.log(`    ${show(d)}`);
+            const provedA = proved.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadA.TcPOU' && /FooHead/i.test(d.message));
+            const provedB = proved.result.diagnostics.find(d => path.basename(d.filePath) === 'P_HeadB.TcPOU' && /FooHead/i.test(d.message));
+            assert(proved.result.status === 'done' && !!provedA && provedA.severity === 'error' && !!provedB && provedB.severity === 'error',
+                `R31: with a complete dump both the qualified and the bare head stay errors ` +
+                `(A ${provedA ? provedA.severity : 'none'}, B ${provedB ? provedB.severity : 'none'})`);
+            fs.rmSync(headsRoot, { recursive: true, force: true });
+        }
+        // A `.tmc` alone is not complete evidence (amended 2026-12-15).
+        let tmcOnly = await runSynth({ withDump: false, edit: (name, o) => (name === 'MAIN' ? {
+            decl: o.decl.replace('\r\nEND_VAR', '\r\n\tstTmcOnly : Nonsense.Typo;\r\nEND_VAR'), impl: o.impl
+        } : o) });
+        for (const d of [...tmcOnly.result.diagnostics, ...tmcOnly.result.general]) console.log(`    ${show(d)}`);
+        assert(tmcOnly.result.status === 'done' && !tmcOnly.lib.hasSignatures && tmcOnly.result.errors === 0 &&
+            tmcOnly.result.diagnostics.some(d => d.severity === 'information' && /Nonsense|Typo/.test(d.message)),
+            `R30 C: a .tmc alone does not prove an unknown head wrong (${tmcOnly.result.errors} error(s))`);
+        // With the dump, the same expression head is proved wrong and stays an error.
+        const expr = await runSynth(plantMain('nSum := Nonsense.F_Syn(1);'));
+        for (const d of [...expr.result.diagnostics, ...expr.result.general]) console.log(`    ${show(d)}`);
+        le = libErrs(expr);
+        assert(expr.result.errors === 1 && le.length === 1 && /Nonsense/i.test(le[0].message),
+            'R30 C: a qualified expression head proved wrong by the dump stays an error');
         const noDump = await runSynth({ withDump: false });
         for (const d of [...noDump.result.diagnostics, ...noDump.result.general]) console.log(`    ${show(d)}`);
         assert(noDump.result.status === 'done' && noDump.result.errors === 0 && !noDump.lib.hasSignatures,

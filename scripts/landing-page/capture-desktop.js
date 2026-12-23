@@ -2,13 +2,18 @@
  * @file scripts/landing-page/capture-desktop.js
  * @description Captures the user guide's screenshots that need desktop VS Code rather than code-server:
  * the ST diff (in code-server the diff of the two virtual sides opened in the TC Toolkit custom editor and
- * stayed empty) and two Settings pages. Runs this checkout as an Extension Development Host on a copy of
+ * stayed empty), two Settings pages, the PLC Libraries view with its stub marks and Build Project's hint for
+ * a compiler define that is set nowhere. Runs this checkout as an Extension Development Host on a copy of
  * the sample in its own Git repository, with one object changed so the diff has something to show.
  *
  * Dev-only (not shipped). Needs Playwright and a desktop VS Code binary (on Linux the `code` inside the
- * .deb or .tar.gz, run under Xvfb). VS Code refuses to run as root without warnings, so run it as a user:
+ * .deb or .tar.gz, run under Xvfb; on Windows `Code.exe` of the installed VS Code, which opens a real window
+ * for the run). VS Code refuses to run as root without warnings, so run it as a user:
  *
  *     VSCODE_BIN=/usr/share/code/code xvfb-run -a node scripts/landing-page/capture-desktop.js [shot …]
+ *
+ * Run it from a clean checkout: the workspace is a copy of `sample/TcToolkitSample` as it is on disk. The
+ * `libraries` shot downloads the sample's stub packs into `~/.tc-toolkit/library-stubs` when they are not cached.
  *
  * The Settings shots show dummy Windows paths (set in the throwaway user settings), never this machine's;
  * every shot is cropped to the editor area, so the window title and the workspace's real path stay out.
@@ -52,6 +57,11 @@ function prepare(tmp) {
     t = replaceOnce(t, '<ST><![CDATA[refExtendOut := TRUE;\r\nrefRetractOut := FALSE;\r\nExtend := TRUE;',
         '<ST><![CDATA[IF refExtendOut THEN\r\n\tExtend := TRUE;\r\n\tRETURN;\r\nEND_IF\r\nrefExtendOut := TRUE;\r\nrefRetractOut := FALSE;\r\nnExtendCount := nExtendCount + 1;\r\nExtend := TRUE;');
     fs.writeFileSync(file, t);
+    // The define hint: MAIN tests a compiler define that no project setting gives a value.
+    const mainPou = path.join(ws, 'TcToolkitSample_PLC', 'POUs', 'MAIN.TcPOU');
+    fs.writeFileSync(mainPou, replaceOnce(fs.readFileSync(mainPou, 'utf8'), '<ST><![CDATA[nCycleCount := nCycleCount + 1;',
+        '<ST><![CDATA[' + ["{IF hasvalue(MachineSize, 'large')}", 'fScaled := 20.0;', '{ELSE}', 'fScaled := 10.0;', '{END_IF}',
+            'nCycleCount := nCycleCount + 1;'].join('\r\n')));
 
     const userData = path.join(tmp, 'user-data');
     fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
@@ -85,7 +95,31 @@ const SHOTS = {
     /** The two g++ path settings, the compiler's holding a dummy path. */
     'settings-gpp': (k) => k.settings('gppPath', 'settings-gpp', 330),
     /** The two XAE Shell path settings, with dummy paths. */
-    'settings-xae': (k) => k.settings('xaeShell.path', 'settings-xae', 360)
+    'settings-xae': (k) => k.settings('xaeShell.path', 'settings-xae', 360),
+    /** PLC Libraries with the first library opened: the stub marks on the library rows. */
+    'libraries': async (k) => {
+        await k.command('TC Toolkit: Focus on PLC Libraries View', 6000);
+        // Room for the view: the other two sections closed, the side bar wide enough for the row descriptions.
+        for (const title of ['Start', 'PLC Objects']) { await k.p.locator('.part.sidebar .pane-header', { hasText: title }).first().click(); await k.wait(600); }
+        const bar = await k.p.locator('.part.sidebar').first().boundingBox();
+        if (!bar) throw new Error('the side bar is not open');
+        await k.p.mouse.move(bar.x + bar.width + 1, 400); await k.p.mouse.down();
+        await k.p.mouse.move(bar.x + 560, 400, { steps: 12 }); await k.p.mouse.up(); await k.wait(1500);
+        await k.row('Tc2_Standard');
+        await k.p.mouse.move(W - 40, H - 80); await k.wait(400); // off the tree: no hover row, no tooltip
+        const box = await k.p.locator('.part.sidebar').first().boundingBox();
+        await k.shot('plc-libraries-stub', { x: box.x, y: box.y, width: box.width, height: 300 });
+    },
+    /** Build Project on MAIN with an unset define: the hint in the pane and in the Problems panel. */
+    'define-hint': async (k) => {
+        await k.open('MAIN.TcPOU');
+        await k.command('View: Close Primary Side Bar', 500);
+        await k.command('TC Toolkit: Build Project', 15000);
+        await k.command('Notifications: Clear All Notifications', 500);
+        await k.command('View: Focus Problems', 1500);
+        await k.shot('define-hint', { x: 52, y: 32, width: W - 52, height: 548 });
+        await k.command('View: Close All Editors');
+    }
 };
 
 async function main() {
@@ -103,6 +137,12 @@ async function main() {
         await p.waitForTimeout(9000);
         const wait = (ms) => p.waitForTimeout(ms);
         const k = {
+            p,
+            wait,
+            /** Expands the first tree row whose text holds `label` (a click on its text). */
+            row: async (label) => {
+                await p.locator('.part.sidebar .monaco-list-row', { hasText: label }).first().click(); await wait(1500);
+            },
             command: async (name, ms = 1500) => {
                 await p.keyboard.press('F1'); await wait(400); await p.keyboard.type(name); await wait(700); await p.keyboard.press('Enter'); await wait(ms);
             },

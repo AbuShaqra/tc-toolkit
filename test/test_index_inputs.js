@@ -115,9 +115,13 @@ async function main() {
         }
         assert(/noteIndexInput[\s\S]{0,200}ownIndexWrites\.suppressed\(\)/.test(ext), 'the watcher consults the own-write gate');
         assert(/registerLibraryCommands\(context, \{[^}]*ownIndexWrites/.test(ext), 'the gate is handed to the library commands');
+        assert(/registerLibraryCommands\(context, \{[^}]*refreshOpenDiagnostics/.test(ext),
+            'the open-diagnostics refresh is handed to the library commands (R32)');
         const cmd = fs.readFileSync(path.join(__dirname, '..', 'src', 'commands', 'libraryCommands.js'), 'utf8');
-        assert(/ownIndexWrites\.run\([\s\S]*runSignatureGenerator[\s\S]*custom\/reindex/.test(cmd),
-            'Update Library Definitions writes the dump and re-indexes inside the gate');
+        assert(/ownIndexWrites\.run\((?:[\s\S](?!ownIndexWrites\.run\())*runSignatureGenerator(?:[\s\S](?!ownIndexWrites\.run\())*custom\/reindex/.test(cmd),
+            'the XAE dump write and its re-index share one ownIndexWrites gate');
+        assert(/await client\.sendRequest\('custom\/reindex'[\s\S]{0,800}refreshOpenDiagnostics\(\)[\s\S]{0,200}\}\s*catch/.test(cmd),
+            'Update Library Definitions refreshes the open diagnostics after the awaited re-index, inside the try (R32)');
     }
 
     if (errors) {

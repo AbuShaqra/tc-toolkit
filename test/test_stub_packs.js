@@ -16,8 +16,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
-const { stubPackDirs, stubPacksFor, referencedLibraries } = require('../src/core/stubPacks');
-const { stlibTypes, withStubTypes, untypedLibraryNames } = require('../src/core/stubCatalog');
+const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, stubLibraryVersion, STLIB_FORMATS } = require('../src/core/stubPacks');
+const { stlibTypes, withStubTypes, fillTypes, catalogLibraryNames } = require('../src/core/stubCatalog');
 const { runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
 
@@ -38,8 +38,8 @@ function assert(cond, msg) {
 
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
-function plcproj(dir, refs) {
-    const blocks = refs.map((r) => `    <PlaceholderReference Include="${r}">\n      <DefaultResolution>${r}, * (Some Vendor)</DefaultResolution>\n      <Namespace>${r}</Namespace>\n    </PlaceholderReference>`).join('\n');
+function plcproj(dir, refs, version = '*') {
+    const blocks = refs.map((r) => `    <PlaceholderReference Include="${r}">\n      <DefaultResolution>${r}, ${version} (Some Vendor)</DefaultResolution>\n      <Namespace>${r}</Namespace>\n    </PlaceholderReference>`).join('\n');
     const file = path.join(dir, 'Demo.plcproj');
     fs.writeFileSync(file, `<?xml version="1.0" encoding="utf-8"?>\n<Project>\n  <ItemGroup>\n${blocks}\n  </ItemGroup>\n</Project>\n`);
     return file;
@@ -83,14 +83,24 @@ async function unit() {
         const now = 1_000_000_000_000;
         const opts = { cacheDir, indexUrl: INDEX_URL, fetchImpl, now };
 
-        const first = await stubPackDirs(proj, opts);
+        const progress = [];
+        const first = await stubPackDirs(proj, { ...opts, onProgress: (event) => progress.push(event) });
         assert(JSON.stringify(first.used) === '["LibA","LibB"]', `a referenced pack comes with its dependency, dependency first (${first.used})`);
         assert(first.dirs.every((d) => fs.existsSync(path.join(d, `${path.basename(d)}.stlib`))), 'one folder per pack, holding only that pack');
         assert(first.notes.length === 0, `no notes on a clean download (${first.notes})`);
+        assert(JSON.stringify(progress) === JSON.stringify([
+            { phase: 'index' },
+            { phase: 'pack', name: 'LibA', current: 1, total: 2 },
+            { phase: 'pack', name: 'LibB', current: 2, total: 2 }
+        ]), `progress reports the index and each pack fetched (${JSON.stringify(progress)})`);
+        const throwing = await stubPackDirs(proj, { ...opts, cacheDir: fs.mkdtempSync(path.join(temp, 'throw')), onProgress: () => { throw new Error('indicator broke'); } });
+        assert(throwing.used.length === 2, 'a progress listener that throws never fails the download');
 
         fetchImpl.calls.length = 0;
-        const second = await stubPackDirs(proj, { ...opts, now: now + 60_000 });
+        const quiet = [];
+        const second = await stubPackDirs(proj, { ...opts, now: now + 60_000, onProgress: (event) => quiet.push(event) });
         assert(fetchImpl.calls.length === 0 && second.used.length === 2, `a second run within a day fetches nothing (${fetchImpl.calls})`);
+        assert(quiet.length === 0, `no progress is reported when everything is cached (${JSON.stringify(quiet)})`);
 
         fetchImpl.offline = true;
         const offline = await stubPackDirs(proj, { ...opts, now: now + 2 * 24 * 3600 * 1000 });
@@ -98,8 +108,11 @@ async function unit() {
         fetchImpl.offline = false;
 
         fs.writeFileSync(path.join(offline.dirs[1], 'LibB.stlib'), 'tampered');
-        const healed = await stubPackDirs(proj, { ...opts, now: now + 60_000 });
+        const healedProgress = [];
+        const healed = await stubPackDirs(proj, { ...opts, now: now + 60_000, onProgress: (event) => healedProgress.push(event) });
         assert(fs.readFileSync(path.join(healed.dirs[1], 'LibB.stlib')).equals(packB), 'a cached pack that no longer matches its SHA-256 is downloaded again');
+        assert(JSON.stringify(healedProgress) === JSON.stringify([{ phase: 'pack', name: 'LibB', current: 1, total: 1 }]),
+            `only the pack actually fetched is counted in the step (${JSON.stringify(healedProgress)})`);
 
         files.set(`${base}LibB.stlib`, Buffer.from('not the indexed bytes'));
         fs.rmSync(path.join(cacheDir, '0.1.0', 'LibB'), { recursive: true });
@@ -115,12 +128,100 @@ async function unit() {
         const folder = await stubPackDirs(proj, { ...opts, folder: own });
         assert(folder.dirs.length === 1 && folder.dirs[0] === own && folder.used[0] === 'Mine', 'a custom folder is passed as it is, instead of downloading');
 
+        // R33: the virtual Tc3_GlobalTypes_* packs are taken from the index even when the project references
+        // nothing, and reach a test run's -L folders (testRunner passes these `dirs` as `libraryDirs`).
+        const virtualPack = Buffer.from('{"formatVersion":1,"manifest":{"name":"Tc3_GlobalTypes_Global"}}');
+        const virtualIndex = { formatVersion: 1, packVersion: '0.1.3', libraries: {
+            Tc3_GlobalTypes_Global: { file: 'Tc3_GlobalTypes_Global.stlib', sha256: sha(virtualPack), dependencies: [] },
+            LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: [] } } };
+        const virtualFiles = new Map([
+            [INDEX_URL, Buffer.from(JSON.stringify(virtualIndex))],
+            [`${base}Tc3_GlobalTypes_Global.stlib`, virtualPack],
+            [`${base}LibA.stlib`, packA]
+        ]);
+        const noRefsDir = path.join(temp, 'norefs');
+        fs.mkdirSync(noRefsDir);
+        const noRefs = plcproj(noRefsDir, []);
+
+        const empty = await stubPacksFor(new Set(), { cacheDir: path.join(temp, 'v1'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles) });
+        assert(JSON.stringify(empty.used) === '["Tc3_GlobalTypes_Global"]' && empty.dirs.length === 1,
+            `with no reference at all, the virtual type-system pack is still passed (${empty.used})`);
+        assert(empty.files.get('TC3_GLOBALTYPES_GLOBAL') === path.join(empty.dirs[0], 'Tc3_GlobalTypes_Global.stlib'),
+            'the virtual pack reaches `files` with its own .stlib path');
+        const virtualRun = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v2'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles) });
+        assert(virtualRun.dirs.length === 1 && /Tc3_GlobalTypes_Global$/.test(virtualRun.dirs[0]),
+            `a test run passes the virtual pack's folder for -L, with no .plcproj reference (${virtualRun.dirs})`);
+        const virtualOff = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v3'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles), mode: 'off' });
+        assert(virtualOff.dirs.length === 0 && virtualOff.used.length === 0, '`off` still passes nothing, virtual pack or not');
+        const virtualFolder = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v4'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles), folder: own });
+        assert(virtualFolder.dirs.length === 1 && virtualFolder.used[0] === 'Mine', 'a custom folder still passes exactly its own .stlib files');
+        const referencedOnly = await stubPacksFor(new Set(['LIBA']), { cacheDir: path.join(temp, 'v5'), indexUrl: INDEX_URL, now,
+            fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))], [`${base}LibA.stlib`, packA]])) });
+        assert(JSON.stringify(referencedOnly.used) === '["LibA"]' && !referencedOnly.used.some((name) => /^Tc3_GlobalTypes_/i.test(name)),
+            'an index with no virtual pack behaves exactly as before');
+        const noVirtualFetch = fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))]]));
+        const noVirtual = await stubPacksFor(new Set(), { cacheDir: path.join(temp, 'v6'), indexUrl: INDEX_URL, now, fetchImpl: noVirtualFetch });
+        assert(noVirtual.dirs.length === 0 && noVirtual.used.length === 0 && noVirtual.files.size === 0 && noVirtual.notes.length === 0,
+            'no references and no virtual pack in the index: nothing is selected, with no note');
+        assert(noVirtualFetch.calls.length === 1 && noVirtualFetch.calls[0] === INDEX_URL, 'the empty case still loads the index');
+
         const cyclic = { formatVersion: 1, packVersion: '0.1.1', libraries: {
             LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: ['LibB', 'LibA'] },
             LibB: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibA'] } } };
         const loop = await stubPackDirs(proj, { cacheDir: path.join(temp, 'c3'), indexUrl: INDEX_URL, now,
             fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(cyclic))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
         assert(loop.used.length === 2, `a dependency cycle in the index (and a self-dependency) neither loops nor drops a pack (${loop.used})`);
+
+        // The pack formats: each one the bundled compiler reads is used, so a new compiler's formats are not missed.
+        const reads = /if \(((?:obj\.formatVersion !== \d+(?: && )?)+)\)/.exec(fs.readFileSync(COMPILER, 'utf8'));
+        assert(!!reads && [...reads[1].matchAll(/\d+/g)].join() === STLIB_FORMATS.join(), `the formats used are those the bundled compiler reads (${reads && reads[1]})`);
+        const formats = async (a, b, complete = true, unserved = '') => {
+            const of = { formatVersion: 1, packVersion: '0.1.2', libraries: {
+                LibA: { file: 'LibA.stlib', sha256: sha(packA), dependencies: [], stlibFormatVersion: a },
+                LibB: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibA', 'LibC'], stlibFormatVersion: b },
+                LibC: { file: 'LibB.stlib', sha256: sha(packB), dependencies: ['LibB'] } } };
+            const served = new Map([[INDEX_URL, Buffer.from(JSON.stringify(of))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]]);
+            served.delete(`${base}${unserved}`);
+            return stubPacksFor(new Set(['LIBB']), { cacheDir: fs.mkdtempSync(path.join(temp, 'f')), indexUrl: INDEX_URL, now, complete, fetchImpl: fakeFetch(served) });
+        };
+        for (const f of STLIB_FORMATS) {
+            const r = await formats(f, f);
+            assert(r.used.length === 3 && r.notes.length === 0, `a pack of format ${f} is used (${r.used})`);
+        }
+        const newer = await formats(99, 1);
+        assert(newer.used.length === 0 && newer.notes.length === 3 && /LibA is not used, because this version of TC Toolkit does not read its pack's format/.test(newer.notes[0]) && /LibB is not used, because it needs LibA/.test(newer.notes.join(' ')),
+            `a pack of an unknown format is left out with a note, and so are the libraries that need it (${newer.notes.join(' ')})`);
+        const failed = await formats(1, 1, true, 'LibA.stlib');
+        assert(failed.used.length === 0 && failed.dirs.length === 0 && failed.files.size === 0 && /LibA is not available \(HTTP 404/.test(failed.notes[0]), `a library is left out of a test run when a pack it needs fails to download (${failed.notes.join(' ')})`);
+        const editor = await formats(99, 1, false);
+        assert(editor.used.length === 2 && editor.dirs.length === 2 && editor.notes.length === 1, `the editor keeps a library whose needed pack is missing: it compiles nothing (${editor.used})`);
+        const run = await stubPackDirs(proj, { cacheDir: path.join(temp, 'c6'), indexUrl: INDEX_URL, now,
+            fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))], [`${base}LibB.stlib`, packB]])) });
+        assert(!run.used.includes('LibB') && run.notes.some((n) => /LibB is not used, because it needs LibA/.test(n)), `stubPackDirs, which test runs use, applies that (${run.notes.join(' ')})`);
+
+        // The library version a pack describes (index `libraryVersion`, optional).
+        const versioned = { ...index, libraries: { ...index.libraries, LibB: { ...index.libraries.LibB, libraryVersion: '3.3.75.0' } } };
+        const at = async (version) => (await stubPackDirs(plcproj(temp, ['LibB'], version), { cacheDir: path.join(temp, 'c5'), indexUrl: INDEX_URL, now,
+            fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(versioned))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) })).notes.join(' ');
+        const older = await at('3.3.40.0');
+        assert(/another version/.test(older) && /LibB \(stub 3\.3\.75\.0, project 3\.3\.40\.0\)/.test(older), `a run says when a stub describes another version than the project pins (${older})`);
+        assert(await at('3.3.75') === '' && await at('*') === '', 'the same version, or the latest installed, gives no note');
+        const cases = [['3.3.75.0', '3.3.75', 'same'], ['3.4', '3.3', 'other'], ['*', '3.3', 'latest'], ['newest', '3.3', 'latest'], ['3.3', '', 'unknown'], ['', '3.3', 'unknown'], ['3.3.40.0-rc1', '3.3.75.0', 'unknown'], ['4.0.0.0.1', '4.0.0.0', 'unknown']];
+        assert(cases.every(([p, s, want]) => stubVersionRelation(p, s) === want), 'only two concrete versions are called the same or different');
+        assert([{ toString: 1, valueOf: 1 }, 3.3, ['3.3.75.0'], '9'.repeat(400)].every((v) => stubLibraryVersion({ libraryVersion: v }) === ''), 'a malformed version in the index is ignored, and does not throw');
+        const overridden = async (resolution) => {
+            const file = plcproj(temp, ['LibB'], '3.3.75.0');
+            fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('</Project>', `<ItemGroup><PlaceholderResolution Include="LibB"><Resolution>${resolution}</Resolution></PlaceholderResolution></ItemGroup></Project>`));
+            return (await stubPackDirs(file, { cacheDir: path.join(temp, 'c5'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(new Map()) })).notes.join(' ');
+        };
+        assert(/project 3\.3\.40\.0/.test(await overridden('LibB, 3.3.40.0 (Acme)')), 'the project\'s own resolution decides the version');
+        await overridden('MyFork, 8.0.0 (Acme)');
+        assert(referencedLibraries(path.join(temp, 'Demo.plcproj')).has('MYFORK'), 'the library the project puts in its place is referenced too, as the editor has it');
+        assert(await overridden('MyFork, 8.0.0 (Acme)') === '', 'the version of another library, put in its place, is not compared');
+        assert(stubLibraryVersion({ libraryVersion: '**3**' }) === '' && stubLibraryVersion({}) === '' && stubLibraryVersion(null) === '', 'a version the index does not give, or not as a version, is not shown');
+        const versions = (await stubPacksFor(new Set(['LIBB']), { cacheDir: path.join(temp, 'c5'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(new Map()) })).versions;
+        assert(versions.get('LIBB') === '3.3.75.0' && !versions.has('LIBA'), 'stubPacksFor gives the versions the index knows');
+        plcproj(temp, ['LibB', 'Unrelated']);
 
         const foreign = { ...index, platform: 'other' };
         const other = await stubPackDirs(proj, { cacheDir: path.join(temp, 'c4'), indexUrl: INDEX_URL, now,
@@ -208,18 +309,56 @@ async function catalog() {
         const entries = [
             { namespace: 'DemoLib', title: 'DemoLib', include: 'DemoLib', types: [] },
             { namespace: 'Other', title: 'Other', types: [] },
-            { namespace: 'Local', title: 'DemoLib', types: [{ name: 'FromTmc', kind: 'fb' }] }
+            { namespace: 'Local', title: 'DemoLib', exported: true, types: [{ name: 'FB_Demo', kind: 'fb', members: [], methods: [], properties: [] },
+                { name: 'ST_DemoRef', kind: 'opaque', members: [], methods: [], properties: [] }] },
+            { namespace: 'Part', title: 'DemoLib', types: [
+                { name: 'FromTmc', kind: 'fb', members: [], methods: [], properties: [] },
+                { name: 'fb_demo', kind: 'opaque', members: [], methods: [], properties: [] },
+                { name: 'ST_DemoRef', kind: 'struct', members: [{ name: 'nReal', type: 'LINT' }], methods: [], properties: [] },
+                { name: 'E_DemoMode', kind: 'struct', members: [], methods: [], properties: [] }] }
         ];
-        const names = untypedLibraryNames(entries);
-        assert(names.has('DEMOLIB') && names.has('OTHER') && !names.has('LOCAL'), `only untyped libraries ask for a pack (${[...names]})`);
+        const before = JSON.stringify(entries);
+        const names = catalogLibraryNames(entries);
+        assert(names.has('DEMOLIB') && names.has('OTHER') && names.has('PART') && names.has('LOCAL'), `every library asks for its pack (${[...names]})`);
         const packs = await stubPacksFor(names, { folder: built });
         assert(packs.files.get('DEMOLIB') === stlib, 'a custom folder maps each pack name to its file');
         const filled = withStubTypes(entries, packs.files);
-        assert(filled[0].types.length === types.length && filled[0].stub?.packVersion === '0.3.0', `an untyped library takes its pack's types, marked as stubs (${JSON.stringify(filled[0].stub)})`);
-        assert(filled[1] === entries[1] && filled[2] === entries[2] && !filled[2].stub, 'a library with no pack, and one with local types, are left as they were');
+        assert(filled[0].types.length === types.length && filled[0].stub?.packVersion === '0.3.0' && filled[0].stub.partial === false, `an untyped library takes its pack's types, marked as stubs (${JSON.stringify(filled[0].stub)})`);
+        assert(filled[0].stub.libraryVersion === '' && withStubTypes(entries, packs.files, new Map([['DEMOLIB', '2.1.0.0']]))[0].stub.libraryVersion === '2.1.0.0', 'the library version a stub describes comes along when it is known');
+        assert(filled[1] === entries[1], 'a library with no pack is left as it was');
+        const [exportedFb, exportedStruct] = filled[2].types;
+        assert(filled[2].types.length === 2 && exportedFb === entries[2].types[0], 'a library XAE exported gets no new types, and no parameters for a block (none is a fact there)');
+        assert(exportedStruct.kind === 'struct' && exportedStruct.stub === 'part' && exportedStruct.members[0].name === 'nId' && exportedStruct.members[0].stub === true,
+            'but the struct fields the export cannot carry are filled, each marked');
+        const part = new Map(filled[3].types.map((t) => [t.name, t]));
+        assert(filled[3].stub?.partial === true && part.get('F_DemoAdd')?.stub === 'all', 'a partly known library gets the types it lacks, each marked as a stub');
+        assert(part.get('fb_demo')?.stub === 'part' && part.get('fb_demo').kind === 'fb' && part.get('fb_demo').members.length === 3 && !part.has('FB_Demo'),
+            'a type known by name only is completed, not listed twice');
+        assert(part.get('ST_DemoRef') === entries[3].types[2] && part.get('FromTmc') === entries[3].types[0], 'a known definition is never changed by its stub');
+        assert(part.get('E_DemoMode') === entries[3].types[3], 'the same name for another kind of type is left alone');
+        assert(JSON.stringify(entries) === before, 'the catalog passed in is not modified');
+        const fill = (local, stub) => fillTypes([local], [stub], false).types[0];
+        assert(fill({ name: 'T_Id', kind: 'opaque', members: [] }, { name: 'T_Id', kind: 'opaque', members: [], returnType: 'STRING(23)' }).returnType === 'STRING(23)', 'an alias known by name gets the type it stands for');
+        const block = fill({ name: 'MC_X', kind: 'pou', members: [] }, { name: 'MC_X', kind: 'fb', members: [{ name: 'a', type: 'INT' }], methods: [], extendsType: 'MC_Base' });
+        assert(block.kind === 'fb' && block.members.length === 1 && block.extendsType === 'MC_Base', 'a POU of unknown kind becomes what the stub says, with its base');
+        const methods = withStubTypes([{ namespace: 'M', title: 'M', types: [{ name: 'FB_M', kind: 'fb', members: [{ name: 'a', type: 'INT' }],
+            methods: [{ name: 'Run' }, { name: 'Own', params: [], returnType: 'INT' }], properties: [] }] }],
+        new Map([['M', writeStlib(temp, { functionBlocks: [{ name: 'FB_M', inputs: [], outputs: [], inouts: [], methods: [
+            { name: 'RUN', returnType: 'BOOL', parameters: [{ name: 'N', type: 'INT', direction: 'input' }] },
+            { name: 'OWN', returnType: 'BOOL', parameters: [{ name: 'X', type: 'INT', direction: 'input' }] }] }] })]]));
+        const [run, own] = methods[0].types[0].methods;
+        assert(run.params?.length === 1 && run.returnType === 'BOOL' && run.stub === true && !own.stub && own.params.length === 0 && own.returnType === 'INT',
+            `a method known by name only gets its parameters; a known one keeps its own (${JSON.stringify([run, own])})`);
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }
+}
+
+/** A minimal `.stlib` with this manifest. @returns {string} Its path. */
+function writeStlib(dir, manifest) {
+    const file = path.join(dir, 'Minimal.stlib');
+    fs.writeFileSync(file, JSON.stringify({ formatVersion: 1, manifest: { version: '1.0.0', ...manifest }, sources: [] }));
+    return file;
 }
 
 async function endToEnd() {

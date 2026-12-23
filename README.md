@@ -41,9 +41,9 @@ this way, **fully restart VS Code**.
 - **VS Code** `^1.67.0` — nothing else for editing, the explorers and the language support.
 - **Node.js 22 or newer** for *Build Project* — found by itself (VS Code's own runtime is enough when
   it is Node.js 22+); otherwise install it or set `tcToolkit.compiler.nodePath`.
-- **Windows with TwinCAT XAE** (and Windows PowerShell) for *Update Library Definitions* and *Build
-  and Activate through XAE*; **TwinCAT XAE or XAR** on this PC for online monitoring (or direct mode
-  without TwinCAT).
+- **TwinCAT XAE** for *Update Library Definitions* when a referenced library is not installed as a
+  `.library` archive (Windows and Windows PowerShell), and for *Build and Activate through XAE*;
+  **TwinCAT XAE or XAR** on this PC for online monitoring (or direct mode without TwinCAT).
 - Optional: **g++ 7 or later** for *Build with g++*, and Microsoft's **C/C++** extension for
   IntelliSense on the generated C++.
 
@@ -66,8 +66,10 @@ Each heading links to its section of the user guide.
   (including visualizations, text lists and tasks), with the `.plcproj` kept in sync.
 - **[PLC Libraries explorer](docs/user-guide.md#plc-libraries-explorer)** — every referenced library
   by its ST namespace, its types, members and methods, with *Insert Definition at Cursor*.
+  **[Add](docs/user-guide.md#add-a-library-reference)**, change the version of or remove a library
+  reference, and **[install a library](docs/user-guide.md#install-a-library)** with `tcpkg`.
   **[Update Library Definitions](docs/user-guide.md#update-library-definitions)** exports library
-  signatures from XAE once.
+  signatures from installed `.library` archives, or from XAE for compiled libraries.
 - **[Structured Text language support](docs/user-guide.md#structured-text-language-support)** —
   context-aware completion, conservative diagnostics, Go to Definition, Find References (the **PLC
   References** panel), pragma support and hover, structural folding.
@@ -79,6 +81,13 @@ Each heading links to its section of the user guide.
 - **[Build and Activate through XAE](docs/user-guide.md#build-and-activate-through-xae)** (Windows +
   TwinCAT XAE) — builds with XAE's own compiler, headless by default, and activates on a runtime of
   this PC you pick and confirm; the PLC program is installed as an autostart boot project.
+- **[Unit tests](docs/user-guide.md#unit-tests)** — tests written in Structured Text in sidecar
+  `*.test.st` files, run on your PC from the Test Explorer with the bundled compiler and g++.
+  **[Library stubs](docs/user-guide.md#library-stubs)** let code that calls vendor libraries compile
+  there, and give the editor a library's definitions on a machine without its data.
+- **[Compare as ST](docs/user-guide.md#compare-twincat-xml-as-st)** — Git diffs of an object's
+  Structured Text with the XML metadata stripped: from the editor, in Source Control, and optionally in
+  plain `git diff`.
 - **[Online monitoring](docs/user-guide.md#online-monitoring-live-values-write-plc-watch)** — live
   values next to the code over ADS, the **PLC Watch** view, confirmed one-off writes (off by default)
   and **Start / Stop PLC**.
@@ -97,14 +106,15 @@ Each heading links to its section of the user guide.
 TC Toolkit includes an MCP server, so a coding agent — in an MCP client, or in VS Code's own agent mode —
 can work on a TwinCAT PLC project **through TC Toolkit's own engine** instead of hand-editing the XML: read
 and replace declarations and implementations, create and delete objects, members and folders with the
-`.plcproj` kept in step, run the language checks and the bundled compiler's check, and — only if you allow
-it — build through XAE.
+`.plcproj` kept in step, run the language checks and the bundled compiler's check, write unit tests, see
+its changes as ST diffs, look up vendor libraries and add or remove library references, and — only if you
+allow it — run the tests and build through XAE.
 
 Click **Connect AI Agent…** (the sparkle button in the PLC Objects title bar, or the Start Page's AI agents
 card; also **TC Toolkit: Connect AI Agent…** in the Command Palette), pick your clients and restart them; VS Code's agent mode needs no
 setup. An agent never writes a file you have unsaved edits in, its deletes are permanent (use version
-control), it cannot rename, and XAE builds by an agent stay off unless you turn on
-`tcToolkit.mcp.allowXaeBuild` in your user settings. Details, safety and troubleshooting:
+control), it cannot rename, and XAE builds and test runs by an agent stay off unless you turn on
+`tcToolkit.mcp.allowXaeBuild` or `tcToolkit.mcp.allowTestRun` in your user settings. Details, safety and troubleshooting:
 **[user guide, AI agents](docs/user-guide.md#ai-agents-mcp-server)**.
 
 ## Settings
@@ -119,8 +129,9 @@ Values set under the old `twincat.*` names (versions up to 0.10.1) are moved ove
 | XAE | `tcToolkit.xaeShell.*`, `tcToolkit.xaeBuild.*`, `tcToolkit.libraryDefinitions.shell` |
 | Online monitoring | `tcToolkit.online.*`, `tcToolkit.adsDll.*` |
 | Start page | `tcToolkit.startPage.recentProjectsShown` |
-| Unit tests | `tcToolkit.tests.*` — Test Explorer on/off, run timeout, g++ path |
-| Git | `tcToolkit.git.stDiff` — ST in plain `git diff` (manual/on/off) |
+| Unit tests | `tcToolkit.tests.*` — Test Explorer on/off, run timeout, g++ path, library stub packs |
+| Libraries | `tcToolkit.libraries.*` — installed-library folders, `tcpkg` path and arguments |
+| Git | `tcToolkit.git.stDiff` — ST in plain `git diff` (manual/on/off); `tcToolkit.git.stDiffInSourceControl` — ST diffs in Source Control (on) |
 | AI agents | `tcToolkit.mcp.allowXaeBuild` — let agents build through XAE (off; user settings only); `tcToolkit.mcp.confirmXaeBuild` — ask before each such build (on; user settings only); `tcToolkit.mcp.allowTestRun` — let agents run unit tests (off; user settings only) |
 
 Every setting, its default and what it does: [user guide, Settings](docs/user-guide.md#settings).
@@ -131,8 +142,9 @@ The full list is in the [user guide](docs/user-guide.md#known-limitations).
 
 - Diagnostics are **conservative, not a compiler**: anything that cannot be fully resolved (including
   most things reached through a library type) is left unflagged. *Build Project* is the full check.
-- Library ACTIONs are not completable, and member completion stops after one hop (`axis.Status.▮`).
-- A library type is known once the project uses it, or after *Update Library Definitions*;
+- Library ACTIONs are not completable.
+- A library type is known once the project uses it, when the library is installed on this PC, from its stub
+  pack, or after *Update Library Definitions*;
   `.compiled-library-v3` archives cannot be read ([details](docs/user-guide.md#how-library-symbols-are-resolved)).
 - The inline references peek shows only the active component's panes; the **PLC References** panel
   shows everything.

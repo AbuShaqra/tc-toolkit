@@ -42,8 +42,10 @@ const { COUNTED, runOutputText, resultLine, summaryLine } = require('../core/tes
 /**
  * Register the test controller, its run/refresh commands and the sidecar watcher.
  * @param {vscode.ExtensionContext} context
- * @param {{getProjectMap?: () => any, onRunFinished?: () => void}} [options] `onRunFinished` after
- *   every run (the start page re-reads the last counts).
+ * @param {{getProjectMap?: () => any, onRunFinished?: () => void,
+ *   stubDownloadStatus?: {scope: () => {progress: (event: any) => void, end: () => void}}}} [options]
+ *   `onRunFinished` after every run (the start page re-reads the last counts). `stubDownloadStatus` shows the
+ *   status-bar indicator while a run downloads library stub packs.
  * @returns {{lastRun: () => ({passed: number, failed: number, errored: number, skipped: number, at: string}|undefined)}}
  */
 function registerTestCommands(context, options = {}) {
@@ -160,8 +162,9 @@ function registerTestCommands(context, options = {}) {
                 : [...fileItems.entries()];
             const config = vscode.workspace.getConfiguration('tcToolkit.compiler');
             const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
+            const librariesConfig = vscode.workspace.getConfiguration('tcToolkit.libraries');
             if (testConfig.get('enabled') === false) return;
-            const timeoutMs = Math.max(1000, Number(testConfig.get('timeoutMs', 30000)) || 30000);
+            const timeoutMs = Math.max(1000, Number(testConfig.get('timeoutMs', 120000)) || 120000);
             const configured = String(config.get('path', '') || '');
             // The compiler needs Node 22+: reuse Compile Project's discovery (PATH, Windows install
             // dirs, and the editor's own runtime only with ELECTRON_RUN_AS_NODE), never a raw
@@ -224,8 +227,13 @@ function registerTestCommands(context, options = {}) {
                         timeoutMs,
                         libraryStubs: {
                             mode: String(testConfig.get('libraryStubs', 'download') || 'download'),
-                            folder: String(testConfig.get('libraryStubsFolder', '') || '')
-                        }
+                            folder: String(testConfig.get('libraryStubsFolder', '') || ''),
+                            localStubs: {
+                                managedLibrariesPath: String(librariesConfig.get('managedLibrariesPath', '') || ''),
+                                repositoryFolders: librariesConfig.get('repositoryFolders', [])
+                            }
+                        },
+                        ...(options.stubDownloadStatus ? { stubProgressScope: () => options.stubDownloadStatus.scope() } : {})
                     });
                     for (const note of notes) log(note);
                     const report = result.report;

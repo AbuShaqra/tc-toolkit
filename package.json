@@ -2,7 +2,7 @@
   "name": "twincat-plc-toolkit",
   "displayName": "TC Toolkit",
   "description": "Structured Text editor, language server, build and online monitoring for Beckhoff TwinCAT 3 PLC projects.",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "publisher": "a-abushaqra",
   "license": "AGPL-3.0-or-later",
   "icon": "media/marketplace-icon.png",
@@ -96,7 +96,11 @@
     "onCommand:tcToolkit.tests.runAll",
     "onCommand:tcToolkit.tests.runFile",
     "onCommand:tcToolkit.tests.refresh",
-    "onCommand:tcToolkit.tests.open"
+    "onCommand:tcToolkit.tests.open",
+    "onCommand:tcToolkit.libraries.addReference",
+    "onCommand:tcToolkit.libraries.changeVersion",
+    "onCommand:tcToolkit.libraries.removeReference",
+    "onCommand:tcToolkit.libraries.installLibrary"
   ],
   "contributes": {
     "customEditors": [
@@ -408,7 +412,7 @@
       },
       {
         "command": "twincat.updateLibraryDefinitions",
-        "title": "Update Library Definitions (requires TwinCAT)",
+        "title": "Update Library Definitions",
         "category": "TC Toolkit",
         "icon": "$(cloud-download)"
       },
@@ -568,6 +572,28 @@
         "command": "tcToolkit.tests.open",
         "title": "Open Test Explorer",
         "category": "TC Toolkit"
+      },
+      {
+        "command": "tcToolkit.libraries.addReference",
+        "title": "Add Library Reference…",
+        "category": "TC Toolkit",
+        "icon": "$(add)"
+      },
+      {
+        "command": "tcToolkit.libraries.changeVersion",
+        "title": "Change Library Version…",
+        "category": "TC Toolkit"
+      },
+      {
+        "command": "tcToolkit.libraries.removeReference",
+        "title": "Remove Library Reference…",
+        "category": "TC Toolkit"
+      },
+      {
+        "command": "tcToolkit.libraries.installLibrary",
+        "title": "Install Library…",
+        "category": "TC Toolkit",
+        "icon": "$(desktop-download)"
       }
     ],
     "keybindings": [
@@ -640,6 +666,16 @@
           "command": "twincat.refreshLibraries",
           "when": "view == twincatLibraries",
           "group": "navigation@2"
+        },
+        {
+          "command": "tcToolkit.libraries.addReference",
+          "when": "view == twincatLibraries",
+          "group": "navigation@3"
+        },
+        {
+          "command": "tcToolkit.libraries.installLibrary",
+          "when": "view == twincatLibraries",
+          "group": "navigation@4"
         },
         {
           "command": "twincat.goOnline",
@@ -718,6 +754,14 @@
       ],
       "commandPalette": [
         {
+          "command": "tcToolkit.libraries.changeVersion",
+          "when": "false"
+        },
+        {
+          "command": "tcToolkit.libraries.removeReference",
+          "when": "false"
+        },
+        {
           "command": "twincat.addGetAccessor",
           "when": "false"
         },
@@ -772,6 +816,16 @@
           "command": "twincat.insertDefinitionAtCursor",
           "when": "view == twincatLibraries && (viewItem == 'twincatLibraryType' || viewItem == 'twincatLibraryMethod')",
           "group": "twincat_1_insert@2"
+        },
+        {
+          "command": "tcToolkit.libraries.changeVersion",
+          "when": "view == twincatLibraries && viewItem == 'twincatLibrary'",
+          "group": "twincat_3_reference@1"
+        },
+        {
+          "command": "tcToolkit.libraries.removeReference",
+          "when": "view == twincatLibraries && viewItem == 'twincatLibrary'",
+          "group": "twincat_3_reference@2"
         },
         {
           "command": "twincat.copyLibraryNamespace",
@@ -1043,7 +1097,7 @@
           },
           "tcToolkit.tests.timeoutMs": {
             "type": "number",
-            "default": 30000,
+            "default": 120000,
             "minimum": 1000,
             "scope": "window",
             "markdownDescription": "Timeout in milliseconds for one project's test run (compile, build and execute). The run is cancelled and its tests marked errored."
@@ -1063,13 +1117,58 @@
             ],
             "default": "download",
             "scope": "window",
-            "markdownDescription": "**Library stubs for unit tests.** Code that uses a vendor library block (`AXIS_REF`, `MC_Power` …) only compiles in a test run when that library's declarations are present. A stub pack declares a library's types and blocks with empty bodies: the blocks do nothing and keep their outputs' initial values. `download` fetches the packs of the libraries the `.plcproj` references from TC Toolkit's public stub releases, once, and checks each file; `off` uses none. The **PLC Libraries** view also shows a pack's definitions for a library this machine has no local data for. Packs are not made by or affiliated with Beckhoff and are for tests on a PC only. See `#tcToolkit.tests.libraryStubsFolder#` to use your own."
+            "markdownDescription": "**Library stubs for unit tests.** Code that uses a vendor library block (`AXIS_REF`, `MC_Power` …) only compiles in a test run when that library's declarations are present. A stub pack declares a library's types and blocks with empty bodies: the blocks do nothing and keep their outputs' initial values. `download` fetches the packs of the libraries the `.plcproj` references from TC Toolkit's public stub releases, once, and checks each file; `off` uses none. A referenced library the public packs do not carry and this machine has as a `.library` archive gets a local stub pack generated from its declarations in `~/.tc-toolkit/library-stubs/local` and used like any pack. The **PLC Libraries** view, code completion and the diagnostics also use a pack's definitions for a library this machine has no local data for. Packs are not made by or affiliated with Beckhoff and are for tests on a PC only. See `#tcToolkit.tests.libraryStubsFolder#` to use your own."
           },
           "tcToolkit.tests.libraryStubsFolder": {
             "type": "string",
             "default": "",
             "scope": "machine",
             "markdownDescription": "A folder of your own `.stlib` library files to use in test runs **instead of** the downloaded stub packs. Every `.stlib` in it is compiled into each test run. Empty = use `#tcToolkit.tests.libraryStubs#`."
+          }
+        }
+      },
+      {
+        "id": "tcToolkit.libraries",
+        "title": "Libraries",
+        "order": 3.5,
+        "properties": {
+          "tcToolkit.libraries.managedLibrariesPath": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "**Folder of installed libraries.** XAE's installed-libraries (Managed Libraries) folder, read by *Add Library Reference…* for the libraries installed on this machine. Empty = detect it automatically on Windows: every existing folder among `%ProgramData%\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries`, its 3.1 variant, `%TwinCAT3Dir%\\Components\\Plc\\Managed Libraries`, the `Lib` repository folder and a bounded search under `%ProgramData%\\Beckhoff\\TwinCAT` is used (a machine with 4024 and 4026 has two). Elsewhere (or when detection fails) set it (or `#tcToolkit.libraries.repositoryFolders#`) to list installed libraries; the command reports the paths it used or tried. The folder is searched recursively for `.library`, `.compiled-library`, `.compiled-library-ge33` and `.compiled-library-v3` archives."
+          },
+          "tcToolkit.libraries.repositoryFolders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "scope": "machine",
+            "markdownDescription": "Extra folders holding installed `.library` / `.compiled-library` archives, read by *Add Library Reference…* in addition to `#tcToolkit.libraries.managedLibrariesPath#`. Empty = none."
+          },
+          "tcToolkit.libraries.suggestUpdateDefinitions": {
+            "type": "boolean",
+            "default": true,
+            "scope": "application",
+            "markdownDescription": "Offer **Update Library Definitions** in the message shown after a library reference is added or its version is changed. The message's *Don't show again* button turns this off. The offer is made on Windows only."
+          },
+          "tcToolkit.libraries.tcpkgPath": {
+            "type": "string",
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "**Path of Beckhoff's package manager (`tcpkg`).** Read by *Install Library…* to install a library that is not installed on this machine yet. Empty = detect it, trying `C:\\Program Files\\Beckhoff\\TcPkg\\TcPkg.exe` first and then `TcPkg.exe` / `tcpkg.exe` on `PATH`. The tool runs only after you confirm the exact command, elevated in a terminal; your credentials and feeds stay in your own `tcpkg` setup."
+          },
+          "tcToolkit.libraries.tcpkgInstallArgs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "-y"
+            ],
+            "scope": "machine",
+            "markdownDescription": "**Extra arguments for `tcpkg install`.** *Install Library…* runs `tcpkg install <package>` plus these arguments. `-y` suppresses `tcpkg`'s own confirmation, since the command already asked you in a modal; remove or change it as your `tcpkg` version needs."
           }
         }
       },
@@ -1118,6 +1217,11 @@
             "default": "",
             "scope": "machine",
             "markdownDescription": "Full path to a Node.js executable, version 22 or newer, that runs the compiler for **TC Toolkit: Build Project**. Empty = found automatically: `node` on `PATH`, then on Windows the usual install locations (Node.js installer, nvm-windows, Volta, fnm), then VS Code's own runtime when it is Node.js 22 or newer. The version is checked before each run."
+          },
+          "tcToolkit.compiler.strictLibraryTypes": {
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "**Strict library types.** When on, a type name behind a library or type-system namespace that this machine cannot verify (e.g. `GLOBAL.TcEventEntry` without the library's data) is reported as an **error**. Off by default: it is shown as an **Information** note and the build stays error-free, because TwinCAT may resolve the name on a machine where the library is installed. Applies to **TC Toolkit: Build Project** and the editor's syntax check. To verify a name, add the library's stub pack or run **TC Toolkit: Update Library Definitions** on a machine with TwinCAT."
           },
           "tcToolkit.compiler.generateCpp": {
             "type": "boolean",
@@ -1260,7 +1364,7 @@
               "Always use the 32-bit TcXaeShell (TcXaeShell.DTE.15.0)."
             ],
             "default": "ask",
-            "markdownDescription": "Which TwinCAT XAE Shell **Update Library Definitions** should drive. A library's signatures can differ between the 32-bit and 64-bit shell — visualisation libraries especially — so this defaults to asking. Set it if you always build with the same one. If the chosen shell is not installed, you are asked anyway rather than given the wrong signatures."
+            "markdownDescription": "Which TwinCAT XAE Shell **Update Library Definitions** should drive when a referenced library needs XAE (one that is not installed as a `.library` archive; those are read directly, with no shell). A library's signatures can differ between the 32-bit and 64-bit shell — visualisation libraries especially — so this defaults to asking. Set it if you always build with the same one. If the chosen shell is not installed, you are asked anyway rather than given the wrong signatures."
           },
           "twincat.libraryDefinitions.shell": {
             "type": "string",

@@ -34,7 +34,7 @@ const SIGNATURES = `<?xml version="1.0"?>
         <Outputs><Output><Name>F_SynDistance</Name><DataType>LREAL</DataType></Output><Output><Name>bValid</Name><DataType>BOOL</DataType></Output></Outputs>
       </TypeSignature>
       <TypeSignature type="Function"><Name>F_SynLongTime</Name>
-        <Inputs><Input><Name>tSpan</Name><DataType>LTIME</DataType></Input></Inputs>
+        <Inputs><Input><Name>tSpan</Name><DataType>HRESULT</DataType></Input></Inputs>
         <Outputs><Output><Name>F_SynLongTime</Name><DataType>BOOL</DataType></Output></Outputs>
       </TypeSignature>
       <TypeSignature type="Function"><Name>F_SynBounded</Name>
@@ -80,6 +80,28 @@ const SIGNATURES = `<?xml version="1.0"?>
       </TypeSignature>
     </TypeSignatures>
   </Library>
+  <Library>
+    <!-- Models the symbols behind TwinCAT's virtual GLOBAL global-types namespace. The title is
+         synthetic (the GLOBAL qualifier is not derived from a library title), the symbols are
+         invented, and the library is deliberately NOT referenced in PLCPROJ (GLOBAL never is), so
+         its symbols stay known but undeclared — exactly the case libraryDecls.js must blank and
+         filter. -->
+    <LibraryName>Synthetic Global Types Library</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor>
+    <TypeSignatures>
+      <TypeSignature type="Type"><Name>T_SynGlobal</Name></TypeSignature>
+      <TypeSignature type="VarGlobal"><Name>GVL_SynGlobal</Name>
+        <Constants><Constant><Name>cSynGlobal</Name><DataType>DINT</DataType></Constant></Constants>
+      </TypeSignature>
+    </TypeSignatures>
+  </Library>
+  <Library>
+    <!-- R30 B2: the Tc3_GlobalTypes_<X> family. The title is what derives the ST namespace MC;
+         the library is not a .plcproj reference, exactly like TwinCAT's virtual libraries. -->
+    <LibraryName>Tc3_GlobalTypes_MC</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor>
+    <TypeSignatures>
+      <TypeSignature type="Type"><Name>MC_SynThing</Name></TypeSignature>
+    </TypeSignatures>
+  </Library>
 </LibrarySignatures>
 `;
 
@@ -119,7 +141,7 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     io('bExecute', 'BOOL', 'Input') + io('fTarget', 'LREAL', 'Input') + io('sAxisName', 'T_SynName', 'Input', ' Namespace="SynMotion"') +
     io('bDone', 'BOOL', 'Output') + io('eState', 'E_SynState', 'Output', ' Namespace="SynMotion"') + io('stPos', 'ST_SynPos', 'InOut', ' Namespace="SynMotion"') +
     `<SubItem><Name>nInternal</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>` +
-    `<SubItem><Name>tSynSpan</Name><Type>LTIME</Type><BitSize>64</BitSize></SubItem>` +
+    `<SubItem><Name>tSynSpan</Name><Type>HRESULT</Type><BitSize>64</BitSize></SubItem>` +
     `<Action><Name>ActSynHome</Name></Action>` +
     `<Method><Name>MSynReset</Name><ReturnType>BOOL</ReturnType><Parameter><Name>bHard</Name><Type>BOOL</Type><BitSize>8</BitSize></Parameter></Method>` +
     `<Method><Name>__getnSynCount</Name><ReturnType>DINT</ReturnType><Properties><Property><Name>property</Name></Property></Properties></Method>` +
@@ -128,6 +150,14 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     `<Properties><Property><Name>TcPlcInterfaceType</Name></Property></Properties></DataType>` +
     `<DataType><Name>FB_UserOwn</Name><SubItem><Name>nCount</Name><Type>INT</Type><BitSize>16</BitSize></SubItem>` +
     `<Properties><Property><Name>PouType</Name><Value>FunctionBlock</Value></Property></Properties></DataType>` +
+    // R30 B1: a type-system-only type with no .TcDUT and no Namespace attribute. It must be a known
+    // and declarable type; the project's own userNames is what stops a source-owned type being
+    // redeclared.
+    `<DataType><Name>ST_SynTypeSystemOnly</Name><BitSize>32</BitSize>` +
+    `<SubItem><Name>nValue</Name><Type>DINT</Type><BitSize>32</BitSize><BitOffs>0</BitOffs></SubItem></DataType>` +
+    // R30 B1: a Namespace attribute the .plcproj never references (SynTmcOnly).
+    `<DataType><Name Namespace="SynTmcOnly">ST_SynTmcOnly</Name><BitSize>16</BitSize>` +
+    `<SubItem><Name>n</Name><Type>INT</Type><BitSize>16</BitSize><BitOffs>0</BitOffs></SubItem></DataType>` +
     `</DataTypes></TcModuleClass>`;
 
 const PLCPROJ = (objects) => `<?xml version="1.0" encoding="utf-8"?>
@@ -236,7 +266,7 @@ const MAIN_IMPL = L(
     'bOk := fbAxis.bDone;',
     'bOk := fbAxis.MSynReset(bHard := FALSE);',
     'nSum := fbAxis.nSynCount;',
-    'fbAxis.ActSynHome();',
+    'fbAxis.ActSynHome(stPos := stPos);',
     'IF fbAxis.eState = E_SynState.eSynMoving THEN eState := eSynFault; END_IF',
     'eDir := E_SynDir.eSynForward;',
     'fbLog(sMessage := \'synthetic\');',

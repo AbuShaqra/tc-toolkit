@@ -23,6 +23,11 @@
  * Harvesting those names lets the undeclared-identifier check stay silent on namespace heads
  * (`VisuElems` in `VisuElems.VisuElemBase.Visu_Globals.g_ClientManager.BeginIteration()`) without
  * suppressing anything else. Parsing is regex-based, in the style of xmlParser.js — no XML DOM.
+ *
+ * A second registry (KNOWN_NAMESPACE_REGISTRY) holds namespaces the project's TYPE SYSTEM proves
+ * exist although no `.plcproj` references them (roadmap R30): `isLibraryNamespace` reads it, but
+ * `getLibraryNamespaces` does not, because completion and the Libraries view must not offer a
+ * namespace they cannot fill.
  */
 
 const fs = require('fs');
@@ -48,6 +53,50 @@ const NAMESPACE_REGISTRY = Symbol.for('twincat.libraryNamespaces');
  * @type {Set<string>}
  */
 const libraryNamespaces = new Set();
+
+/**
+ * TwinCAT's virtual global-types namespace. `Tc3_GlobalTypes_Global` is created automatically in
+ * every PLC project from TwinCAT build 4026 on (it holds `TcEventEntry` and the other global types),
+ * so `GLOBAL.TcEventEntry` is correct code although the `.plcproj` references no such library and
+ * no archive holds its symbols. It is never registered through indexLibraryNamespaces: the
+ * Libraries view and completion must not offer a namespace they cannot fill, but a check that
+ * treats a namespace head as undeclared (the LSP's syntax check, Compile Project) must know it.
+ * A frozen array, not a mutable Set, so a caller can spread the names but cannot change them.
+ * @type {ReadonlyArray<string>}
+ */
+const VIRTUAL_NAMESPACES = Object.freeze(['global']);
+
+/** Lookup form of VIRTUAL_NAMESPACES; private, so the exported list stays the only way in. */
+const VIRTUAL_NAMESPACE_SET = new Set(VIRTUAL_NAMESPACES);
+
+/**
+ * The ST namespace a `Tc3_GlobalTypes_*` library title provides, or ''. TwinCAT creates these
+ * libraries automatically (build 4026 on): `Tc3_GlobalTypes_Global` is the virtual `GLOBAL` set,
+ * `Tc3_GlobalTypes_MC` is `MC`, and so on. A `.plcproj` never references them, so their namespace
+ * is only ever learned from the title (the signature dump, an archive folder, the stub index).
+ * Kept here, dependency-free, so the LSP index (libsymbols.js) and Compile Project
+ * (libraryDecls.js) derive it the same way.
+ * @param {string} title A library title or archive stem.
+ * @returns {string} The namespace as the title spells it, or '' when it is not one of the family.
+ */
+function globalTypesNamespace(title) {
+    const m = /^Tc3_GlobalTypes_([A-Za-z_][A-Za-z0-9_]*)$/i.exec(String(title || '').trim());
+    if (!m) return '';
+    return /^global$/i.test(m[1]) ? 'GLOBAL' : m[1];
+}
+
+/**
+ * The registry key for namespaces TwinCAT's TYPE SYSTEM proves exist without a `.plcproj` reference
+ * (roadmap R30): every `Namespace="…"` attribute in the project's `.tmc`, and the
+ * `Tc3_GlobalTypes_*` family. Deliberately separate from NAMESPACE_REGISTRY: that one feeds
+ * `getLibraryNamespaces`, which the Libraries view and namespace-dotted completion offer — a
+ * namespace with no browsable library behind it must not appear there. `isLibraryNamespace` reads
+ * both, so a check that treats a namespace head as undeclared stays silent on it.
+ */
+const KNOWN_NAMESPACE_REGISTRY = Symbol.for('twincat.knownLibraryNamespaces');
+
+/** The default (unscoped) form of {@link KNOWN_NAMESPACE_REGISTRY}, lower-cased. */
+const knownNamespaces = new Set();
 
 /**
  * The namespace registry for a symbol index — READ side. Never mutates `index`: when this exact
@@ -86,6 +135,44 @@ function ensureRegistryFor(index) {
     if (!index) return libraryNamespaces;
     if (!index[NAMESPACE_REGISTRY]) index[NAMESPACE_REGISTRY] = new Set();
     return index[NAMESPACE_REGISTRY];
+}
+
+/**
+ * The type-system namespace set for a symbol index — READ side, like registryFor: falls back to the
+ * shared default when this index was never indexed.
+ * @param {Object} [index] A project's symbol index. Omit for the default set.
+ * @returns {Set<string>} Lower-cased.
+ */
+function knownRegistryFor(index) {
+    if (!index) return knownNamespaces;
+    return index[KNOWN_NAMESPACE_REGISTRY] || knownNamespaces;
+}
+
+/**
+ * The type-system namespace set for a symbol index — WRITE side (see ensureRegistryFor).
+ * @param {Object} [index] A project's symbol index. Omit for the default set.
+ * @returns {Set<string>} Lower-cased.
+ */
+function ensureKnownRegistryFor(index) {
+    if (!index) return knownNamespaces;
+    if (!index[KNOWN_NAMESPACE_REGISTRY]) index[KNOWN_NAMESPACE_REGISTRY] = new Set();
+    return index[KNOWN_NAMESPACE_REGISTRY];
+}
+
+/**
+ * Records a namespace the project's type system says exists (a `.tmc` `Namespace` attribute, or a
+ * `Tc3_GlobalTypes_*` library title). It is then a namespace head `isLibraryNamespace` knows, but
+ * never one `getLibraryNamespaces` offers. Only an identifier-shaped head is recorded: a dotted
+ * `.tmc` value names an access path, and only its head can be typed.
+ * @param {string} name The namespace, any casing (a dotted value contributes its first segment).
+ * @param {Object} [index] The project's symbol index. Omit for the default set.
+ * @returns {boolean} True when a namespace was recorded.
+ */
+function addKnownLibraryNamespace(name, index) {
+    const head = String(name || '').trim().split('.')[0].trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(head)) return false;
+    ensureKnownRegistryFor(index).add(head.toLowerCase());
+    return true;
 }
 
 /**
@@ -142,14 +229,16 @@ function indexLibraryNamespaces(rootDir, index) {
 }
 
 /**
- * True if the name is a library namespace head declared by a .plcproj (case-insensitive).
+ * True if the name is a library namespace head declared by a .plcproj, or a virtual one TwinCAT
+ * always provides (`GLOBAL`), case-insensitive.
  * @param {string} name Identifier to test.
  * @param {Object} [index] The project's symbol index. Omit for the default registry.
  * @returns {boolean}
  */
 function isLibraryNamespace(name, index) {
     if (!name) return false;
-    return registryFor(index).has(String(name).toLowerCase());
+    const key = String(name).toLowerCase();
+    return VIRTUAL_NAMESPACE_SET.has(key) || registryFor(index).has(key) || knownRegistryFor(index).has(key);
 }
 
 /**
@@ -169,6 +258,17 @@ function getLibraryNamespaces(index) {
  */
 function clearLibraryNamespaces(index) {
     ensureRegistryFor(index).clear();
+    ensureKnownRegistryFor(index).clear();
+}
+
+/**
+ * Empties only the type-system known-namespace set. Used by libsymbols.js clearLibrarySymbols, which
+ * rebuilds the `.tmc`-derived knowledge but must not touch the `.plcproj` namespace registry (a
+ * separate stage of the scan owns that).
+ * @param {Object} [index] The project's symbol index. Omit for the default set.
+ */
+function clearKnownLibraryNamespaces(index) {
+    ensureKnownRegistryFor(index).clear();
 }
 
 module.exports = {
@@ -177,5 +277,10 @@ module.exports = {
     isLibraryNamespace,
     getLibraryNamespaces,
     clearLibraryNamespaces,
-    NAMESPACE_REGISTRY
+    clearKnownLibraryNamespaces,
+    addKnownLibraryNamespace,
+    globalTypesNamespace,
+    VIRTUAL_NAMESPACES,
+    NAMESPACE_REGISTRY,
+    KNOWN_NAMESPACE_REGISTRY
 };

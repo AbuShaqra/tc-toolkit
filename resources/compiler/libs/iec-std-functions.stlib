@@ -487,6 +487,28 @@
         "category": "Selection"
       },
       {
+        "name": "MEMCMP",
+        "returnType": "DINT",
+        "parameters": [
+          {
+            "name": "PBUF1",
+            "type": "ANY",
+            "direction": "input"
+          },
+          {
+            "name": "PBUF2",
+            "type": "ANY",
+            "direction": "input"
+          },
+          {
+            "name": "N",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "System"
+      },
+      {
         "name": "MEMCPY",
         "returnType": "ULINT",
         "parameters": [
@@ -498,6 +520,50 @@
           {
             "name": "SRC",
             "type": "ANY",
+            "direction": "input"
+          },
+          {
+            "name": "N",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "System"
+      },
+      {
+        "name": "MEMMOVE",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "DESTADDR",
+            "type": "ANY",
+            "direction": "input"
+          },
+          {
+            "name": "SRCADDR",
+            "type": "ANY",
+            "direction": "input"
+          },
+          {
+            "name": "N",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "System"
+      },
+      {
+        "name": "MEMSET",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "DESTADDR",
+            "type": "ANY",
+            "direction": "input"
+          },
+          {
+            "name": "FILLBYTE",
+            "type": "ANY_INT",
             "direction": "input"
           },
           {
