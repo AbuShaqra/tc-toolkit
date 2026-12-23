@@ -1174,8 +1174,15 @@ src/
                         when present, else a generated count summary from the compiled symbols, so a pruned
                         pack is not over-counted and repaired docs match a fresh build). Local stubs are built
                         on demand through `stubPacksFor` when a referenced library needs one; old or missing
-                        docs are repaired by `ensureLocalStubDocs` without recompiling, so `localStubStale`
-                        tracks only source changes, missing files and the notice.
+                        docs are repaired by `ensureLocalStubDocs` without recompiling. `localStubStale` asks for
+                        a new pack when the archive changed, a file is missing, the notice or `STUB_REVISION`
+                        differs, or a pack it was compiled against is another file now (`packs` in the
+                        sidecar; `stubPacksFor` fetches those first). Raise `STUB_REVISION` when the generated
+                        declarations change. `recordsLibrary(lib, { derivable: true })` keeps what a project's
+                        own blocks use of a library: `FB_init`, PROTECTED members, a block's `VAR` rows and
+                        members marked `hide`. An init argument that names something of the library becomes a
+                        variable of the input's type (`stubLocals`), a method or function that lacks a
+                        parameter's type is dropped whole, and names stay as declared.
     libraryProjectInfo  Decodes the `projectinfo` file XAE keeps beside an installed library (a string table
                         plus a node graph; the layout is in the file header) into title, placeholder,
                         company, version, namespace and description; null when any part is not understood
