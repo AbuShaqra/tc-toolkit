@@ -10,7 +10,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const local = require('../src/core/localStubs');
+const libraryFormat = require('../src/core/libraryFormat');
 const { stubPacksFor } = require('../src/core/stubPacks');
 const { loadCatalog } = require('../src/core/stubLibrary');
 const { makeProjectInfo, zip, varint } = require('./_libraryArchive');
@@ -97,6 +99,12 @@ assert(fakeFb && fakeFb.summary === 'Demo doc.' && fakeMethod && fakeMethod.summ
 assert(typeof fakeDocs.description === 'string' && /^Locally generated stub declarations for DemoLib/.test(fakeDocs.description)
     && /1 block\/function/.test(fakeDocs.description),
     `docsForLocalStub writes an automatic library description when metadata has none (${JSON.stringify(fakeDocs.description)})`);
+
+/** The objects of a `.library` archive as `readLibrary` returns them, one [guid, parent guid, type guid, ST text] each. */
+const archiveNodes = (rows) => ({ nodes: new Map(rows.map(([guid, parent, type, text]) => [guid, {
+    guid, meta: { Guid: guid, ParentGuid: parent, TypeGuid: type, Name: guid },
+    object: { fields: { Interface: { fields: { TextDocument: { fields: { TextBlobForSerialisation: text } } } } } }
+}])) });
 
 function writeIndex(cacheDir, indexUrl, libraries = {}) {
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -215,6 +223,53 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         const synLib = synCatalog.libraries.find((l) => l.name === 'SynthLib');
         const synGot = synLib ? await synCatalog.docsOf(synLib) : { docs: null };
         assert(synGot.docs && synGot.docs.description.includes('SynthLib'), 'the catalogue serves repaired synthetic local docs');
+
+        // Init arguments: the FB_init of an archive's block reaches the compiled pack, so a declaration can pass them
+        const bundled = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
+        if (fs.existsSync(bundled) && Number(process.versions.node.split('.')[0]) >= 22) {
+            const TOP = '00000000-0000-0000-0000-000000000000';
+            const BLOCK = '6f9dac99-8de1-4efc-8465-68ac443b7d08';
+            const METHOD = 'f8a58466-d7f6-439f-bbb8-d4600e41d099';
+            const flags = 'bInitRetains : BOOL; bInCopyCode : BOOL;';
+            const initSource = path.join(cacheDir, 'InitLib.library');
+            fs.writeFileSync(initSource, 'x');
+            const readLibrary = libraryFormat.readLibrary;
+            /** @type {any} */ (libraryFormat).readLibrary = () => archiveNodes([
+                ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Sized'],
+                ['a1', 'a', METHOD, `METHOD FB_init : BOOL\nVAR_INPUT ${flags} nSize : UDINT; END_VAR`],
+                ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Plain']
+            ]);
+            let initStub;
+            try {
+                initStub = await local.ensureLocalStub('InitLib', {
+                    cacheDir: path.join(cacheDir, 'init-cache'), libraryFile: initSource, compilerPath: bundled,
+                    nodeCommand: process.execPath, extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
+                });
+            } finally {
+                /** @type {any} */ (libraryFormat).readLibrary = readLibrary;
+            }
+            assert(initStub.ok, `a pack with an FB_init that takes an argument compiles (${initStub.note})`);
+            const errorsOf = (declaration) => {
+                const program = path.join(cacheDir, 'init-main.st');
+                fs.writeFileSync(program, `PROGRAM MAIN\nVAR\n    ${declaration}\nEND_VAR\nEND_PROGRAM\n`);
+                const run = spawnSync(process.execPath, [bundled, '--check', '--json', program,
+                    '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json'),
+                    '-L', path.dirname(initStub.file)], { encoding: 'utf8', windowsHide: true });
+                try {
+                    return JSON.parse(run.stdout).diagnostics.filter((d) => d.severity === 'error').map((d) => d.message).join(' | ');
+                } catch { return `no report: ${run.stdout}${run.stderr}`; }
+            };
+            if (initStub.ok) {
+                const accepted = errorsOf('fb : FB_Sized(nSize := 8);');
+                assert(accepted === '', `an init argument of a stubbed block compiles (${accepted})`);
+                const wrong = errorsOf('fb : FB_Sized(nSice := 8);');
+                assert(/has no FB_init input 'NSICE'/i.test(wrong), `an init argument the block does not have is an error (${wrong})`);
+                const none = errorsOf('fb : FB_Plain(nSize := 8);');
+                assert(/has no FB_init method to take init arguments/.test(none), `a block without FB_init takes no init argument (${none})`);
+            }
+        } else {
+            console.log('[SKIP] no bundled compiler or Node older than 22 (init-argument test)');
+        }
 
         const store = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
         const speech = path.join(store, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');

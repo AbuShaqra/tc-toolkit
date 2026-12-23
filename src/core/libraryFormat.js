@@ -363,7 +363,11 @@ const ZERO_GUID = '00000000-0000-0000-0000-000000000000';
 const upper = (s) => String(s || '').toUpperCase();
 const IDENT = /^[A-Za-z_]\w*$/;
 const LIFECYCLE = /^FB_(?:init|exit|reinit|AfterInit)$/i;
-const OPEN_METHOD = (m) => IDENT.test(m.name) && !m.name.startsWith('__') && !LIFECYCLE.test(m.name);
+/** The two inputs the compiler passes to every `FB_init` itself. */
+const INIT_FLAG = /^b(?:InitRetains|InCopyCode)$/i;
+/** An `FB_init` that a declaration `fb : FB_X(nSize := 8)` passes arguments to. */
+const TAKES_INIT_ARGUMENTS = (m) => /^FB_init$/i.test(m.name) && (m.inputs || []).some((r) => !INIT_FLAG.test(r.name));
+const OPEN_METHOD = (m) => IDENT.test(m.name) && !m.name.startsWith('__') && (!LIFECYCLE.test(m.name) || TAKES_INIT_ARGUMENTS(m));
 
 // ---------------------------------------------------------------- the .library archives (ST source declarations)
 
@@ -1081,10 +1085,11 @@ function stEnumNext(text, next) {
  * The records of a `.library` archive: `{entries, globals, lists}` in the archive record shape. Declarations come from each object's ST `Interface` text; the implementation bodies are never
  * read. A method or property that is private, protected, internal or `hide` is not public and stays out;
  * `conditionalshow` and `Internal` top-level symbols are kept with their flag (the contents view leaves
- * them out; `internal.json` stays the pipeline's authority). With `options.docs` every record, method, row
+ * them out; `internal.json` stays the pipeline's authority). An `FB_init` that takes init arguments is kept with
+ * all its inputs, the two compiler flags and `hide` ones included. With `options.docs` every record, method, row
  * and enum member carries its `doc` text and every global row its list's `listDoc`. With
- * `options.derivable` a block also keeps what a project can use of it beyond the public signature: its
- * `FB_init` (init arguments), its protected methods and properties (`visibility`), its `VAR` rows
+ * `options.derivable` a block also keeps what a project can use of it beyond the public signature: an
+ * `FB_init` with only the compiler flags, its protected methods and properties (`visibility`), its `VAR` rows
  * (`locals`, which a block that extends it reads) and what `hide` keeps out of completion lists only.
  */
 function recordsLibrary(lib, options = {}) {
@@ -1112,7 +1117,7 @@ function recordsLibrary(lib, options = {}) {
     const keyOf = (n) => String(n.meta.Guid || '').toLowerCase();
     const restricted = (decl) => (decl.mods || []).some((m) => m === 'PRIVATE' || m === 'INTERNAL' || (m === 'PROTECTED' && !derivable));
     const visibilityOf = (decl) => ((decl.mods || []).includes('PROTECTED') ? { visibility: 'PROTECTED' } : {});
-    const kept = (name) => OPEN_METHOD({ name }) || (derivable && /^FB_init$/i.test(name));
+    const kept = (m) => OPEN_METHOD(m) || (derivable && /^FB_init$/i.test(m.name));
     const flagOf = (decl) => {
         const attrs = stPragmaAttrs(decl.pragmas);
         return {
@@ -1139,11 +1144,13 @@ function recordsLibrary(lib, options = {}) {
         if (d.kind === 'METHOD') {
             if (nodeType !== LIB_METHOD && nodeType !== LIB_INTERFACE_METHOD) return null;
             if (restricted(d) || hides(d)) return null;
-            if (!IDENT.test(d.name) || !kept(d.name)) return null;
+            const declared = { name: d.name, inputs: d.sections.inputs };
+            if (!IDENT.test(d.name) || !kept(declared)) return null;
             /** @type {any} */
             const m = {
                 name: d.name,
-                inputs: rowsOut(d.sections.inputs),
+                // A declaration can pass a hidden init argument by name, so FB_init keeps every input
+                inputs: TAKES_INIT_ARGUMENTS(declared) ? declared.inputs.map(rowOut) : rowsOut(d.sections.inputs),
                 outputs: rowsOut(d.sections.outputs),
                 in_out: rowsOut(d.sections.in_out),
                 returns: d.returns || '',
@@ -1201,7 +1208,7 @@ function recordsLibrary(lib, options = {}) {
                 outputs: rowsOut(decl.sections.outputs),
                 in_out: rowsOut(decl.sections.in_out),
                 returns: decl.kind === 'FUNCTION' ? (decl.returns || '') : '',
-                methods: members.methods.filter((m) => kept(m.name)),
+                methods: members.methods.filter(kept),
                 properties: members.properties.filter((pr) => IDENT.test(pr.name)),
             };
             if (derivable && decl.kind === 'FUNCTION_BLOCK') record.locals = rowsOut(decl.sections.locals);

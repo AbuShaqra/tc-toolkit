@@ -91,11 +91,48 @@ const baseLib = {
     ])
 };
 const publicBase = lf.recordsLibrary(baseLib).entries.get('FB_BASE').record;
-assert(publicBase.methods.length === 0 && publicBase.locals === undefined, 'the public signature has no FB_init, protected or hidden method and no VAR');
+assert(publicBase.methods.map((m) => m.name).join(',') === 'FB_init' && publicBase.locals === undefined,
+    `the public signature has the FB_init that takes an argument, no protected or hidden method and no VAR (${publicBase.methods.map((m) => m.name)})`);
 const derivedBase = lf.recordsLibrary(baseLib, { derivable: true }).entries.get('FB_BASE').record;
 assert(derivedBase.methods.map((m) => `${m.visibility || ''}${m.name}`).join(',') === 'FB_init,PROTECTEDStep,Quiet',
     `derivable adds FB_init, protected and hidden methods, never private ones (${derivedBase.methods.map((m) => m.name)})`);
 assert(derivedBase.locals.map((l) => l.name).join(',') === '_count,_mode', `derivable adds the VAR rows, hidden ones too (${derivedBase.locals.map((l) => l.name)})`);
+
+// `fb : FB_X(nSize := 8)` needs the block's FB_init when it takes an argument beside the two compiler flags
+const BLOCK_TYPE = '6f9dac99-8de1-4efc-8465-68ac443b7d08';
+const FLAGS = '  bInitRetains : BOOL;\n  bInCopyCode : BOOL;\n';
+const withInputs = (name, rows) => `METHOD ${name} : BOOL\nVAR_INPUT\n${rows}END_VAR`;
+const initLib = {
+    nodes: new Map([
+        node('p1', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_Sized'),
+        node('p1i', 'p1', METHOD_TYPE, withInputs('FB_init', `${FLAGS}  nSize : UDINT;\n`)),
+        node('p1x', 'p1', METHOD_TYPE, withInputs('FB_exit', '  bInCopyCode : BOOL;\n  nCode : INT;\n')),
+        node('p1r', 'p1', METHOD_TYPE, withInputs('FB_reinit', '  nCode : INT;\n')),
+        node('p1a', 'p1', METHOD_TYPE, withInputs('FB_AfterInit', '  nCode : INT;\n')),
+        node('p2', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_Plain'),
+        node('p2i', 'p2', METHOD_TYPE, withInputs('FB_init', FLAGS)),
+        node('p3', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_Upper'),
+        node('p3i', 'p3', METHOD_TYPE, withInputs('FB_INIT', FLAGS.toUpperCase())),
+        node('p4', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_HiddenArgument'),
+        node('p4i', 'p4', METHOD_TYPE, withInputs('FB_init', `${FLAGS}  {attribute 'hide'}\n  nSize : UDINT;\n`))
+    ])
+};
+const methodsOf = (options) => {
+    const { entries } = lf.recordsLibrary(initLib, options);
+    return (name) => entries.get(name).record.methods.map((m) => `${m.name}(${m.inputs.map((r) => r.name).join(',')})`).join(';');
+};
+const publicMethods = methodsOf();
+assert(publicMethods('FB_SIZED') === 'FB_init(bInitRetains,bInCopyCode,nSize)',
+    `an FB_init with an argument is kept with all its inputs; FB_exit, FB_reinit and FB_AfterInit are not (${publicMethods('FB_SIZED')})`);
+assert(publicMethods('FB_PLAIN') === '', `an FB_init with only the two flags is not kept (${publicMethods('FB_PLAIN')})`);
+assert(publicMethods('FB_UPPER') === '', `the flag names compare without regard to case (${publicMethods('FB_UPPER')})`);
+assert(publicMethods('FB_HIDDENARGUMENT') === 'FB_init(bInitRetains,bInCopyCode,nSize)',
+    `an FB_init argument marked hide is kept, as a declaration can still pass it (${publicMethods('FB_HIDDENARGUMENT')})`);
+const derivableMethods = methodsOf({ derivable: true });
+assert(derivableMethods('FB_PLAIN') === 'FB_init(bInitRetains,bInCopyCode)' && derivableMethods('FB_UPPER') === 'FB_INIT(BINITRETAINS,BINCOPYCODE)',
+    `derivable keeps an FB_init with only the flags too (${derivableMethods('FB_PLAIN')};${derivableMethods('FB_UPPER')})`);
+assert(derivableMethods('FB_SIZED') === 'FB_init(bInitRetains,bInCopyCode,nSize)',
+    `derivable leaves FB_exit, FB_reinit and FB_AfterInit out as well (${derivableMethods('FB_SIZED')})`);
 
 const STORE = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
 const speech = path.join(STORE, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');
