@@ -499,6 +499,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **Init arguments typed with a library alias** (2026-12-23) - PR [#188](https://github.com/AbuShaqra/tc-toolkit/pull/188) into `dev`: the signature dump written from `.library` archives carries an alias's base type and a constant's literal value, so Build Project checks `FB_Hash_Map(Initial_Bucket_Count := 0)` too. Run Update Library Definitions once more.
 - **Library decoding for Build Project** (2026-12-23) - PR [#187](https://github.com/AbuShaqra/tc-toolkit/pull/187) into `dev`: false errors on correct code from pointer-to-pointer types, defaulted library inputs, a library function named like a built-in one, one function name in two libraries and one name in two library lists; local stubs for OSCAT and Tc3_Mc3PlanarMotion build.
 - **Init arguments of library blocks** (2026-12-23) - PR [#186](https://github.com/AbuShaqra/tc-toolkit/pull/186) into `dev`: Build Project accepts `fb : FB_LibraryBlock(arg := 1)`: the toolkit's signature dump carries `FB_init`, and the message is not shown where `FB_init` cannot be known.
 - **Docs, site and changelog for 0.14.0** (2026-12-23) - PR [#183](https://github.com/AbuShaqra/tc-toolkit/pull/183) into `dev`: the next release is 0.14.0; changelog section, guide, README and landing page brought up to date; merged to `main` (#184, #185) so the site is live.
