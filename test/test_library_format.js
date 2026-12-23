@@ -114,7 +114,15 @@ const initLib = {
         node('p3', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_Upper'),
         node('p3i', 'p3', METHOD_TYPE, withInputs('FB_INIT', FLAGS.toUpperCase())),
         node('p4', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_HiddenArgument'),
-        node('p4i', 'p4', METHOD_TYPE, withInputs('FB_init', `${FLAGS}  {attribute 'hide'}\n  nSize : UDINT;\n`))
+        node('p4i', 'p4', METHOD_TYPE, withInputs('FB_init', `${FLAGS}  {attribute 'hide'}\n  nSize : UDINT;\n`)),
+        node('p5', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_HiddenInit'),
+        node('p5i', 'p5', METHOD_TYPE, `{attribute 'hide'}\n${withInputs('FB_init', `${FLAGS}  nSize : UDINT;\n`)}`),
+        node('p6', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_HiddenPlain'),
+        node('p6i', 'p6', METHOD_TYPE, `{attribute 'hide'}\n${withInputs('FB_init', FLAGS)}`),
+        node('p7', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_PrivateInit'),
+        node('p7i', 'p7', METHOD_TYPE, withInputs('PRIVATE FB_init', `${FLAGS}  nSize : UDINT;\n`)),
+        node('p8', NO_PARENT, BLOCK_TYPE, 'FUNCTION_BLOCK FB_InternalInit'),
+        node('p8i', 'p8', METHOD_TYPE, withInputs('INTERNAL FB_init', `${FLAGS}  nSize : UDINT;\n`))
     ])
 };
 const methodsOf = (options) => {
@@ -128,6 +136,10 @@ assert(publicMethods('FB_PLAIN') === '', `an FB_init with only the two flags is 
 assert(publicMethods('FB_UPPER') === '', `the flag names compare without regard to case (${publicMethods('FB_UPPER')})`);
 assert(publicMethods('FB_HIDDENARGUMENT') === 'FB_init(bInitRetains,bInCopyCode,nSize)',
     `an FB_init argument marked hide is kept, as a declaration can still pass it (${publicMethods('FB_HIDDENARGUMENT')})`);
+assert(publicMethods('FB_HIDDENINIT') === 'FB_init(bInitRetains,bInCopyCode,nSize)' && publicMethods('FB_HIDDENPLAIN') === '',
+    `an FB_init with an argument is kept when the method itself is marked hide (${publicMethods('FB_HIDDENINIT')};${publicMethods('FB_HIDDENPLAIN')})`);
+assert(publicMethods('FB_PRIVATEINIT') === '' && publicMethods('FB_INTERNALINIT') === '',
+    `a private or internal FB_init is not kept (${publicMethods('FB_PRIVATEINIT')};${publicMethods('FB_INTERNALINIT')})`);
 const derivableMethods = methodsOf({ derivable: true });
 assert(derivableMethods('FB_PLAIN') === 'FB_init(bInitRetains,bInCopyCode)' && derivableMethods('FB_UPPER') === 'FB_INIT(BINITRETAINS,BINCOPYCODE)',
     `derivable keeps an FB_init with only the flags too (${derivableMethods('FB_PLAIN')};${derivableMethods('FB_UPPER')})`);

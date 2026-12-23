@@ -33,6 +33,12 @@ const node = (guid, typeGuid, name, text) => ({
     meta: { Guid: guid, ParentGuid: ZERO, TypeGuid: typeGuid, Name: name },
     object: { fields: { Interface: { fields: { TextDocument: { fields: { TextBlobForSerialisation: text } } } } } }
 });
+const FLAGS = 'bInitRetains : BOOL; bInCopyCode : BOOL;';
+const method = (guid, parent, text) => {
+    const n = node(guid, 'f8a58466-d7f6-439f-bbb8-d4600e41d099', guid, text);
+    n.meta.ParentGuid = parent;
+    return n;
+};
 const library = {
     nodes: new Map([
         ['n1', node('n1', LIB_POU, 'FB_Text', '(* vendor comment must not be copied *)\nFUNCTION_BLOCK FB_Text\nVAR_INPUT\n bGo : BOOL;\nEND_VAR\nVAR_OUTPUT\n nOut : UINT;\nEND_VAR\nVAR_IN_OUT\n s : STRING;\nEND_VAR\nMETHOD Secret : INT\nEND_METHOD')],
@@ -43,7 +49,12 @@ const library = {
         ['n6', node('n6', LIB_GVL, 'GVL_Data', 'VAR_GLOBAL CONSTANT cMax : INT := 5; nPlain : DINT; END_VAR')],
         ['n7', node('n7', LIB_POU, 'FB_Hidden', "{attribute 'hide'}\nFUNCTION_BLOCK FB_Hidden\nEND_FUNCTION_BLOCK")],
         ['n8', node('n8', LIB_POU, 'MAIN', 'PROGRAM MAIN\nEND_PROGRAM')],
-        ['n9', node('n9', LIB_POU, 'FB_Internal', 'INTERNAL FUNCTION_BLOCK FB_Internal\nEND_FUNCTION_BLOCK')]
+        ['n9', node('n9', LIB_POU, 'FB_Internal', 'INTERNAL FUNCTION_BLOCK FB_Internal\nEND_FUNCTION_BLOCK')],
+        ['p1', node('p1', LIB_POU, 'FB_Sized', 'FUNCTION_BLOCK FB_Sized')],
+        ['p1i', method('p1i', 'p1', `METHOD FB_init : BOOL\nVAR_INPUT\n ${FLAGS}\n nSize : UDINT;\n itfSink : I_Thing;\nEND_VAR`)],
+        ['p1m', method('p1m', 'p1', 'METHOD Start : BOOL\nVAR_INPUT\n nSpeed : INT;\nEND_VAR')],
+        ['p2', node('p2', LIB_POU, 'FB_InOutInit', 'FUNCTION_BLOCK FB_InOutInit')],
+        ['p2i', method('p2i', 'p2', `METHOD FB_init : BOOL\nVAR_INPUT\n ${FLAGS}\n nSize : UDINT;\nEND_VAR\nVAR_IN_OUT\n aData : BYTE;\nEND_VAR`)]
     ])
 };
 const records = lf.recordsLibrary(library);
@@ -65,6 +76,18 @@ assert(!parsed.types.includes('FB_Hidden') && !xml.includes('vendor comment') &&
     'leaves out hidden entries and vendor comment text');
 assert(parsed.functionBlocks.some((x) => x.name === 'FB_Internal'),
     'keeps internal entries, as the XAE signature export does');
+// FB_init: what `fb : FB_Sized(nSize := 8)` is checked against. Only FB_init is written, in an element of our own.
+const sized = parsed.functionBlocks.find((x) => x.name === 'FB_Sized');
+assert(sized && sized.fbInit && sized.fbInit.map((r) => `${r.name}:${r.type}:${r.scope}`).join()
+    === 'bInitRetains:BOOL:VAR_INPUT,bInCopyCode:BOOL:VAR_INPUT,nSize:UDINT:VAR_INPUT,itfSink:I_Thing:VAR_INPUT',
+`carries the inputs of an FB_init that takes arguments (${sized && JSON.stringify(sized.fbInit)})`);
+assert(!xml.includes('nSpeed') && !xml.includes('Start'), 'writes no other method');
+assert(fb.fbInit === undefined && parsed.functionBlocks.find((x) => x.name === 'FB_InOutInit').fbInit === undefined,
+    'a block without FB_init, or with one that is not inputs only, says nothing about it');
+assert(sized.inputs.length === 0 && sized.outputs.length === 0 && sized.inouts.length === 0,
+    'the FB_init inputs are not read as inputs of the block');
+assert(!/<(?:Inputs|Input|Methods?)>/.test((/<Name>FB_Sized<\/Name>([\s\S]*?)<\/TypeSignature>/.exec(xml) || ['', '<Input>'])[1]),
+    'the FB_init element holds none of the elements an older reader looks for');
 const escaped = signatureXmlForRecords('Lib&<', '1&2', 'A <B>', { entries: new Map(), globals: [] });
 assert(escaped.includes('<LibraryName>Lib&amp;&lt;</LibraryName>') && escaped.includes('<Version>1&amp;2</Version>')
     && escaped.includes('<Distributor>A &lt;B&gt;</Distributor>') && !escaped.includes('<LibraryName>Lib&<'),
@@ -146,6 +169,13 @@ try {
         && mergedLibs.length === 3 && mergedLibs.find((l) => l.name === 'LibA').version === '1.2.3.4'
         && mergedLibs.find((l) => l.name === 'LibB').version === '2.0' && mergedLibs.some((l) => l.name === 'LibE'),
         'merges archive blocks over XAE blocks of the same library and appends missing ones inside the root');
+
+    const mixed = parseLibrarySignaturesXml(mergeSignatureXml(
+        '<?xml version="1.0"?>\n<LibrarySignatures><Library><LibraryName>LibA</LibraryName><Version>1</Version><TypeSignatures>'
+        + '<TypeSignature type="FunctionBlock"><Name>FB_Sized</Name></TypeSignature></TypeSignatures></Library></LibrarySignatures>\n',
+        `<LibrarySignatures>${xml}</LibrarySignatures>`)).libraries;
+    assert(mixed.length === 1 && (mixed[0].functionBlocks.find((x) => x.name === 'FB_Sized').fbInit || []).length === 4,
+        'FB_init survives the replacement of an XAE block by the archive one');
 
     const speech = path.join('C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries',
         'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');

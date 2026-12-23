@@ -230,31 +230,34 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
             const TOP = '00000000-0000-0000-0000-000000000000';
             const BLOCK = '6f9dac99-8de1-4efc-8465-68ac443b7d08';
             const METHOD = 'f8a58466-d7f6-439f-bbb8-d4600e41d099';
+            const STRUCTURE = '2db5746d-d284-4425-9f7f-2663a34b0ebc';
             const flags = 'bInitRetains : BOOL; bInCopyCode : BOOL;';
             const initSource = path.join(cacheDir, 'InitLib.library');
             fs.writeFileSync(initSource, 'x');
-            const readLibrary = libraryFormat.readLibrary;
-            /** @type {any} */ (libraryFormat).readLibrary = () => archiveNodes([
+            const stubOf = async (/** @type {string} */ name, /** @type {any[]} */ rows) => {
+                const readLibrary = libraryFormat.readLibrary;
+                /** @type {any} */ (libraryFormat).readLibrary = () => archiveNodes(rows);
+                try {
+                    return await local.ensureLocalStub(name, {
+                        cacheDir: path.join(cacheDir, 'init-cache'), libraryFile: initSource, compilerPath: bundled,
+                        nodeCommand: process.execPath, extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
+                    });
+                } finally {
+                    /** @type {any} */ (libraryFormat).readLibrary = readLibrary;
+                }
+            };
+            const initStub = await stubOf('InitLib', [
                 ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Sized'],
                 ['a1', 'a', METHOD, `METHOD FB_init : BOOL\nVAR_INPUT ${flags} nSize : UDINT; END_VAR`],
                 ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Plain']
             ]);
-            let initStub;
-            try {
-                initStub = await local.ensureLocalStub('InitLib', {
-                    cacheDir: path.join(cacheDir, 'init-cache'), libraryFile: initSource, compilerPath: bundled,
-                    nodeCommand: process.execPath, extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
-                });
-            } finally {
-                /** @type {any} */ (libraryFormat).readLibrary = readLibrary;
-            }
             assert(initStub.ok, `a pack with an FB_init that takes an argument compiles (${initStub.note})`);
-            const errorsOf = (declaration) => {
+            const errorsOf = (declaration, stub = initStub) => {
                 const program = path.join(cacheDir, 'init-main.st');
                 fs.writeFileSync(program, `PROGRAM MAIN\nVAR\n    ${declaration}\nEND_VAR\nEND_PROGRAM\n`);
                 const run = spawnSync(process.execPath, [bundled, '--check', '--json', program,
                     '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json'),
-                    '-L', path.dirname(initStub.file)], { encoding: 'utf8', windowsHide: true });
+                    '-L', path.dirname(stub.file)], { encoding: 'utf8', windowsHide: true });
                 try {
                     return JSON.parse(run.stdout).diagnostics.filter((d) => d.severity === 'error').map((d) => d.message).join(' | ');
                 } catch { return `no report: ${run.stdout}${run.stderr}`; }
@@ -266,6 +269,36 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 assert(/has no FB_init input 'NSICE'/i.test(wrong), `an init argument the block does not have is an error (${wrong})`);
                 const none = errorsOf('fb : FB_Plain(nSize := 8);');
                 assert(/has no FB_init method to take init arguments/.test(none), `a block without FB_init takes no init argument (${none})`);
+            }
+            // The compiler stops at a declaration it cannot parse, and reports what the stub declares after it as undefined
+            const ownNames = await stubOf('OwnNames', [
+                ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_File\nVAR\n  nOpen : INT;\n  hFile : SysLib.SysTypes.T_Handle;\nEND_VAR'],
+                ['a1', 'a', METHOD, 'METHOD Open : SysLib.T_Result\nVAR_INPUT\n  sName : STRING;\nEND_VAR'],
+                ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Alerter\nVAR\n  _sink : I_Sink;\nEND_VAR'],
+                ['b1', 'b', METHOD, `METHOD FB_init : BOOL\nVAR_INPUT ${flags} itfSink : I_Sink; END_VAR`],
+                ['b2', 'b', METHOD, 'METHOD Attach : BOOL\nVAR_INPUT\n  itfOther : OwnNames.I_Sink;\nEND_VAR'],
+                ['c', TOP, '6654496c-404d-479a-aad2-8551054e5f1e', 'INTERFACE I_Sink'],
+                // A variable named like a type the compiler does not know is not that type
+                ['GVL_Own', TOP, 'ffbfa93a-b94d-45fc-a329-229860183b1d', 'VAR_GLOBAL\n  Clock : CLOCK;\n  nPlain : INT;\nEND_VAR']
+            ]);
+            // An alias with no base is not written, so what uses it cannot stay either
+            const noBase = await stubOf('NoBase', [
+                ['a', TOP, STRUCTURE, 'TYPE T_Empty : ;\nEND_TYPE'],
+                ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_User\nVAR_INPUT\n  tEmpty : T_Empty;\n  nKept : INT;\nEND_VAR']
+            ]);
+            assert(noBase.ok, `a pack builds without a type its stub does not write (${noBase.note})`);
+            if (noBase.ok) {
+                const source = JSON.parse(fs.readFileSync(noBase.file, 'utf8')).sources.map((s) => s.source).join('\n');
+                assert(!/T_Empty/.test(source) && /nKept : INT/.test(source), 'only what uses that type is left out');
+            }
+            assert(ownNames.ok, `a pack builds without the declaration the compiler cannot parse (${ownNames.note})`);
+            if (ownNames.ok) {
+                const source = JSON.parse(fs.readFileSync(ownNames.file, 'utf8')).sources.map((s) => s.source).join('\n');
+                assert(!/hFile|Clock/i.test(source) && /nOpen : INT/.test(source) && /nPlain : INT/.test(source), 'only the variables of an unknown type are left out');
+                assert(/_sink : I_Sink;/.test(source) && /itfSink : I_Sink;/.test(source), 'what uses a type the stub declares itself is kept');
+                assert(!/Attach/.test(source), 'a qualified spelling of it that the compiler does not resolve costs only its own use');
+                const sink = errorsOf('itf : I_Sink;\n    fb : FB_Alerter(itfSink := itf);', ownNames);
+                assert(sink === '', `its FB_init takes the argument (${sink})`);
             }
         } else {
             console.log('[SKIP] no bundled compiler or Node older than 22 (init-argument test)');

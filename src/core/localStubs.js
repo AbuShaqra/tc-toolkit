@@ -39,7 +39,7 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
 /** Written into the sidecar; raised when the generated declarations change, so that older packs are made again. */
-const STUB_REVISION = 2;
+const STUB_REVISION = 3;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
@@ -497,10 +497,11 @@ function compileStub(o) {
     });
 }
 
-/** Whether a type text names one of the missing type identifiers. */
+/** Whether a type text names one of the missing type identifiers (`missingNames`: bare, or as qualified). */
 function mentions(text, missing) {
-    for (const m of String(text || '').matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-        if (missing.has(m[0].toUpperCase())) return true;
+    for (const m of String(text || '').matchAll(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g)) {
+        const name = m[0].toUpperCase();
+        if (missing.has(name) || name.split('.').some((part) => missing.has(part))) return true;
     }
     return false;
 }
@@ -565,12 +566,22 @@ function pruneRecords(records, missing) {
     return changed;
 }
 
-/** Missing type identifiers in a compiler failure. */
-function missingNames(detail) {
+/**
+ * Missing type identifiers in a compiler failure, without the types and blocks the stub writes itself: the
+ * compiler stops reading at a declaration it cannot parse, and then reports every name declared after it as
+ * undefined. A qualified name that ends in one of the stub's own (`Lib.T_Own`) is given as written, so only
+ * that spelling is dropped.
+ * @param {string} detail
+ * @param {{entries: Map<string, any>}} records
+ */
+function missingNames(detail, records) {
+    const own = new Set([...records.entries.values()]
+        .filter((e) => !e.hidden && !e.internal && e.record.kind !== 'FUNCTION' && recordLines(e, records).length > 0).map((e) => String(e.name).toUpperCase()));
     const out = new Set();
     for (const m of String(detail || '').matchAll(/(?:Undefined|Unknown|Unresolved) (?:type|symbol|variable|constant|function|function block|interface) '([^']+)'/gi)) {
         const last = m[1].split(/[.:]/).pop().toUpperCase();
-        if (last) out.add(last);
+        if (last && !own.has(last)) out.add(last);
+        else if (last && m[1].includes('.')) out.add(m[1].toUpperCase());
     }
     return out;
 }
@@ -686,7 +697,7 @@ async function ensureLocalStub(name, options = {}) {
                     dependencyDirs: options.dependencyDirs || []
                 });
                 if (run.ok) break;
-                const names = missingNames(run.detail);
+                const names = missingNames(run.detail, records);
                 let added = false;
                 for (const n of names) if (!missing.has(n)) { missing.add(n); added = true; }
                 if (!added || !pruneRecords(records, missing)) break;

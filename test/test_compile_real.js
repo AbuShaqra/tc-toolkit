@@ -29,6 +29,9 @@
  *     unknown parameter on a library call ARE reported; a library name with no declaration is
  *     filtered; a user typo is still reported; without the dump the correct project stays at zero.
  *     The sample runs go through the same library preparation as the command;
+ *   - init arguments of a library block (`fb : FB_X(nSize := 8)`): accepted when the dump gives its FB_init, a
+ *     wrong name or type then still an error; not reported when nothing gives it; an error on a project's own
+ *     block without FB_init;
  *   - compiler defines, on a temporary copy of the second sample whose MAIN has `{IF defined(X)}` and
  *     `{IF hasvalue(X, 'v')}` blocks and whose .plcproj carries `<CompilerDefines>`: read through the
  *     command's own reader (src/compilerDefines.js), the defines select the branches (no defines →
@@ -51,7 +54,7 @@ const { parseTwinCatXml } = require('../src/xmlParser');
 const { createProjectMap } = require('../src/lsp/projectMap');
 const cc = require('../src/compileCheck');
 const { prepareLibraryCheck } = require('../src/libraryDecls');
-const { buildSynthLibProject, pouXml } = require('./_synthLibProject');
+const { buildSynthLibProject, withFbInit, pouXml } = require('./_synthLibProject');
 const { projectDefineArgs, fileDefineArgs } = require('../src/compilerDefines');
 
 const GATE = 'compile-real';
@@ -502,6 +505,41 @@ function assert(cond, msg) {
         le = libErrs(g);
         assert(g.result.status === 'done' && le.length === 0,
             `GLOBAL: a qualified constant in an ARRAY bound is blanked and its bound error filtered (${le.length} error(s))`);
+        // ── Init arguments of a library block's declaration ───────────────────────────────────────
+        const initRun = async (/** @type {string} */ line, /** @type {any} */ options = { signatures: withFbInit }) => {
+            const run = await runSynth({ ...editMain(`\t${line}`, ''), ...options });
+            for (const d of [...run.result.diagnostics, ...run.result.general]) console.log(`    ${show(d)}`);
+            return { errors: libErrs(run), result: run.result, extra: run.result.filteredLibraryDiagnostics - ok.result.filteredLibraryDiagnostics };
+        };
+        let i = await initRun('fbSized : FB_SynSized(nSize := 8);');
+        assert(i.result.status === 'done' && i.result.errors === 0 && i.extra === 0 && i.result.libraryMessages.length === 0,
+            `FB_INIT: init arguments the dump's FB_init has give no error, with nothing filtered (${i.result.errors}, ${i.extra})`);
+        i = await initRun('fbSized : FB_SynSized(nSize := 8, itfSink := 0);');
+        assert(i.result.errors === 0 && i.extra === 1, `FB_INIT: an argument of a type with no declaration is filtered (${i.result.errors}, ${i.extra})`);
+        i = await initRun('fbAxis3 : SynMotion.FB_SynAxis(nAxisId := 3);');
+        assert(i.result.errors === 0 && i.extra === 0, `FB_INIT: a block the .tmc declares too takes them, with nothing filtered (${i.result.errors}, ${i.extra})`);
+        i = await initRun('fbSized : FB_SynSized(nSice := 8);');
+        assert(i.errors.length === 1 && /nSice/i.test(i.errors[0].message) && i.errors[0].pane === 'decl', 'FB_INIT: a wrong argument name IS reported, in the declaration pane');
+        i = await initRun("fbSized : FB_SynSized(nSize := 'eight');");
+        assert(i.errors.length === 1 && /STRING/.test(i.errors[0].message), 'FB_INIT: a wrong argument type IS reported');
+        i = await initRun('fbLog2 : FB_SynLogger(nAny := 8);');
+        assert(i.result.errors === 0 && i.extra === 1, `FB_INIT: on a library block whose FB_init nothing gives, nothing is reported (${i.result.errors}, ${i.extra})`);
+        i = await initRun('fbSized : FB_SynSized(nSize := 8);', { signatures: (/** @type {string} */ xml) => withFbInit(xml).replace(/<TcToolkitFbInit>.*?<\/TcToolkitFbInit>/g, '') });
+        assert(i.result.errors === 0 && i.extra === 1, `FB_INIT: nor with a dump written before it carried FB_init (${i.result.errors}, ${i.extra})`);
+        i = await initRun('oOpaque : T_SynOpaque(nAny := 8);');
+        assert(i.result.errors === 0 && i.extra === 2, `FB_INIT: nor on a library type with no declaration: its undefined type and the arguments are filtered (${i.result.errors}, ${i.extra})`);
+        i = await initRun('fbMine : FB_UserOwnName(nAny := 8);');
+        assert(i.errors.length === 1 && /FB_UserOwnName/.test(i.errors[0].message), "FB_INIT: on a project's own block without FB_init it IS reported");
+        const ownInit = (/** @type {string} */ line) => initRun('', { signatures: withFbInit, edit: (/** @type {string} */ name, /** @type {any} */ o) => {
+            if (name === 'MAIN') return { decl: o.decl.replace(/\r\nEND_VAR$/, `\r\n\t${line}\r\nEND_VAR`), impl: o.impl };
+            if (name !== 'FB_UserOwnName') return o;
+            return { decl: `${o.decl.replace('FB_UserOwnName', 'FB_UserOwnName EXTENDS FB_SynLogger')}\r\nMETHOD FB_init : BOOL\r\nVAR_INPUT\r\n\tbInitRetains : BOOL;\r\n\tbInCopyCode : BOOL;\r\n\tnMine : INT;\r\nEND_VAR\r\nEND_METHOD`, impl: '' };
+        } });
+        i = await ownInit('fbMine : FB_UserOwnName(nMine := 1);');
+        assert(i.result.errors === 0 && i.extra === 0, `FB_INIT: a project block's own FB_init takes its argument, whatever its library base has (${i.result.errors}, ${i.extra})`);
+        i = await ownInit('fbMine : FB_UserOwnName(nMien := 1);');
+        assert(i.errors.length === 1 && /nMien/i.test(i.errors[0].message), 'FB_INIT: a wrong argument name of it IS reported');
+
         // ── R30 D/C: an unverified namespace-qualified type is Information, never green ───────────
         g = await runSynth(editMain('\tstUnknown : GLOBAL.T_SynUnknown;', ''));
         for (const d of [...g.result.diagnostics, ...g.result.general]) console.log(`    ${show(d)}`);

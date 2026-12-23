@@ -30,7 +30,7 @@ const cc = require('../src/compileCheck');
 const { parseTwinCatXml } = require('../src/xmlParser');
 const { parseLibrarySignaturesXml } = require('../src/lsp/librarySignatures');
 const { createFakeSpawn } = require('./_fakeChild');
-const { buildSynthLibProject, TMC, SIGNATURES, LEAK_MARKER } = require('./_synthLibProject');
+const { buildSynthLibProject, withFbInit, TMC, SIGNATURES, LEAK_MARKER } = require('./_synthLibProject');
 
 let errors = 0;
 function assert(cond, msg) {
@@ -355,6 +355,116 @@ function inputsOf(project) {
         const cascade = e('CASE selector must be an integer, bit, or enum type, got T_SYNOPAQUE');
         assert(f.select([cascade]).size === 0 && f.select([e("Undefined type 'T_SYNOPAQUE' in PROGRAM 'P'"), cascade]).has(cascade),
             'FILTER: a "got X" cascade is dropped only together with the dropped error it follows from');
+    }
+
+    // ── FB_init: the init arguments of a library block's declaration ─────────────────────────────
+    {
+        const user = [
+            'FUNCTION_BLOCK FB_UserOwnName EXTENDS FB_SynLogger', 'FUNCTION_BLOCK FB_UserPlain', 'FUNCTION_BLOCK FB_UserChild EXTENDS FB_UserPlain',
+            'FUNCTION_BLOCK FB_UserSized EXTENDS SynMotion.FB_SynSized', 'FUNCTION_BLOCK FB_UserGone EXTENDS FB_NoSuchBlock',
+            'FUNCTION_BLOCK FB_UserInit EXTENDS FB_SynLogger\r\nMETHOD PUBLIC FB_init : BOOL\r\nVAR_INPUT\r\n\tnMine : INT;\r\nEND_VAR\r\nEND_METHOD',
+            'FUNCTION_BLOCK FB_UserInitChild EXTENDS FB_UserInit',
+            'FUNCTION_BLOCK FB_UserInitSized EXTENDS FB_SynSized\r\nMETHOD FB_init : BOOL\r\nVAR_INPUT\r\n\tnSize : UDINT;\r\nEND_VAR\r\nEND_METHOD',
+            'FUNCTION_BLOCK FB_UserReset EXTENDS FB_SynLogger\r\n// METHOD FB_init\r\nMETHOD FB_initialise : BOOL\r\nEND_METHOD'
+        ];
+        const p = buildSynthLibProject({ root: SCRATCH, signatures: withFbInit, edit: (name, o) => {
+            if (name === 'MAIN') return { decl: o.decl.replace('\r\nEND_VAR', '\r\n\tfbSized : FB_SynSized(nSize := 8, itfSink := 0);\r\nEND_VAR'), impl: o.impl };
+            return name === 'FB_UserOwnName' ? { decl: user.join('\r\nEND_FUNCTION_BLOCK\r\n'), impl: '' } : o;
+        } });
+        const k = ld.gatherLibraryKnowledge({ projectDir: p.projectDir, roots: [p.ws] });
+        const names = (/** @type {string} */ block) => k.decls.get(block).methods.map(m => `${m.name}(${m.params.map(x => x.name).join(',')})`).join(';');
+        assert(names('fb_synsized') === 'FB_init(bInitRetains,bInCopyCode,nSize,itfSink)', `FB_INIT: the dump's FB_init is a method of the block (${names('fb_synsized')})`);
+        assert(names('fb_synaxis') === 'MSynReset(bHard);FB_init(bInitRetains,bInCopyCode,nAxisId)', `FB_INIT: it joins the .tmc's methods (${names('fb_synaxis')})`);
+        assert(names('fb_synlogger') === '', 'FB_INIT: a block the dump gives none for has none');
+        const check = ld.prepareLibraryCheck({ projectDir: p.projectDir, roots: [p.ws], inputs: inputsOf(p), compilerPath: BUNDLED });
+        const sized = (check.extraFiles.find(f => /FUNCTION_BLOCK FB_SynSized/.test(f.text)) || { text: '' }).text;
+        assert(sized.includes('METHOD FB_init : BOOL\nVAR_INPUT\n\tbInitRetains : BOOL;\n\tbInCopyCode : BOOL;\n\tnSize : UDINT;\nEND_VAR\nEND_METHOD'),
+            `FB_INIT: it is declared with the inputs whose types resolve; an interface input is left out, never guessed (${JSON.stringify(sized)})`);
+
+        const none = (/** @type {string} */ b) => `'${b}' has no FB_init method to take init arguments`;
+        const noInput = (/** @type {string} */ b, /** @type {string} */ i) => `'${b}' has no FB_init input '${i}'`;
+        const cases = [
+            [none('FB_SynLogger'), true, 'a library block whose FB_init nothing here gives'],
+            [none('FB_UserOwnName'), true, 'a project block that extends such a block'],
+            [none('FB_UserPlain'), false, 'a project block with no FB_init'],
+            [none('FB_UserChild'), false, 'a project block that extends one'],
+            [none('FB_UserGone'), true, 'a project block whose base is unknown (its own error stays)'],
+            [none('FB_Nowhere'), false, 'a block no source knows'],
+            [noInput('FB_SynSized', 'ITFSINK'), true, 'an input the dump gives but no declaration could be written for'],
+            [noInput('FB_UserSized', 'ITFSINK'), true, 'the same input through a project block that extends it'],
+            [noInput('FB_SynSized', 'NSICE'), false, 'a wrong argument name of a block whose FB_init is known'],
+            [noInput('FB_UserSized', 'NSICE'), false, 'the same through a project block that extends it'],
+            [noInput('FB_UserOwnName', 'NLIB'), true, 'an input that may be the unknown FB_init\'s of the library base'],
+            [noInput('FB_UserPlain', 'NSICE'), false, 'a wrong argument name of a project block'],
+            [noInput('FB_UserInit', 'NMIEN'), false, 'a wrong argument name of a project block with its own FB_init, whose library base has an unknown one'],
+            [noInput('FB_UserInitChild', 'NMIEN'), false, 'the same through a project block that extends it'],
+            [noInput('FB_UserInitSized', 'ITFSINK'), false, 'an input of the library base that the project block\'s own FB_init leaves out'],
+            [none('FB_UserReset'), true, 'a project block with another method, and FB_init only in a comment'],
+            ['Cannot assign STRING to UDINT', false, 'a wrong argument type'],
+            ["Undefined type 'T_SynOpaque' in PROGRAM 'MAIN'", true, 'an undefined library type'],
+            ["Init arguments need a FUNCTION_BLOCK instance, but 'fb' is of type 'T_SYNOPAQUE'", true, 'init arguments of that undefined type'],
+            ["Init arguments need a FUNCTION_BLOCK instance, but 'fb' is of type 'ST_MINE'", false, 'init arguments of a type that is no block']
+        ].map(([message, drop, what]) => ({ d: { severity: 'error', message }, drop, what }));
+        const dropped = check.filter.select(cases.map(c => c.d));
+        for (const c of cases) assert(dropped.has(c.d) === c.drop, `FB_INIT: ${c.drop ? 'filtered' : 'kept'} — ${c.what}`);
+        const uses = check.undeclaredUses(cases.filter(c => c.drop && /FB_init/.test(String(c.d.message))).map(c => /** @type {{message: string}} */ (c.d)));
+        assert(uses.some(u => u.name === 'FB_SynLogger.FB_init' && u.library === 'Synthetic Motion Library') && uses.filter(u => u.name === 'FB_SynSized.FB_init').length === 1
+            && !uses.some(u => /^FB_UserOwnName|^FB_UserSized/.test(u.name)),
+        `FB_INIT: the summary names the library block's FB_init, once (${JSON.stringify(uses)})`);
+
+        // An FB_init its base has too is declared again: its own inputs are what a declaration passes
+        const derived = new Map(k.decls);
+        derived.set('fb_synsizedmore', { kind: 'fb', name: 'FB_SynSizedMore', origin: 'tmc', topLevel: true, ioComplete: true, io: [], extendsType: 'FB_SynSized',
+            methods: [{ name: 'FB_init', returnType: 'BOOL', params: [{ name: 'nMore', type: 'INT', scope: 'VAR_INPUT' }] }] });
+        const more = ld.buildDeclarations({ ...k, decls: derived }, { texts: ['x : FB_SynSizedMore;'], userNames: new Set(), compilerNames: new Set() });
+        assert(more.files.some(f => /FB_SynSizedMore EXTENDS FB_SynSized\nMETHOD FB_init : BOOL\nVAR_INPUT\n\tnMore : INT;/.test(f.text)), 'FB_INIT: a derived library block keeps its own FB_init');
+        p.cleanup();
+
+        // Two libraries with a block of one name: neither FB_init is known to be the one meant
+        const twice = buildSynthLibProject({ root: SCRATCH, signatures: (xml) => withFbInit(xml).replace('<TypeSignature type="Function"><Name>F_SynOtherOnly</Name>',
+            '<TypeSignature type="FunctionBlock"><Name>FB_SynSized</Name></TypeSignature>$&') });
+        const both = ld.gatherLibraryKnowledge({ projectDir: twice.projectDir, roots: [twice.ws] });
+        assert(both.decls.get('fb_synsized').methods.length === 0, 'FB_INIT: a block two libraries declare has no known FB_init');
+        twice.cleanup();
+
+        // Only an entry of the library the project references for the block says what its FB_init is
+        const OTHER = '<TypeSignature type="Function"><Name>F_SynOtherOnly</Name>';
+        const MOTION = /<Library>\s*<LibraryName>Synthetic Motion Library[\s\S]*?<\/Library>/;
+        const foreign = (/** @type {string} */ block) => `<TypeSignature type="FunctionBlock"><Name>${block}</Name><TcToolkitFbInit><InitInput><Name>nOther</Name><DataType>INT</DataType></InitInput></TcToolkitFbInit></TypeSignature>`;
+        const again = (/** @type {(library: string) => string} */ change) => (/** @type {string} */ xml) => withFbInit(xml).replace(MOTION, (lib) => lib + change(lib));
+        const older = (/** @type {string} */ lib) => lib.replace('9.9.9.9', '1.0.0.0');
+        const noSize = (/** @type {string} */ lib) => lib.replace(/<InitInput><Name>nSize<\/Name>.*?<\/InitInput>/, '');
+        const noInit = (/** @type {string} */ lib) => lib.replace(/<TcToolkitFbInit>.*?<\/TcToolkitFbInit>/g, '');
+        const initOf = (/** @type {(xml: string) => string} */ signatures, /** @type {string} */ block, version = '*') => {
+            const q = buildSynthLibProject({ root: SCRATCH, signatures });
+            try {
+                const plcproj = path.join(q.projectDir, 'SynProj_PLC.plcproj');
+                fs.writeFileSync(plcproj, fs.readFileSync(plcproj, 'utf8').replace('Library, * (', `Library, ${version} (`));
+                const d = ld.gatherLibraryKnowledge({ projectDir: q.projectDir, roots: [q.ws] }).decls.get(block);
+                const init = d && (d.methods || []).find(m => m.name === 'FB_init');
+                return init ? init.params.map(x => x.name).slice(-2).join() : 'unknown';
+            } finally { q.cleanup(); }
+        };
+        const firstForeign = (/** @type {string} */ xml) => { const x = withFbInit(xml).replace(OTHER, foreign('FB_SynAxis') + '$&'); const lib = (MOTION.exec(x) || [''])[0]; return x.replace(lib, '').replace('</LibrarySignatures>', lib + '</LibrarySignatures>'); };
+        /** @type {Array<[(xml: string) => string, string, string, string, string?]>} */
+        const attributed = [
+            [xml => xml.replace(OTHER, foreign('FB_SynAxis') + '$&'), 'fb_synaxis', 'unknown', 'a .tmc block gets none from a library the project does not reference'],
+            [xml => xml.replace(MOTION, '').replace(OTHER, foreign('FB_SynAxis') + '$&'), 'fb_synaxis', 'unknown', 'nor when its own library is not in the dump'],
+            [xml => withFbInit(xml).replace(OTHER, foreign('FB_SynAxis') + '$&'), 'fb_synaxis', 'bInCopyCode,nAxisId', 'it keeps that of its own library beside such an entry'],
+            [firstForeign, 'fb_synaxis', 'bInCopyCode,nAxisId', 'in either order'],
+            [xml => xml.replace(OTHER, foreign('FB_SynElsewhere') + '$&'), 'fb_synelsewhere', 'unknown', 'a block only an unreferenced library has gets none'],
+            [again(lib => older(noSize(lib))), 'fb_synsized', 'unknown', 'two versions whose FB_init differ leave it unknown'],
+            [again(older), 'fb_synsized', 'nSize,itfSink', 'two versions with the same FB_init give it'],
+            [again(lib => older(noInit(lib))), 'fb_synsized', 'unknown', 'two versions of which one gives none leave it unknown'],
+            [again(noInit), 'fb_synsized', 'nSize,itfSink', 'an entry of the same version without it says nothing'],
+            [again(lib => older(noSize(lib))), 'fb_synsized', 'nSize,itfSink', 'the version the project pins decides', '9.9.9.9'],
+            [again(lib => older(noSize(lib))), 'fb_synsized', 'bInCopyCode,itfSink', 'whichever it is', '1.0.0.0'],
+            [withFbInit, 'fb_synsized', 'unknown', 'a dump without the pinned version leaves it unknown', '2.0.0.0']
+        ];
+        for (const [signatures, block, want, what, version] of attributed) {
+            const got = initOf(signatures, block, version);
+            assert(got === want, `FB_INIT: ${what} (${got})`);
+        }
     }
 
     // ── The filter's belt-and-braces split for a qualifier the stripper missed ───────────────────

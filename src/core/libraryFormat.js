@@ -1085,8 +1085,8 @@ function stEnumNext(text, next) {
  * The records of a `.library` archive: `{entries, globals, lists}` in the archive record shape. Declarations come from each object's ST `Interface` text; the implementation bodies are never
  * read. A method or property that is private, protected, internal or `hide` is not public and stays out;
  * `conditionalshow` and `Internal` top-level symbols are kept with their flag (the contents view leaves
- * them out; `internal.json` stays the pipeline's authority). An `FB_init` that takes init arguments is kept with
- * all its inputs, the two compiler flags and `hide` ones included. With `options.docs` every record, method, row
+ * them out; `internal.json` stays the pipeline's authority). An `FB_init` that takes init arguments is kept,
+ * marked `hide` or not, with all its inputs, the two compiler flags and `hide` ones included. With `options.docs` every record, method, row
  * and enum member carries its `doc` text and every global row its list's `listDoc`. With
  * `options.derivable` a block also keeps what a project can use of it beyond the public signature: an
  * `FB_init` with only the compiler flags, its protected methods and properties (`visibility`), its `VAR` rows
@@ -1143,8 +1143,9 @@ function recordsLibrary(lib, options = {}) {
         const nodeType = String(node.meta && node.meta.TypeGuid || '').toLowerCase();
         if (d.kind === 'METHOD') {
             if (nodeType !== LIB_METHOD && nodeType !== LIB_INTERFACE_METHOD) return null;
-            if (restricted(d) || hides(d)) return null;
             const declared = { name: d.name, inputs: d.sections.inputs };
+            // `hide` keeps an FB_init out of lists only: a declaration still passes its arguments
+            if (restricted(d) || (hides(d) && !TAKES_INIT_ARGUMENTS(declared))) return null;
             if (!IDENT.test(d.name) || !kept(declared)) return null;
             /** @type {any} */
             const m = {

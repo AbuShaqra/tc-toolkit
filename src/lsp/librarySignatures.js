@@ -10,7 +10,9 @@
  *     but only for the ~354 types the project already uses, and no functions or constants at all;
  *   - these signatures give FUNCTION parameter/return signatures, FB input/output signatures and
  *     global-constant names for EVERY referenced library — but carry no struct fields or enum values
- *     (a `type="Type"` entry is a bare name), and no FB methods.
+ *     (a `type="Type"` entry is a bare name), and no FB methods. Only a dump TC Toolkit wrote from
+ *     `.library` archives adds a block's `FB_init` inputs (`<TcToolkitFbInit>`,
+ *     core/libraryArchiveSignatures.js), read here as `fbInit`.
  * So the two are merged, `.tmc` winning wherever it has members. This module is the pure XML→structure
  * step; the merge into the workspace type registry lives in libsymbols.js `indexLibrarySignatures`.
  *
@@ -84,11 +86,14 @@ function parseLibrarySignaturesXml(xml) {
                     outputs
                 });
             } else if (kind === 'FunctionBlock') {
+                const fbInit = parseVars(body, 'TcToolkitFbInit', 'InitInput', SCOPE.input);
                 lib.functionBlocks.push({
                     name: nm,
                     inputs: parseVars(body, 'Inputs', 'Input', SCOPE.input),
                     outputs: parseVars(body, 'Outputs', 'Output', SCOPE.output),
-                    inouts: parseVars(body, 'InOuts', 'InOut', SCOPE.inout)
+                    inouts: parseVars(body, 'InOuts', 'InOut', SCOPE.inout),
+                    // Absent means unknown, not "has none": TwinCAT's own export never says.
+                    ...(fbInit.length > 0 ? { fbInit } : {})
                 });
             } else if (kind === 'VarGlobal') {
                 const constants = parseVars(body, 'Constants', 'Constant', '');
