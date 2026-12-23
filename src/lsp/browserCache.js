@@ -15,7 +15,7 @@
  *
  * The tree is `<Node Name="…" TypeGUID="…" ObjectGUID="…">children</Node>`, nested so that a member is a
  * child of the FB/interface that owns it. The TypeGUIDs are CODESYS object-type GUIDs — stable across
- * libraries and versions — and were established empirically against IbtCoreLib and Tc2_System.
+ * libraries and versions — and were established empirically against an installed custom library and Tc2_System.
  */
 
 const fs = require('fs');

@@ -89,6 +89,15 @@ function plcProjectFromXti(xtiPath) {
     return match ? resolveProjectPath(path.dirname(xtiPath), match[1]) : '';
 }
 
+/**
+ * The `.plcproj` files a system project holds, inline or through its PLC configuration files.
+ * @param {string} tsprojPath
+ * @returns {string[]}
+ */
+function plcProjectsOfSystemProject(tsprojPath) {
+    return [...inlinePlcProjects(tsprojPath), ...xtiReferences(tsprojPath).map(plcProjectFromXti).filter(Boolean)];
+}
+
 function isInside(child, parent) {
     const childKey = normalizeProjectPath(child);
     const parentKey = normalizeProjectPath(parent).replace(/\/$/, '') + '/';
@@ -112,11 +121,7 @@ function createSolutionMap(roots, projectMap) {
         if (refs.tsproj.length === 0 && refs.plcproj.length === 0) continue;
         const referencedKeys = new Set(refs.plcproj.map(normalizeProjectPath));
         for (const tsprojPath of refs.tsproj) {
-            for (const xtiPath of xtiReferences(tsprojPath)) {
-                const plcprojPath = plcProjectFromXti(xtiPath);
-                if (plcprojPath) referencedKeys.add(normalizeProjectPath(plcprojPath));
-            }
-            for (const plcprojPath of inlinePlcProjects(tsprojPath)) referencedKeys.add(normalizeProjectPath(plcprojPath));
+            for (const plcprojPath of plcProjectsOfSystemProject(tsprojPath)) referencedKeys.add(normalizeProjectPath(plcprojPath));
         }
         rawSolutions.push({
             key: normalizeProjectPath(slnPath),
@@ -193,5 +198,6 @@ module.exports = {
     xtiReferences,
     inlinePlcProjects,
     plcProjectFromXti,
+    plcProjectsOfSystemProject,
     createSolutionMap
 };

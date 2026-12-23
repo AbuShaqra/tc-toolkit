@@ -1198,8 +1198,8 @@ const TMC_ARRAY_DIM = /<LBound>(-?\d+)<\/LBound>\s*<Elements>(\d+)<\/Elements>/g
 /** A member's `ItemType` property — present on FB call parameters, absent on struct fields. */
 const TMC_ITEM_TYPE = /<Name>ItemType<\/Name>\s*<Value>([^<]+)<\/Value>/;
 
-/** An enum member: `<EnumInfo><Text>OP</Text><Enum>8</Enum></EnumInfo>`. */
-const TMC_ENUM_TEXT = /<EnumInfo>\s*<Text>([^<]*)<\/Text>/g;
+/** An enum member: `<EnumInfo><Text>OP</Text><Enum>8</Enum></EnumInfo>`; the name may be a CDATA section. */
+const TMC_ENUM_TEXT = /<EnumInfo>\s*<Text>\s*(?:<!\[CDATA\[)?([^<\]]*)(?:\]\]>)?\s*<\/Text>/g;
 
 /**
  * A method of a function block or interface. `<Method>` blocks do not nest, so a non-greedy body is

@@ -211,12 +211,19 @@ async function runProjectTests(project, testFiles, options) {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), options.tempPrefix || 'tctoolkit-tests-'));
     try {
         const { sources, globalLists, inputs } = await exportProjectSources(project, temp);
+        // A local pack is made, or made again, with the compiler of this run
+        const wanted = options.libraryStubs;
+        const localStubs = wanted && wanted.mode !== 'off' ? {
+            compilerPath: options.compilerPath, nodeCommand: options.nodePath || process.execPath, nodeEnv: options.nodeEnv,
+            extensionRoot: options.extensionRoot, ...(wanted.localStubs || {})
+        } : undefined;
         // Callers opt in (the Test Explorer and MCP pass the user's setting); a bare call passes no stubs.
         const stubScope = typeof options.stubProgressScope === 'function' ? options.stubProgressScope() : null;
         let stubs;
         try {
             stubs = await stubPackDirs(project.plcprojPath, {
-                ...(options.libraryStubs ?? { mode: 'off' }),
+                ...(wanted ?? { mode: 'off' }),
+                ...(localStubs ? { localStubs } : {}),
                 ...(stubScope ? { onProgress: stubScope.progress } : {})
             });
         } finally {

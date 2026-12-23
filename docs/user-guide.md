@@ -1082,7 +1082,8 @@ How a test run uses them:
 - A referenced library the public packs do not carry, installed on this machine as a `.library` archive (the
   library's source file), gets a **local stub pack** generated from its declarations by the bundled compiler and
   kept in the local stubs library (`~/.tc-toolkit/library-stubs/local/<Library>/`). It is regenerated when the
-  installed archive changes and is used like any pack by the view, completion, diagnostics and test runs.
+  installed archive changes, when a pack it depends on was replaced by another version and when an update of
+  TC Toolkit generates more declarations, and it is used like any pack by the view, completion, diagnostics and test runs.
   The archive's documentation comments are extracted too and written beside the pack as `<Library>.docs.json`,
   so the MCP library tools show each symbol's summary and an automatic one-line library description (the
   installed `projectinfo` description when there is one, otherwise a generated summary of the declarations).
