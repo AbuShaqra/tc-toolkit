@@ -14,6 +14,7 @@
 
 const path = require('path');
 const { readLibrary, recordsLibrary, compareVersions } = require('./libraryFormat');
+const { plainLiteral, literalFits } = require('./stLiterals');
 const { discoverInstalledLibraries } = require('./libraryReferences');
 const { collectPlcProjFiles, readLibraryReferences } = require('../lsp/plcprojRefs');
 
@@ -118,11 +119,22 @@ function matchLibraryArchives(refs, installedLibraries) {
     return { covered, missing };
 }
 
+/**
+ * An input's `<Default>`, an element of TC Toolkit's own: a call may leave the input out. Only a plain literal is
+ * copied; any other default (a constant's name, a string, an expression) is the library's own code and leaves an
+ * empty element, which says that there is one.
+ */
+function defaultXml(row) {
+    if (!String(row.default || '').trim()) return '';
+    const literal = plainLiteral(row.default);
+    return literal && literalFits(row.type, literal) ? `<Default>${esc(literal)}</Default>` : '<Default/>';
+}
+
 /** One `Inputs`/`Outputs`/`InOuts`/`Constants` section's rows. */
 function sectionXml(outer, inner, rows) {
     const list = (rows || []).filter((r) => r && r.name && r.type);
     if (!list.length) return '';
-    return `<${outer}>${list.map((r) => `<${inner}><Name>${esc(r.name)}</Name><DataType>${esc(r.type)}</DataType></${inner}>`).join('')}</${outer}>`;
+    return `<${outer}>${list.map((r) => `<${inner}><Name>${esc(r.name)}</Name><DataType>${esc(r.type)}</DataType>${defaultXml(r)}</${inner}>`).join('')}</${outer}>`;
 }
 
 /**
@@ -141,7 +153,8 @@ function initXml(methods) {
  * The `<Library>` block TwinCAT's signature export would write for one `.library` archive's records.
  * Enumerations are written as self-typed `VarGlobal` lists (what `toRegistryTypes` reads as enums),
  * as the XAE dump does; struct/union/alias/program/interface entries are name-only. A block's `FB_init` that
- * takes init arguments is written too, which TwinCAT's export never does (`initXml`).
+ * takes init arguments is written too, and which inputs have a default value (`defaultXml`; `<TcToolkitDefaults/>`
+ * says the block has that information). TwinCAT's export gives neither.
  * @param {string} library Library title.
  * @param {string} version Library version.
  * @param {string} distributor Distributor/company.
@@ -196,7 +209,7 @@ function signatureXmlForRecords(library, version, distributor, records) {
             + '</Constants></TypeSignature>');
     }
     return `<Library><LibraryName>${esc(library)}</LibraryName><Version>${esc(version)}</Version>`
-        + `<Distributor>${esc(distributor)}</Distributor><TypeSignatures>${signatures.join('')}</TypeSignatures></Library>`;
+        + `<Distributor>${esc(distributor)}</Distributor><TcToolkitDefaults/><TypeSignatures>${signatures.join('')}</TypeSignatures></Library>`;
 }
 
 /**

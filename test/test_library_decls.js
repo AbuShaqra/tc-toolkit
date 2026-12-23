@@ -197,12 +197,11 @@ function inputsOf(project) {
             { message: "Function block 'FB_SYNAXIS' has no member 'NSYNCOUNT'" }, { message: "'NINTERNAL' is an internal variable of FUNCTION_BLOCK 'FB_SYNAXIS' and cannot be accessed from outside" },
             { message: "Undeclared variable 'TSYNSPAN'" }, { message: 'CASE selector must be an integer, bit, or enum type, got T_SYNOPAQUE' },
             { message: "Undefined type 'GLOBAL.T_SynGlobal' in PROGRAM 'P'" },
-            { message: "Undeclared variable 'F_NOWHERE'" }]);
+            { message: "Undeclared variable 'F_NOWHERE'" }].map(d => ({ severity: 'error', ...d })));
         const lib = 'Synthetic Motion Library';
         assert(JSON.stringify(uses) === JSON.stringify([{ name: 'FB_SynAxis.tSynSpan', library: lib }, { name: 'F_SynLongTime', library: lib },
-            { name: 'FB_SynAxis.nSynCount', library: lib }, { name: 'FB_SynAxis.nInternal', library: lib }, { name: 'T_SynGlobal', library: '' },
-            { name: 'F_NOWHERE', library: '' }]),
-        `ATTRIB: an undeclared use is named in the library's spelling, a member through its owner (an inherited one found by its name), a missed qualifier as its bare symbol, once, cascades left out (${JSON.stringify(uses)})`);
+            { name: 'FB_SynAxis.nSynCount', library: lib }, { name: 'FB_SynAxis.nInternal', library: lib }, { name: 'T_SynGlobal', library: '' }]),
+        `ATTRIB: an undeclared use is named in the library's spelling, a member through its owner (an inherited one found by its name), a missed qualifier as its bare symbol, once; cascades and an error the filter keeps are left out (${JSON.stringify(uses)})`);
     }
     assert(prep.extraFiles.every(f => /^lib-\d+\.st$/.test(f.name)) && new Set(prep.extraFiles.map(f => f.name)).size === prep.extraFiles.length,
         'DECL: one file per declaration, named so no stem can be a project identifier');
@@ -407,7 +406,7 @@ function inputsOf(project) {
         ].map(([message, drop, what]) => ({ d: { severity: 'error', message }, drop, what }));
         const dropped = check.filter.select(cases.map(c => c.d));
         for (const c of cases) assert(dropped.has(c.d) === c.drop, `FB_INIT: ${c.drop ? 'filtered' : 'kept'} — ${c.what}`);
-        const uses = check.undeclaredUses(cases.filter(c => c.drop && /FB_init/.test(String(c.d.message))).map(c => /** @type {{message: string}} */ (c.d)));
+        const uses = check.undeclaredUses(cases.filter(c => c.drop && /FB_init/.test(String(c.d.message))).map(c => /** @type {{severity: string, message: string}} */ (c.d)));
         assert(uses.some(u => u.name === 'FB_SynLogger.FB_init' && u.library === 'Synthetic Motion Library') && uses.filter(u => u.name === 'FB_SynSized.FB_init').length === 1
             && !uses.some(u => /^FB_UserOwnName|^FB_UserSized/.test(u.name)),
         `FB_INIT: the summary names the library block's FB_init, once (${JSON.stringify(uses)})`);
@@ -659,6 +658,212 @@ function inputsOf(project) {
         assert(r2.status === 'failed' && !fs.existsSync(seen.dir) && fs.readdirSync(tmpRoot).length === 0, 'TEMP: a failed run deletes them too');
     }
 
+    // ── What a source says of pointers, subranges, initial values and lists ─────────────────────
+    const dataType = (/** @type {string} */ name, /** @type {string} */ body, ns = 'SynMotion') => `<DataType><Name${ns ? ` Namespace="${ns}"` : ''}>${name}</Name><BitSize>64</BitSize>${body}</DataType>`;
+    const sub = (/** @type {string} */ name, /** @type {string} */ type, attrs = '', rest = '') => `<SubItem><Name>${name}</Name><Type${attrs}>${type}</Type>${rest}</SubItem>`;
+    const dims = '<ArrayInfo><LBound>0</LBound><Elements>3</Elements></ArrayInfo><BitSize>64</BitSize>';
+    const withTypes = (/** @type {string[]} */ ...types) => (/** @type {string} */ xml) => xml.replace('</DataTypes>', `${types.join('')}</DataTypes>`);
+    const PTRS = dataType('ST_SynPtrs', sub('p1', 'BYTE', ' PointerTo="1"') + sub('pp', 'BYTE', ' PointerTo="2"') + sub('ppp', 'BYTE', ' PointerTo="3"')
+        + sub('rp', 'BYTE', ' ReferenceTo="true" PointerTo="1"') + sub('r', 'BYTE', ' ReferenceTo="true"') + sub('app', 'BYTE', ' PointerTo="2"', dims));
+    const FB_PROPS = '<Properties><Property><Name>PouType</Name><Value>FunctionBlock</Value></Property></Properties>';
+    const RESULTS = dataType('FB_SynResults', '<Method><Name>GetRef</Name><ReturnType ReferenceTo="true">DINT</ReturnType></Method>'
+        + '<Method><Name>GetPtr</Name><ReturnType Namespace="SynMotion" PointerTo="2">ST_SynPos</ReturnType></Method>'
+        + '<Method><Name>GetRange</Name><ReturnType>INT (0..5)</ReturnType></Method>'
+        + '<Method><Name>__getpName</Name><ReturnType PointerTo="1">STRING(80)</ReturnType></Method>' + FB_PROPS);
+    {
+        const by = new Map(ld.parseTmcDeclarations(withTypes(PTRS, RESULTS)(TMC)).decls.map(d => [d.name, d]));
+        const types = by.get('ST_SynPtrs').members.map(m => `${m.name}:${m.type}`).join('; ');
+        assert(types === 'p1:POINTER TO BYTE; pp:POINTER TO POINTER TO BYTE; ppp:POINTER TO POINTER TO POINTER TO BYTE; rp:REFERENCE TO POINTER TO BYTE; r:REFERENCE TO BYTE; app:ARRAY [0..2] OF POINTER TO POINTER TO BYTE',
+            `TMC: PointerTo gives the number of pointer levels, a reference is outside them (${types})`);
+        const results = [...by.get('FB_SynResults').methods.map(m => `${m.name}:${m.returnType}`), ...by.get('FB_SynResults').properties.map(p => `${p.name}:${p.type}`)].join('; ');
+        assert(results === 'GetRef:REFERENCE TO DINT; GetPtr:POINTER TO POINTER TO ST_SynPos; GetRange:INT (0..5); pName:POINTER TO STRING(80)',
+            `TMC: a method's and a property's result keep theirs (${results})`);
+
+        const t = (/** @type {string} */ s) => ld.readType(s, new Set());
+        const textOf = (/** @type {string} */ s) => { const r = t(s); return r ? r.text : null; };
+        assert(textOf('INT (0..10)') === 'INT (0..10)' && textOf('uint(1..16#7FFF)') === 'UINT (1..16#7FFF)' && textOf('DINT (-5 .. 5)') === 'DINT (-5..5)' && textOf('ARRAY [0..1] OF INT') === 'ARRAY [0..1] OF INT',
+            'TYPE: a subrange with literal bounds is written as it is');
+        assert(textOf('POINTER TO INT (0..5)') === 'POINTER TO INT' && textOf('REFERENCE TO USINT (1..16)') === 'REFERENCE TO USINT' && textOf('POINTER TO POINTER TO INT (0..5)') === 'POINTER TO POINTER TO INT',
+            'TYPE: under a pointer or a reference it is its base type, so a variable of that type is taken');
+        assert(textOf('INT (0..cMax)') === null && textOf('REAL (0..1)') === null && textOf('ST_X (0..1)') === null, 'TYPE: one with a named bound, or of no integer type, is refused');
+        assert(textOf('ARRAY [0..1] OF INT (0..5)') === 'ARRAY [0..1] OF INT' && textOf('ARRAY [0..1] OF POINTER TO INT (0..5)') === 'ARRAY [0..1] OF POINTER TO INT', 'TYPE: as an array element it is its base type');
+        const range = t('INT (0..5)');
+        assert(!!range && range.result === 'INT' && range.property === 'INT', 'TYPE: so it is as a result');
+        assert(['POINTER TO POINTER TO ARRAY [0..1] OF INT', 'REFERENCE TO POINTER TO ARRAY [0..1] OF INT', 'ARRAY [0..1] OF POINTER TO ARRAY [0..1] OF INT', 'ARRAY [0..1] OF REFERENCE TO POINTER TO INT',
+            'POINTER TO REFERENCE TO INT'].every(s => t(s) === null), 'TYPE: the shapes the compiler cannot read are refused, so each costs only its own member');
+        const arr = t('POINTER TO ARRAY [0..1] OF INT');
+        assert(arr.text === 'POINTER TO ARRAY [0..1] OF INT' && arr.result === null && arr.property === null && t('ARRAY [0..1] OF INT').result === 'ARRAY [0..1] OF INT' && t('ARRAY [0..1] OF INT').property === null,
+            'TYPE: a pointer to an array is no result, an array no property');
+    }
+    /** The declarations and filter of a fixture project whose MAIN has one more variable and statement. */
+    const prepare = (/** @type {any} */ options, decl = '', impl = '') => {
+        const p = buildSynthLibProject({ root: SCRATCH, edit: (name, o) => (name === 'MAIN' ? { decl: o.decl.replace('\r\nEND_VAR', `\r\n${decl}\r\nEND_VAR`), impl: `${o.impl}\r\n${impl}` } : o), ...options });
+        try {
+            const check = ld.prepareLibraryCheck({ projectDir: p.projectDir, roots: [p.ws], inputs: inputsOf(p), compilerPath: BUNDLED });
+            const file = (/** @type {string} */ head) => (check.extraFiles.find(f => f.text.startsWith(head)) || { text: '' }).text;
+            const drops = (/** @type {string} */ message, extra = {}) => check.filter.select([{ severity: 'error', message, ...extra }]).size === 1;
+            return { check, file, drops, knowledge: ld.gatherLibraryKnowledge({ projectDir: p.projectDir, roots: [p.ws] }) };
+        } finally { p.cleanup(); }
+    };
+    {
+        const def = (/** @type {string} */ v, tag = 'Value') => `<BitSize>32</BitSize><Default><${tag}>${v}</${tag}></Default>`;
+        const SETUP = dataType('ST_SynSetup', sub('nCount', 'DINT', '', def('5')) + sub('bOn', 'BOOL', '', def('true', 'Bool')) + sub('pFirst', 'BYTE', ' PointerTo="1"', def('0'))
+            + sub('rFirst', 'BYTE', ' ReferenceTo="true"', def('0')) + sub('eState', 'E_SynState', '', def('1')) + sub('stPos', 'ST_SynPos', '', def('0')) + sub('tWait', 'TIME', '', def('5000', 'DateTime'))
+            + sub('nRange', 'INT (2..100)', '', def('7')) + sub('idObject', 'OTCID'));
+        const input = '<Properties><Property><Name>ItemType</Name><Value>Input</Value></Property></Properties>';
+        const FILTER = dataType('FB_SynFilter', sub('nDepth', 'UINT', '', def('8') + input) + sub('bRun', 'BOOL', '', '<BitSize>8</BitSize>' + input) + FB_PROPS);
+        const a = prepare({ tmc: withTypes(SETUP, FILTER, RESULTS) }, '\tstSetup : ST_SynSetup;\r\n\tfbFilter : FB_SynFilter;\r\n\tfbResults : FB_SynResults;');
+        const setup = a.file('TYPE ST_SynSetup');
+        assert(setup === 'TYPE ST_SynSetup :\nSTRUCT\n\tnCount : DINT := 5;\n\tbOn : BOOL := TRUE;\n\tpFirst : POINTER TO BYTE := 0;\n\trFirst : REFERENCE TO BYTE;\n\teState : E_SynState := 1;\n\tstPos : ST_SynPos;\n\ttWait : TIME;'
+            + '\n\tnRange : INT (2..100) := 7;\n\tidObject : OTCID;\nEND_STRUCT\nEND_TYPE\n', `DECL: a struct's members keep the plain initial values their types take (${JSON.stringify(setup)})`);
+        assert(/VAR_INPUT\n\tnDepth : UINT := 8;\n\tbRun : BOOL;\nEND_VAR/.test(a.file('FUNCTION_BLOCK FB_SynFilter')), 'DECL: so do a function block\'s inputs');
+        assert(/METHOD GetRef : REFERENCE TO DINT\n/.test(a.file('FUNCTION_BLOCK FB_SynResults')) && /METHOD GetRange : INT\n/.test(a.file('FUNCTION_BLOCK FB_SynResults')), 'DECL: a result is written with its reference, a subrange one as its base type');
+        const own = (/** @type {any} */ x) => x.check.extraFiles.filter((/** @type {any} */ f) => /TYPE OTCID\b/.test(f.text));
+        assert(own(a).length === 1 && own(a)[0].text === 'TYPE OTCID : UDINT;\nEND_TYPE\n' && !a.check.declaredSymbols.some(d => d.name === 'OTCID'), 'DECL: the system type OTCID is written, once, when a declaration needs it');
+        assert(own(prepare({})).length === 0, 'DECL: and not when none does');
+        const theirs = prepare({ tmc: withTypes(SETUP, dataType('OTCID', '<BaseType>UDINT</BaseType>', '')) }, '\tstSetup : ST_SynSetup;');
+        assert(own(theirs).length === 1, `DECL: nor a second time when a source has it (${own(theirs).length})`);
+        const set = ld.buildDeclarations(a.knowledge, { texts: ['ST_SynSetup'], userNames: new Set(['otcid']), compilerNames: new Set(), compilerTypes: ld.compilerProvidedTypeNames(BUNDLED) });
+        assert(!set.files.some(f => /TYPE OTCID/.test(f.text)), 'DECL: nor when the project declares it');
+
+        const listMark = a.knowledge.decls.get('gvl_synconst');
+        assert(listMark.qualifiedOnly === true && a.knowledge.decls.get('st_synpos').qualifiedOnly === undefined, 'GATHER: a list the .tmc marks qualified_only keeps the mark through the merge');
+        assert(!a.check.extraFiles.some(f => /qualified_only/.test(f.text)), 'DECL: it is not written: the compiler ignores the pragma, with a warning');
+        const twoLists = prepare({ tmc: withTypes(dataType('GVL_SynMore', '<SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type></SubItem>')) }, '', 'fDist := GVL_SynMore.cSynGain;');
+        assert(twoLists.drops("'cSynGain' is declared in lists GVL_SynConst and GVL_SynMore; qualify it as GVL_SynConst.cSynGain or GVL_SynMore.cSynGain"), 'FILTER: drops a name two library lists declare');
+        assert(!twoLists.drops("'cSynGain' is declared in lists GVL_SynConst and GVL_User; qualify it as GVL_SynConst.cSynGain or GVL_User.cSynGain")
+            && !twoLists.drops("'nX' is declared in lists GVL_User and GVL_User2 and GVL_SynMore; qualify it as GVL_User.nX or GVL_User2.nX or GVL_SynMore.nX"), 'FILTER: keeps one with a list of the project among them');
+        assert(JSON.stringify(twoLists.check.undeclaredUses([{ severity: 'error', message: "'cSynGain' is declared in lists GVL_SynConst and GVL_SynMore; qualify it as GVL_SynConst.cSynGain or GVL_SynMore.cSynGain" }]))
+            === JSON.stringify([{ name: 'cSynGain', library: 'Synthetic Motion Library' }]), 'ATTRIB: the summary names it');
+    }
+
+    // ── Calls: a library function under a compiler function's name, and inputs with a default ────
+    const fn = (/** @type {string} */ name, /** @type {Array<[string, string, string?]>} */ params, ret = 'BOOL') => `<TypeSignature type="Function"><Name>${name}</Name><Inputs>${params
+        .map(([n, t, d]) => `<Input><Name>${n}</Name><DataType>${t}</DataType>${d === undefined ? '' : d ? `<Default>${d}</Default>` : '<Default/>'}</Input>`).join('')}</Inputs><Outputs><Output><Name>${name}</Name><DataType>${ret}</DataType></Output></Outputs></TypeSignature>`;
+    const block = (/** @type {string} */ name, /** @type {Array<[string, string]>} */ params) => fn(name, params).replace('"Function"', '"FunctionBlock"').replace(/<Outputs>.*<\/Outputs>/, '');
+    const inMotion = (/** @type {string[]} */ ...entries) => (/** @type {string} */ xml) => xml.replace('<TypeSignature type="Function"><Name>F_SynAdd</Name>', `${entries.join('')}$&`);
+    const inOther = (/** @type {string[]} */ ...entries) => (/** @type {string} */ xml) => xml.replace('<TypeSignature type="Function"><Name>F_SynOtherOnly</Name>', `${entries.join('')}$&`);
+    const known = (/** @type {string} */ xml) => xml.replace(/<TypeSignatures>/g, '<TcToolkitDefaults/>$&');
+    {
+        const c = prepare({ signatures: inMotion(fn('ROUND', [['fIn', 'REAL'], ['nDigits', 'INT']], 'REAL'), fn('LEN', [['STR', 'STRING(255)']], 'INT'), fn('ATAN2', [['Y', 'REAL'], ['X', 'REAL']], 'REAL'),
+            fn('SHL', [['IN', 'REAL'], ['N', 'INT']], 'REAL')) });
+        const cases = /** @type {Array<[string, boolean, string]>} */ ([
+            ["'ROUND' requires 1 argument(s), got 2", true, 'the number of arguments the library function takes'],
+            ["'ROUND' requires 1 argument(s), got 3", false, 'a number neither takes'],
+            ["Function 'ROUND' has no parameter named 'nDigits'", true, 'a parameter of the library function'],
+            ["Function 'ROUND' has no parameter named 'nDigit'", false, 'a parameter neither has'],
+            ["Function 'ATAN2' has no parameter named 'Y' (the FUNCTION of library synthetic; its parameters: IN1, IN2)", true, 'a parameter under the library\'s name'],
+            ["'LEN' requires 1 argument(s), got 2", false, 'a wrong count of a function both have alike'],
+            ["'LEN' requires 1 argument(s), got 0", true, 'no argument at all for it, while its defaults are not known'],
+            ["Argument 'IN' of 'LEN' expects ANY_STRING, got INT", false, 'a wrong type for it'],
+            ["Argument 'IN' of 'SHL' expects ANY_BIT, got REAL", true, 'a type the library function takes'],
+            ["Argument 'IN' of 'ROUND' expects ANY_REAL, got BOOL", false, 'a type neither takes'],
+            ["'TRUNC' requires 1 argument(s), got 2", false, 'a compiler function no library has'],
+            ["'F_UserOwn' requires 1 argument(s), got 2", false, 'the project\'s own function'],
+            ["'ATAN2' requires 2 argument(s), got 1", true, 'an input left out whose default is not known'],
+            ["Function 'ATAN2' is missing parameter 'IN1'", false, 'a missing parameter with nothing else wrong']
+        ]);
+        for (const [message, want, what] of cases) assert(c.drops(message) === want, `CALL: ${want ? 'drops' : 'keeps'} ${what}`);
+        const pair = [{ severity: 'error', file: '1.st', message: "Function 'ATAN2' has no parameter named 'Y'" }, { severity: 'error', file: '1.st', message: "Function 'ATAN2' is missing parameter 'IN1'" }];
+        assert(c.check.filter.select(pair).size === 2, 'CALL: a missing parameter goes with the dropped error on the name the library gives it');
+        assert(JSON.stringify(c.check.undeclaredUses([{ severity: 'error', message: "'ROUND' requires 1 argument(s), got 2" }, pair[0]])) === JSON.stringify([{ name: 'ROUND', library: 'Synthetic Motion Library' }, { name: 'ATAN2', library: 'Synthetic Motion Library' }]),
+            'CALL: the summary names the function and its library');
+        assert(c.check.undeclaredUses([pair[1], { severity: 'warning', message: "'ROUND' requires 1 argument(s), got 2" }]).length === 0, 'ATTRIB: an error the filter keeps, a missing parameter with nothing else wrong, names no use');
+        const atan = prepare({ signatures: (/** @type {string} */ xml) => known(inMotion(fn('ATAN2', [['Y', 'REAL'], ['X', 'REAL']], 'REAL'))(xml)) });
+        assert(!atan.drops("'ATAN2' requires 2 argument(s), got 1"), 'CALL: keeps an input left out that is known to have no default');
+        const unreferenced = prepare({ signatures: inOther(fn('ROUND', [['fIn', 'REAL'], ['nDigits', 'INT']], 'REAL')) });
+        assert(!unreferenced.drops("'ROUND' requires 1 argument(s), got 2"), 'CALL: a library the project does not reference says nothing of a call');
+
+        // What the message leaves open is read from the call itself, when it stands alone and whole on its line.
+        const ROUND = fn('ROUND', [['fIn', 'REAL'], ['nDigits', 'INT']], 'REAL');
+        const dayOf = fn('DAY_OF_WEEK', [['dtIn', 'DATE'], ['nFirst', 'INT', '1']], 'INT');
+        /** Whether the error on the first `at` of this statement is dropped; the statement is MAIN's last. */
+        const at = (/** @type {any} */ options, /** @type {string} */ statement, /** @type {string} */ marked, /** @type {string} */ message) => {
+            const got = prepare(options, '', statement);
+            const input = got.check.inputs[0];
+            const lines = input.unit.stText.split('\n');
+            const line = lines.findIndex((/** @type {string} */ l) => l.includes(marked));
+            assert(line >= 0, `CALL: the fixture has ${marked}`);
+            return got.drops(message, { file: input.name, line: line + 1, column: lines[line].indexOf(marked) + 1 });
+        };
+        const withDefaults = { signatures: (/** @type {string} */ xml) => known(inMotion(ROUND, dayOf)(xml)) };
+        const without = { signatures: inMotion(ROUND, dayOf) };
+        const noParameter = (/** @type {string} */ p) => `Function 'ROUND' has no parameter named '${p}'`;
+        const calls = /** @type {Array<[any, string, string, string, boolean, string]>} */ ([
+            [withDefaults, 'fDist := ROUND(fIn := 1.0, nDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), true, 'every input given by its library name'],
+            [withDefaults, 'fDist := ROUND(nDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), false, 'an input with no default left out'],
+            [without, 'fDist := ROUND(nDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), true, 'the same while the defaults are not known'],
+            [without, 'fDist := ROUND(IN := 1.0, nDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), false, 'another name in the call that the library function does not have'],
+            [withDefaults, 'fDist := ROUND();', 'ROUND()', "'ROUND' requires 1 argument(s), got 0", false, 'no argument at all, for inputs with no default'],
+            [without, 'fDist := ROUND();', 'ROUND()', "'ROUND' requires 1 argument(s), got 0", true, 'the same while the defaults are not known'],
+            [withDefaults, 'nSum := DAY_OF_WEEK();', 'DAY_OF_WEEK()', "'DAY_OF_WEEK' is missing required input: IN", false, 'no argument, in the words of a declared function'],
+            [without, 'nSum := DAY_OF_WEEK();', 'DAY_OF_WEEK()', "'DAY_OF_WEEK' is missing required input: IN", true, 'the same while the defaults are not known'],
+            [withDefaults, 'nSum := DAY_OF_WEEK(dtIn := dtNow);', 'dtIn :=', "Function 'DAY_OF_WEEK' has no parameter named 'DTIN' (the FUNCTION of library synthetic; its parameters: IN)", true, 'an input with a default left out'],
+            [withDefaults, 'fDist := ROUND(\r\n\tnDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), true, 'a call over several lines, which is not read'],
+            [withDefaults, 'fDist := ROUND(\r\n\tfIn := 1.0,\r\n\tnDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), true, 'a right call over several lines'],
+            [withDefaults, 'fDist := ROUND(nDigits := ABS(2));', 'nDigits :=', noParameter('NDIGITS'), true, 'a call with a call inside, which is not read'],
+            [withDefaults, 'fDist := ROUND(fIn := ABS(1.0), nDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), true, 'a right call with a call inside'],
+            [withDefaults, 'fDist := ROUND(nDigits := 2 (* , fIn *));', 'nDigits :=', noParameter('NDIGITS'), true, 'a line with a comment, which is not read'],
+            [withDefaults, 'fDist := ROUND(fIn := 1.0, nDigits := 2) + ROUND(nDigits := 2);', 'nDigits :=', noParameter('NDIGITS'), true, 'a line with two calls, which is not read'],
+            [withDefaults, 'fDist := ROUND(nDigits := 2);', 'fDist :=', noParameter('NDIGITS'), true, 'a position that is not the argument\'s, which is not read']
+        ]);
+        for (const [options, statement, marked, message, want, what] of calls) assert(at(options, statement, marked, message) === want, `CALL: ${want ? 'drops' : 'keeps'} — ${what}`);
+        const optional = { signatures: (/** @type {string} */ xml) => known(inMotion(fn('ROUND', [['fIn', 'REAL', '1.0'], ['nDigits', 'INT', '']], 'REAL'))(xml)) };
+        assert(at(optional, 'fDist := ROUND();', 'ROUND()', "'ROUND' requires 1 argument(s), got 0"), 'CALL: drops — no argument, when the library gives every input a default');
+
+        const missing = "'F_SynScale' is missing required inputs: NIN, FGAIN";
+        const xae = prepare({ signatures: inMotion(fn('F_SynScale', [['nIn', 'INT'], ['fGain', 'REAL']], 'REAL')) }, '', 'fDist := F_SynScale(1);');
+        assert(xae.drops(missing) && xae.drops("'F_SynScale' is missing required input: FGAIN"), 'CALL: a missing input of a library function is dropped while its defaults are not known');
+        assert(!xae.drops("'F_UserOwn' is missing required input: A") && !xae.drops("Function 'F_SynScale' has no parameter named 'FGIAN'"), 'CALL: not one of the project\'s own, nor another mistake');
+        const ours = prepare({ signatures: (/** @type {string} */ xml) => known(inMotion(fn('F_SynScale', [['nIn', 'INT'], ['fGain', 'REAL', '2.5'], ['fOffset', 'REAL', ''], ['nMode', 'INT', 'T#5s']], 'REAL'))(xml)) }, '', 'fDist := F_SynScale(1);');
+        assert(/nIn : INT;\n\tfGain : REAL := 2\.5;\n\tfOffset : REAL;\n\tnMode : INT;/.test(ours.file('FUNCTION F_SynScale')), `DECL: a function's input keeps the default the dump gives (${ours.file('FUNCTION F_SynScale')})`);
+        assert(!ours.drops(missing) && !ours.drops("'F_SynScale' is missing required input: NIN") && ours.drops("'F_SynScale' is missing required inputs: FOFFSET, NMODE"),
+            'CALL: an input known to have no default stays an error; one with a default that is not written does not');
+    }
+
+    // ── One name in two referenced libraries ─────────────────────────────────────────────────────
+    {
+        const references = [['Synthetic Other Library', 'SynOther']];
+        const user = 'FUNCTION_BLOCK FB_UserOwnName EXTENDS FB_SynLogger\r\nVAR_INPUT\r\n\tbMine : BOOL;\r\nEND_VAR';
+        const edit = (/** @type {string} */ name, /** @type {any} */ o) => (name === 'FB_UserOwnName' ? { decl: user, impl: '' } : o);
+        const differs = inOther(fn('F_SynAdd', [['fX', 'LREAL']], 'LREAL'), block('FB_SynLogger', [['nLevel', 'INT']]));
+        for (const [order, signatures] of /** @type {Array<[string, (xml: string) => string]>} */ ([['first', differs], ['last', (xml) => {
+            const libs = differs(xml).match(/<Library>[\s\S]*?<\/Library>/g) || [];
+            return `<LibrarySignatures>${libs.reverse().join('')}</LibrarySignatures>`;
+        }]])) {
+            const two = prepare({ references, signatures, edit });
+            assert(two.file('FUNCTION F_SynAdd') === '' && two.file('FUNCTION_BLOCK FB_SynLogger') === '' && two.file('FUNCTION F_SynDistance') !== '' && two.check.stats.ambiguous === 2,
+                `AMBIGUOUS: what two referenced libraries declare differently is not declared (${order}, ${two.check.stats.ambiguous})`);
+            assert(two.drops("Undeclared function 'F_SynAdd'") && two.drops("Undefined type 'FB_SynLogger' in PROGRAM 'MAIN'") && !two.drops("Undeclared function 'F_SynAddd'"), 'AMBIGUOUS: the error that follows is dropped, a typo is not');
+            assert(two.drops("Undeclared variable 'sMessage'", { file: '2.st' }) && two.drops("Undeclared variable 'nLevel'", { file: '2.st' }), 'AMBIGUOUS: in a block that extends it, so is one on a variable either has');
+            assert(!two.drops("Undeclared variable 'sMesage'", { file: '2.st' }), 'AMBIGUOUS: not on a name neither has');
+            assert(two.drops("Undeclared variable 'nLevel'", { file: './2.st' }) && two.drops("Undeclared variable 'nLevel'", { file: 'C:\\tmp\\2.st' }) && !two.drops("Undeclared variable 'nLevel'", { file: './1.st' }),
+                'AMBIGUOUS: whatever directory the compiler puts before the file');
+            assert(two.drops("'FB_UserOwnName' has no FB_init method to take init arguments"), 'AMBIGUOUS: its FB_init is unknown');
+        }
+        const same = inOther(fn('F_SynAdd', [['nA', 'DINT'], ['nB', 'DINT']], 'DINT'), block('FB_SynLogger', [['nLevel', 'INT']]));
+        const alike = prepare({ references, signatures: same });
+        assert(alike.file('FUNCTION F_SynAdd') !== '' && alike.check.stats.ambiguous === 1, 'AMBIGUOUS: the same signature in both is declared as before');
+        const unreferenced = prepare({ signatures: differs });
+        assert(unreferenced.file('FUNCTION F_SynAdd') !== '' && /sMessage/.test(unreferenced.file('FUNCTION_BLOCK FB_SynLogger')) && unreferenced.check.stats.ambiguous === 0, 'AMBIGUOUS: a library the project does not reference changes nothing');
+        const older = (/** @type {string} */ xml) => { const lib = (/<Library>[\s\S]*?<\/Library>/.exec(xml) || [''])[0]; return xml.replace(lib, lib + lib.replace('9.9.9.9', '1.0.0.0').replace('<Name>nB</Name>', '<Name>nC</Name>')); };
+        assert(prepare({ signatures: older }).file('FUNCTION F_SynAdd') !== '', 'AMBIGUOUS: two versions of one library are one library');
+    }
+
+    // ── A library the project does not reference, with a block of the .tmc's name ─────────────────
+    {
+        const differs = inOther(block('FB_SynAxis', [['nLevel', 'INT']]));
+        const last = (/** @type {string} */ xml) => `<LibrarySignatures>${(differs(xml).match(/<Library>[\s\S]*?<\/Library>/g) || []).reverse().join('')}</LibrarySignatures>`;
+        const plain = prepare({}).file('FUNCTION_BLOCK FB_SynAxis');
+        for (const [order, signatures] of /** @type {Array<[string, (xml: string) => string]>} */ ([['after the referenced one', differs], ['before it', last]])) {
+            const written = prepare({ signatures }).file('FUNCTION_BLOCK FB_SynAxis');
+            assert(plain !== '' && written === plain, `UNREFERENCED: its block changes nothing of the .tmc's (${order}: ${JSON.stringify(written.slice(0, 160))})`);
+        }
+        const only = (/** @type {string} */ xml) => differs(xml).replace(/<TypeSignature type="FunctionBlock"><Name>FB_SynAxis<\/Name>[\s\S]*?<\/TypeSignature>/, '');
+        const k = prepare({ signatures: only }).knowledge.decls.get('fb_synaxis');
+        assert(k.origin === 'tmc' && !k.ioComplete && !k.io.some((/** @type {any} */ p) => p.name === 'nLevel'), `UNREFERENCED: nor does it fill the .tmc's when no referenced library lists the block (${k.io.map((/** @type {any} */ p) => p.name).join()})`);
+    }
+
     // ── No dump: the .tmc and the archive names still give types and the filter ───────────────
     {
         const noDump = buildSynthLibProject({ root: SCRATCH, withDump: false });
@@ -674,8 +879,8 @@ function inputsOf(project) {
     // ── The dump parser keeps every function output ───────────────────────────────────────────
     {
         const parsed = parseLibrarySignaturesXml(SIGNATURES);
-        const fn = parsed.libraries[0].functions.find(x => x.name === 'F_SynDistance');
-        assert(fn.returnType === 'LREAL' && fn.outputs.map(o => o.name).join() === 'F_SynDistance,bValid', 'DUMP: a function keeps all its outputs');
+        const distance = parsed.libraries[0].functions.find(x => x.name === 'F_SynDistance');
+        assert(distance.returnType === 'LREAL' && distance.outputs.map(o => o.name).join() === 'F_SynDistance,bValid', 'DUMP: a function keeps all its outputs');
     }
 
     project.cleanup();

@@ -11,8 +11,9 @@
  *   - these signatures give FUNCTION parameter/return signatures, FB input/output signatures and
  *     global-constant names for EVERY referenced library — but carry no struct fields or enum values
  *     (a `type="Type"` entry is a bare name), and no FB methods. Only a dump TC Toolkit wrote from
- *     `.library` archives adds a block's `FB_init` inputs (`<TcToolkitFbInit>`,
- *     core/libraryArchiveSignatures.js), read here as `fbInit`.
+ *     `.library` archives (core/libraryArchiveSignatures.js) adds a block's `FB_init` inputs
+ *     (`<TcToolkitFbInit>`), read here as `fbInit`, and which inputs have a default (`<Default>`, read as the
+ *     row's `default`; `<TcToolkitDefaults/>`, read as the library's `defaultsKnown`: an input without one has none).
  * So the two are merged, `.tmc` winning wherever it has members. This module is the pure XML→structure
  * step; the merge into the workspace type registry lives in libsymbols.js `indexLibrarySignatures`.
  *
@@ -26,7 +27,10 @@ const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Members a nameable call argument can bind to, mirroring libsymbols.js `ITEM_TYPE_SCOPE`. */
 const SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
-/** Pulls `<Section><Inner>…</Inner>…</Section>` variable rows into `{name, type, scope}` records. */
+/**
+ * Pulls `<Section><Inner>…</Inner>…</Section>` variable rows into `{name, type, scope}` records. A row with a
+ * `<Default>` also has `default`: the literal, or '' for one the dump could not write.
+ */
 function parseVars(block, section, inner, scope) {
     const sec = new RegExp(`<${section}>([\\s\\S]*?)</${section}>`).exec(block);
     if (!sec) return [];
@@ -40,7 +44,8 @@ function parseVars(block, section, inner, scope) {
         const name = nameM[1].trim();
         if (!IDENTIFIER.test(name)) continue;
         const typeM = /<DataType>([^<]*)<\/DataType>/.exec(body);
-        rows.push({ name, type: typeM ? typeM[1].trim() : '', scope });
+        const defaultM = /<Default(?:\/>|>([^<]*)<\/Default>)/.exec(body);
+        rows.push({ name, type: typeM ? typeM[1].trim() : '', scope, ...(defaultM ? { default: (defaultM[1] || '').trim() } : {}) });
     }
     return rows;
 }
@@ -49,7 +54,7 @@ function parseVars(block, section, inner, scope) {
  * Parses a ProduceAllLibrarySignatures XML string.
  * @param {string} xml
  * @returns {{libraries: Array<{name:string, version:string, distributor:string,
- *   functions:Array, functionBlocks:Array, types:string[], globals:Array, interfaces:string[]}>}}
+ *   defaultsKnown:boolean, functions:Array, functionBlocks:Array, types:string[], globals:Array, interfaces:string[]}>}}
  */
 function parseLibrarySignaturesXml(xml) {
     const libraries = [];
@@ -63,7 +68,8 @@ function parseLibrarySignaturesXml(xml) {
         const version = (/<Version>([^<]*)<\/Version>/.exec(libBody) || ['', ''])[1].trim();
         const distributor = (/<Distributor>([^<]*)<\/Distributor>/.exec(libBody) || ['', ''])[1].trim();
 
-        const lib = { name, version, distributor, functions: [], functionBlocks: [], types: [], globals: [], interfaces: [] };
+        const defaultsKnown = /<TcToolkitDefaults\s*\/>/.test(libBody);
+        const lib = { name, version, distributor, defaultsKnown, functions: [], functionBlocks: [], types: [], globals: [], interfaces: [] };
 
         const sigRe = /<TypeSignature type="([^"]+)">([\s\S]*?)<\/TypeSignature>/g;
         let sigM;

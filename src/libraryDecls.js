@@ -46,6 +46,7 @@ const { indexLibraryNamespaces, getLibraryNamespaces, VIRTUAL_NAMESPACES, global
 const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
 const { defaultCacheDir, packFolder } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
+const { plainLiteral, literalFits } = require('./core/stLiterals');
 const { blockCommentEnd } = require('./stComments');
 const { parseEventClasses, systemProjectsOf, eventDeclarations } = require('./projectEvents');
 
@@ -82,18 +83,29 @@ const IEC_FALLBACK = [
     'LOWER_BOUND', 'UPPER_BOUND'
 ];
 
+/** The integer types a subrange `T (a..b)` can be of. */
+const SUBRANGE_BASES = new Set(['BYTE', 'WORD', 'DWORD', 'LWORD', 'SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT', 'ULINT']);
+
+/** @type {Set<string>} */
+const EMPTY_NAMES = new Set();
+
 /** The function blocks of IEC_FALLBACK: the fallback names that are types. */
 const IEC_FALLBACK_FBS = ['TON', 'TOF', 'TP', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD', 'CTUD', 'SR', 'RS', 'SEMA'];
+
+/** @typedef {{inputs: Array<{name: string, type: string}>}} CompilerFunction What a FUNCTION of the compiler takes. */
 
 /**
  * Reads the manifests of the libraries next to the compiler (`<compiler dir>/libs/*.stlib`).
  * @param {string} compilerPath The compiler's command-line file.
- * @returns {{names: Set<string>, types: Set<string>, found: boolean}} Upper-cased: every name, and
- *   the names that are types (`types` and `functionBlocks` entries; never a FUNCTION or a global).
+ * @returns {{names: Set<string>, types: Set<string>, functions: Map<string, CompilerFunction>, found: boolean}}
+ *   Upper-cased: every name, the names that are types (`types` and `functionBlocks` entries; never a
+ *   FUNCTION or a global), and what each FUNCTION takes.
  */
 function readCompilerManifests(compilerPath) {
     const names = new Set();
     const types = new Set();
+    /** @type {Map<string, CompilerFunction>} */
+    const functions = new Map();
     let found = false;
     const libDir = path.join(path.dirname(String(compilerPath || '')), 'libs');
     /** @type {string[]} */
@@ -109,12 +121,17 @@ function readCompilerManifests(compilerPath) {
                     const upper = item.name.toUpperCase();
                     names.add(upper);
                     if (list === 'functionBlocks' || list === 'types') types.add(upper);
+                    if (list === 'functions') {
+                        functions.set(upper, { inputs: (Array.isArray(item.parameters) ? item.parameters : [])
+                            .filter((/** @type {any} */ p) => p && p.direction !== 'output')
+                            .map((/** @type {any} */ p) => ({ name: String(p.name || ''), type: String(p.type || '') })) });
+                    }
                     found = true;
                 }
             }
         } catch (e) { /* an unreadable manifest adds nothing; the fallback still applies */ }
     }
-    return { names, types, found };
+    return { names, types, functions, found };
 }
 
 /**
@@ -162,24 +179,45 @@ function isConversionName(upper) {
 
 /**
  * @typedef {Object} TypeRef A library member's type, ready to write.
- * @property {string} text The type as written in the declaration (qualifiers stripped).
+ * @property {string} text The type as written in the declaration of a variable, a field or a parameter
+ *   (qualifiers stripped).
+ * @property {string} base The same with each subrange as its base type: the compiler reads a subrange
+ *   neither as an array's element nor as a result.
+ * @property {string|null} result As a function's or method's result; null when the compiler reads it there in no form.
+ * @property {string|null} property The same as a property's type.
  * @property {string[]} deps Lower-cased non-elementary type names it needs.
  */
 
 /**
  * Reads a type the way a declaration may write it, or refuses it. Accepted: an identifier (a
  * namespace qualifier is stripped), `STRING`/`WSTRING` with an optional length,
- * `ARRAY [l..u, …] OF T` with integer bounds or `*`, `POINTER TO T`, `REFERENCE TO T`. A bound or
+ * `ARRAY [l..u, …] OF T` with integer bounds or `*`, `POINTER TO T`, `REFERENCE TO T`, an integer
+ * subrange `T (a..b)` with literal bounds. A bound or
  * length is an integer literal, or a library integer CONSTANT whose value the sources give
  * (`constants`), written as that value. Anything else — a bound that names any other constant or an
- * expression, a qualifier that is not a library namespace — is null, and the declaration that needs
- * it is not written.
+ * expression, a qualifier that is not a library namespace, a nesting the compiler cannot parse (a
+ * pointer to a pointer to an array) — is null, and the declaration that needs it is not written.
  * @param {string} raw
  * @param {Set<string>} namespaces Lower-cased library namespaces.
  * @param {Map<string, string>} [constants] Lower-cased library integer constant → its value.
  * @returns {TypeRef|null}
  */
 function readType(raw, namespaces, constants) {
+    const read = readNestedType(raw, namespaces, constants);
+    if (!read) return null;
+    const { text, base, deps } = read;
+    return { text, base, deps, result: /^(?:POINTER|REFERENCE) TO ARRAY\b/.test(base) ? null : base,
+        property: /^(?:POINTER TO )?ARRAY\b/.test(base) ? null : base };
+}
+
+/**
+ * readType without the positions: also what a pointer, a reference or an array is of.
+ * @param {string} raw
+ * @param {Set<string>} namespaces
+ * @param {Map<string, string>} [constants]
+ * @returns {{text: string, base: string, deps: string[]}|null}
+ */
+function readNestedType(raw, namespaces, constants) {
     const t = String(raw || '').trim().replace(/\s+/g, ' ');
     if (!t) return null;
     /** An integer literal, or a known library constant's value; null otherwise. */
@@ -197,8 +235,11 @@ function readType(raw, namespaces, constants) {
     };
     let m = /^(POINTER|REFERENCE) TO (.+)$/i.exec(t);
     if (m) {
-        const inner = readType(m[2], namespaces, constants);
-        return inner && { text: `${m[1].toUpperCase()} TO ${inner.text}`, deps: inner.deps };
+        const inner = readNestedType(m[2], namespaces, constants);
+        if (!inner || /^(?:REFERENCE TO |POINTER TO ARRAY\b)/.test(inner.base)) return null;
+        // Of a subrange, its base type: the compiler takes no variable of that type for the subrange's own
+        const text = `${m[1].toUpperCase()} TO ${inner.base}`;
+        return { text, base: text, deps: inner.deps };
     }
     m = /^ARRAY ?\[([^\]]+)\] ?OF (.+)$/i.exec(t);
     if (m) {
@@ -212,20 +253,28 @@ function readType(raw, namespaces, constants) {
             if (lo === null || hi === null) return null;
             dims.push(`${lo}..${hi}`);
         }
-        const inner = readType(m[2], namespaces, constants);
-        return inner && { text: `ARRAY [${dims.join(', ')}] OF ${inner.text}`, deps: inner.deps };
+        const inner = readNestedType(m[2], namespaces, constants);
+        if (!inner || /^(?:POINTER TO ARRAY|REFERENCE TO (?:ARRAY|POINTER))\b/.test(inner.base)) return null;
+        const text = `ARRAY [${dims.join(', ')}] OF ${inner.base}`;
+        return { text, base: text, deps: inner.deps };
+    }
+    m = /^([A-Za-z]+) ?\( ?([+-]?\d+|16#[0-9A-F_]+) ?\.\. ?([+-]?\d+|16#[0-9A-F_]+) ?\)$/i.exec(t);
+    if (m) {
+        const base = m[1].toUpperCase();
+        return SUBRANGE_BASES.has(base) ? { text: `${base} (${m[2]}..${m[3]})`, base, deps: [] } : null;
     }
     m = /^(STRING|WSTRING) ?(?:[([] ?([^)\]]+?) ?[)\]])?$/i.exec(t);
     if (m) {
-        if (!m[2]) return { text: m[1].toUpperCase(), deps: [] };
+        if (!m[2]) return { text: m[1].toUpperCase(), base: m[1].toUpperCase(), deps: [] };
         const length = bound(m[2]);
-        return length !== null && /^\d+$/.test(length) ? { text: `${m[1].toUpperCase()}(${length})`, deps: [] } : null;
+        const text = `${m[1].toUpperCase()}(${length})`;
+        return length !== null && /^\d+$/.test(length) ? { text, base: text, deps: [] } : null;
     }
     const name = stripNamespaces(t, namespaces);
     if (!name || !IDENT.test(name)) return null;
     const upper = name.toUpperCase();
-    if (ELEMENTARY.has(upper)) return { text: upper, deps: [] };
-    return { text: name, deps: [name.toLowerCase()] };
+    if (ELEMENTARY.has(upper)) return { text: upper, base: upper, deps: [] };
+    return { text: name, base: name, deps: [name.toLowerCase()] };
 }
 
 /**
@@ -242,20 +291,6 @@ function stripNamespaces(text, namespaces) {
     return parts.length === 1 ? parts[0] : null;
 }
 
-/**
- * A numeric or boolean initial value, as written; anything else (a string, a structured value, an
- * expression) is dropped — a string constant's text is library content, not interface.
- * @param {string} raw
- * @returns {string}
- */
-function literalValue(raw) {
-    const v = String(raw || '').trim();
-    if (/^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v)) return v;
-    if (/^(2|8|16)#[0-9A-Fa-f_]+$/.test(v)) return v;
-    if (/^(true|false)$/i.test(v)) return v.toUpperCase();
-    return '';
-}
-
 // ── The .tmc ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -263,7 +298,10 @@ function literalValue(raw) {
  * @property {string} name
  * @property {string} type The type as the source spells it.
  * @property {string} [scope] `VAR_INPUT` / `VAR_OUTPUT` / `VAR_IN_OUT`, or '' for a plain member.
- * @property {string} [value] A literal initial value, or ''.
+ * @property {string} [value] A plain literal initial value (core/stLiterals.js), or '': a string's text is
+ *   library content, not interface.
+ * @property {boolean} [optional] An input a call may leave out: it has a default. False when it is known to
+ *   have none, undefined when the source does not say.
  * @property {boolean} [constant]
  */
 
@@ -271,7 +309,8 @@ function literalValue(raw) {
  * @typedef {Object} RawDecl One library symbol the sources describe, before it is resolved.
  * @property {'fb'|'function'|'struct'|'enum'|'alias'|'gvl'} kind
  * @property {string} name
- * @property {boolean} [qualifiedOnly] An enumeration whose values are written with its name only.
+ * @property {boolean} [qualifiedOnly] An enumeration whose values, or a global list whose variables, are
+ *   written with its name only.
  * @property {string} origin `tmc`, `sig`, or `tsproj` for the Event Logger's generated globals.
  * @property {boolean} topLevel May be declared because the project references it (a `.tmc` type,
  *   or a dump symbol of a library the project's `.plcproj` references). False for a dump symbol of
@@ -373,12 +412,12 @@ function parseTmcDeclarations(xml) {
             if (!IDENT.test(memberName)) continue;
             const type = libsymbols.tmcMemberType(sub[3], sub[4], sub[5]);
             const valueMatch = /^\s*(?:<BitSize>\d+<\/BitSize>\s*)?(?:<BitOffs>\d+<\/BitOffs>\s*)?<Default>\s*<(Value|Bool)>([^<]*)<\/\1>\s*<\/Default>/.exec(sub[6] || '');
-            const member = { name: memberName, type, value: valueMatch ? literalValue(valueMatch[2]) : '' };
+            const member = { name: memberName, type, value: valueMatch ? plainLiteral(valueMatch[2]) : '' };
             if (/\bStatic\s*=\s*"true"/i.test(sub[1])) { statics.push(member); if (libraryOwned) names.push(memberName); } else plain.push(member);
         }
         // `RemovableEnumPrefix`: the C++ prefix of the values, which Structured Text does not write
         const prefix = (/\bRemovableEnumPrefix\s*=\s*"([^"]*)"/.exec(head[1]) || [])[1] || '';
-        const enumValues = [...block.matchAll(TMC_ENUM_PAIR)].map(m => ({ name: withoutPrefix(m[1].trim(), prefix), value: literalValue(m[2]) })).filter(v => IDENT.test(v.name));
+        const enumValues = [...block.matchAll(TMC_ENUM_PAIR)].map(m => ({ name: withoutPrefix(m[1].trim(), prefix), value: plainLiteral(m[2]) })).filter(v => IDENT.test(v.name));
         if (libraryOwned) for (const v of enumValues) names.push(v.name);
         const actions = [...block.matchAll(TMC_ACTION)].map(m => m[1].trim()).filter(a => IDENT.test(a));
         if (libraryOwned) for (const a of actions) names.push(a);
@@ -392,7 +431,8 @@ function parseTmcDeclarations(xml) {
         const isFb = props.has('PouType') || parsed.kind === 'fb' || actions.length > 0 || /<Implements>/.test(block);
         if (statics.length > 0) {
             // A global variable list (a PROGRAM has the same shape but carries methods or a PouType).
-            if (plain.length === 0 && !isFb) decls.push({ kind: 'gvl', name, origin: 'tmc', topLevel: true, namespace, members: statics });
+            if (plain.length === 0 && !isFb) decls.push({ kind: 'gvl', name, origin: 'tmc', topLevel: true, namespace, members: statics,
+                qualifiedOnly: props.has('qualified_only') || props.has('plcAttribute_qualified_only') });
         } else if (enumValues.length > 0) {
             decls.push({ kind: 'enum', name, origin: 'tmc', topLevel: true, namespace, values: enumValues, baseType, qualifiedOnly: props.has('plcAttribute_qualified_only') });
         } else if (isFb) {
@@ -417,14 +457,16 @@ function parseTmcDeclarations(xml) {
                     methods.push({ name: method.name, returnType: method.returnType || '', params: (method.params || []).map(p => ({ name: p.name, type: p.type, scope: p.scope })) });
                 }
             }
+            const values = new Map(plain.map(m => [m.name.toLowerCase(), m.value]));
             decls.push({
                 kind: 'fb', name, origin: 'tmc', topLevel: true, namespace, ioComplete: false,
-                io: (parsed.members || []).filter(m => m.scope).map(m => ({ name: m.name, type: m.type, scope: m.scope })),
+                io: (parsed.members || []).filter(m => m.scope).map(m => ({ name: m.name, type: m.type, scope: m.scope,
+                    value: m.scope === 'VAR_INPUT' ? values.get(m.name.toLowerCase()) || '' : '' })),
                 locals: (parsed.members || []).filter(m => !m.scope).map(m => ({ name: m.name, type: m.type, scope: '' })),
                 methods, properties: [...properties.values()], actions, extendsType
             });
         } else if (plain.length > 0) {
-            decls.push({ kind: 'struct', name, origin: 'tmc', topLevel: true, namespace, members: plain.map(m => ({ name: m.name, type: m.type })), extendsType });
+            decls.push({ kind: 'struct', name, origin: 'tmc', topLevel: true, namespace, members: plain, extendsType });
         } else if (baseType) {
             decls.push({ kind: 'alias', name, origin: 'tmc', topLevel: true, namespace, baseType });
         }
@@ -570,6 +612,8 @@ function readStubPack(file) {
 /**
  * @typedef {Object} LibraryKnowledge What the user's machine holds about one project's libraries.
  * @property {Map<string, RawDecl>} decls Lower-cased name → the merged declaration.
+ * @property {Map<string, RawDecl[]>} [callables] Lower-cased name → the FUNCTION or FUNCTION_BLOCK of that
+ *   name of each library the project references, as the dump gives it. Several are not merged.
  * @property {Set<string>} knownNames Lower-cased library names (archives, dump, `.tmc`, namespaces).
  * @property {Set<string>} namespaces Lower-cased library namespaces of the project's `.plcproj`.
  * @property {Set<string>} virtualNamespaces Lower-cased namespaces TwinCAT always provides without a
@@ -675,6 +719,9 @@ function gatherLibraryKnowledge(o) {
     const tmcNamespaces = new Map();
     for (const [key, d] of decls) if (d.kind === 'fb') tmcNamespaces.set(key, d.namespace || '');
 
+    /** @type {Map<string, RawDecl[]>} */
+    const callables = new Map();
+
     /** @type {string[]} */
     const sigFiles = [];
     const seen = new Set();
@@ -692,7 +739,7 @@ function gatherLibraryKnowledge(o) {
         if (!parsed) continue;
         for (const lib of parsed.libraries) {
             addTitleNamespace(lib.name);
-            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index), fbInits);
+            mergeSignatureLibrary(lib, decls, knownNames, libsymbols.namespaceForLibraryTitle(lib.name, index), fbInits, callables);
         }
     }
     /** @type {Map<string, string>} lower-cased namespace → the version its reference pins */
@@ -740,7 +787,7 @@ function gatherLibraryKnowledge(o) {
     const evidenceComplete = sigFiles.length > 0 || installedComplete;
 
     return {
-        decls, knownNames, namespaces, virtualNamespaces, hasSignatures: sigFiles.length > 0, evidenceComplete,
+        decls, callables, knownNames, namespaces, virtualNamespaces, hasSignatures: sigFiles.length > 0, evidenceComplete,
         ...libraryAttribution(index, decls),
         stats: { archives: archiveStats.archives, archiveNames, signatureFiles: sigFiles.length, tmcFiles: tmcFiles.length,
             stubPacks: stubs.packs, stubReads: stubs.parsed, ms: Date.now() - started }
@@ -835,15 +882,19 @@ function knownFbInit(entries, tmcNamespace, pinnedVersions) {
  * Merges one library of the dump. The dump's parameter lists are authoritative (complete), so they
  * replace a `.tmc` function block's inputs/outputs; the `.tmc` keeps its methods, properties,
  * actions and base. A global list merges both: the dump says which variables are constants, the
- * `.tmc` gives numeric initial values. A block's FB_init is only collected (see knownFbInit).
+ * `.tmc` gives initial values. A block's FB_init is only collected (see knownFbInit), and so is every
+ * function and block of a referenced library: of one name in several, none may be the one a call means
+ * (see ambiguousNames). One of a library the project does not reference gives way to a referenced one, and
+ * neither replaces nor completes one of the `.tmc` or of another library.
  * @param {any} lib One library of parseLibrarySignaturesXml.
  * @param {Map<string, RawDecl>} decls
  * @param {Set<string>} knownNames
  * @param {string} namespace The namespace the project's `.plcproj` references this library under;
  *   '' when it does not reference it.
  * @param {Map<string, FbInitEntry[]>} fbInits Filled: what this library says of each block's FB_init.
+ * @param {Map<string, RawDecl[]>} callables Filled: see LibraryKnowledge.
  */
-function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits) {
+function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, callables) {
     const referenced = namespace !== '';
     const add = (/** @type {RawDecl} */ d) => {
         knownNames.add(d.name.toLowerCase());
@@ -851,10 +902,26 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits) {
         d.namespace = namespace;
         const key = d.name.toLowerCase();
         const existing = decls.get(key);
-        if (!existing) { decls.set(key, d); return; }
+        const callable = d.kind === 'fb' || d.kind === 'function';
+        if (callable && referenced) callables.set(key, [...(callables.get(key) || []), { ...d, io: (d.io || []).map(p => ({ ...p })) }]);
+        const same = !!existing && existing.origin === 'sig' && String(existing.library).toLowerCase() === String(d.library).toLowerCase();
+        if (!existing || (callable && referenced && existing.origin === 'sig' && !same && !existing.namespace)) { decls.set(key, d); return; }
+        if (callable && !referenced && !same) return;
         if (!existing.library) existing.library = d.library;
         if (!existing.namespace) existing.namespace = namespace;
         if (referenced && existing.origin === 'sig') existing.topLevel = true;
+        if (callable && existing.kind === d.kind) {
+            // Two entries of one library may know different things of an input's default
+            const had = new Map((existing.io || []).map(p => [p.name.toLowerCase(), p]));
+            for (const p of d.io || []) {
+                const other = had.get(p.name.toLowerCase());
+                if (!other) continue;
+                if (existing.origin === 'sig' && p.optional !== other.optional) p.optional = p.optional || other.optional ? true : undefined;
+                p.value = p.value || other.value || '';
+                other.optional = p.optional;
+                other.value = p.value;
+            }
+        }
         if (existing.kind === 'fb' && d.kind === 'fb') { existing.io = d.io; existing.ioComplete = true; }
         if (existing.kind === 'gvl' && d.kind === 'gvl') {
             const byName = new Map((existing.members || []).map(m => [m.name.toLowerCase(), m]));
@@ -865,7 +932,8 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits) {
             }
         }
     };
-    const copyVars = (/** @type {any[]} */ rows, /** @type {string} */ scope) => (rows || []).map(r => ({ name: r.name, type: r.type, scope }));
+    const copyVars = (/** @type {any[]} */ rows, /** @type {string} */ scope) => (rows || []).map(r => ({ name: r.name, type: r.type, scope,
+        ...(scope === 'VAR_INPUT' ? { value: plainLiteral(r.default), optional: r.default !== undefined ? true : (lib.defaultsKnown ? false : undefined) } : {}) }));
     for (const fb of lib.functionBlocks || []) {
         add({ kind: 'fb', name: fb.name, origin: 'sig', topLevel: referenced, ioComplete: true,
             io: [...copyVars(fb.inputs, 'VAR_INPUT'), ...copyVars(fb.outputs, 'VAR_OUTPUT'), ...copyVars(fb.inouts, 'VAR_IN_OUT')],
@@ -910,6 +978,35 @@ function parseOutputsOf(fn) {
         returnType: own.type || '',
         others: outputs.filter((/** @type {any} */ o) => o !== own).map((/** @type {any} */ o) => ({ name: o.name, type: o.type, scope: 'VAR_OUTPUT' }))
     };
+}
+
+/**
+ * The functions and function blocks that two or more referenced libraries declare with different
+ * signatures: a plain name may mean either, and a qualifier does not reach the compiler, so none is
+ * declared. Several versions of one library are one library.
+ * @param {Map<string, RawDecl[]>|undefined} callables
+ * @returns {Set<string>} Lower-cased.
+ */
+function ambiguousNames(callables) {
+    const signature = (/** @type {RawDecl} */ d) => {
+        const type = (/** @type {string|undefined} */ t) => {
+            const text = String(t || '').toLowerCase().replace(/\s+/g, '');
+            return d.namespace ? text.split(`${d.namespace.toLowerCase()}.`).join('') : text;
+        };
+        return [d.kind, type(d.returnType), ...(d.io || []).map(p => `${p.scope}:${p.name.toLowerCase()}:${type(p.type)}`)].join('|');
+    };
+    const names = new Set();
+    for (const [key, all] of callables || []) {
+        if (all.length < 2) continue;
+        /** @type {Map<string, string>} one signature per library: of several versions, that of the one add() keeps */
+        const byLibrary = new Map();
+        for (const d of all) {
+            const library = String(d.library).toLowerCase();
+            if (d.kind === 'fb' || !byLibrary.has(library)) byLibrary.set(library, signature(d));
+        }
+        if (new Set(byLibrary.values()).size > 1) names.add(key);
+    }
+    return names;
 }
 
 // ── The project's own names ────────────────────────────────────────────────────────────────────
@@ -963,7 +1060,8 @@ function collectUserBlocks(inputs) {
  * the block's own, or the first library base's of a project block. A derived block's FB_init repeats its
  * base's inputs in TwinCAT, so a known one is complete, and a project block's own is the one that counts.
  * @param {string} owner
- * @param {{decls: Map<string, RawDecl>, knownNames: Set<string>, userNames: Set<string>, userBlocks: ReturnType<typeof collectUserBlocks>}} o
+ * @param {{decls: Map<string, RawDecl>, knownNames: Set<string>, userNames: Set<string>, userBlocks: ReturnType<typeof collectUserBlocks>,
+ *   ambiguous: Set<string>}} o `ambiguous`: see ambiguousNames; which block's FB_init such a name means is unknown.
  * @returns {{owner: string, inputs: Set<string>|null}|null} The library block and its FB_init's inputs
  *   (lower-cased; null when nothing here gives its FB_init), or null when the FB_init is
  *   the project's own or no library block is involved.
@@ -983,7 +1081,7 @@ function libraryFbInit(owner, o) {
     // The base of a project block that nothing here knows is as unknown as its FB_init
     if (!ofProject && !d && !o.knownNames.has(key)) return null;
     const name = d ? d.name : key;
-    if (!d || !(d.methods || []).some(isFbInit)) return { owner: name, inputs: null };
+    if (!d || o.ambiguous.has(key) || !(d.methods || []).some(isFbInit)) return { owner: name, inputs: null };
     const inputs = new Set();
     for (let guard = 0; d && guard < 32; guard++) {
         for (const m of (d.methods || []).filter(isFbInit)) for (const p of m.params) inputs.add(p.name.toLowerCase());
@@ -1125,7 +1223,7 @@ function stripQualifiers(text, namespaces, userNames, virtualNamespaces) {
  * @property {Set<string>} globalLists Lower-cased global lists written.
  * @property {Set<string>} partialIo Lower-cased function blocks written with a parameter list that
  *   may be incomplete (from the `.tmc` alone).
- * @property {{skippedCompiler: number, skippedUser: number, unresolved: number}} counts
+ * @property {{skippedCompiler: number, skippedUser: number, ambiguous: number, unresolved: number}} counts
  */
 
 /**
@@ -1161,10 +1259,11 @@ function libraryConstants(knowledge, userNames) {
  * library types those need. A declaration with a type that resolves to nothing declared is
  * dropped, repeatedly, until what is left is closed. An optional part (a method, a property, a
  * struct field, a global variable) with such a type is dropped on its own.
+ * TwinCAT's own `OTCID` is written when a declaration needs it and no source has it.
  * @param {LibraryKnowledge} knowledge
- * @param {{texts: string[], userNames: Set<string>, compilerNames: Set<string>, compilerTypes?: Set<string>}} o
+ * @param {{texts: string[], userNames: Set<string>, compilerNames: Set<string>, compilerTypes?: Set<string>, ambiguous?: Set<string>}} o
  *   `compilerTypes`: the compiler's names a type may resolve to (compilerProvidedTypeNames); without
- *   it, `compilerNames` serves.
+ *   it, `compilerNames` serves. `ambiguous`: names not to declare (see ambiguousNames).
  * @returns {DeclarationSet}
  */
 function buildDeclarations(knowledge, o) {
@@ -1175,11 +1274,12 @@ function buildDeclarations(knowledge, o) {
     const rt = (/** @type {string} */ t) => readType(t, ns, constants);
     const referenced = new Set();
     for (const text of o.texts) for (const m of String(text).matchAll(/[A-Za-z_]\w*/g)) referenced.add(m[0].toLowerCase());
-    const counts = { skippedCompiler: 0, skippedUser: 0, unresolved: 0 };
+    const counts = { skippedCompiler: 0, skippedUser: 0, ambiguous: 0, unresolved: 0 };
     const isCompiler = (/** @type {string} */ key) => o.compilerNames.has(key.toUpperCase()) || isConversionName(key.toUpperCase());
     const conflicts = (/** @type {string} */ key) => {
         if (o.userNames.has(key)) return 'user';
         if (isCompiler(key)) return 'compiler';
+        if (o.ambiguous && o.ambiguous.has(key)) return 'ambiguous';
         return '';
     };
 
@@ -1187,11 +1287,11 @@ function buildDeclarations(knowledge, o) {
     const requiredDeps = (/** @type {RawDecl} */ d) => {
         /** @type {string[]} */
         const deps = [];
-        const need = (/** @type {string} */ t) => { const r = rt(t); if (!r) return false; deps.push(...r.deps); return true; };
+        const need = (/** @type {string} */ t, result = false) => { const r = rt(t); if (!r || (result && r.result === null)) return false; deps.push(...r.deps); return true; };
         if (d.kind === 'fb' || d.kind === 'function') {
             for (const p of d.io || []) if (!need(p.type)) return null;
         }
-        if (d.kind === 'function' && !need(d.returnType || '')) return null;
+        if (d.kind === 'function' && !need(d.returnType || '', true)) return null;
         if (d.kind === 'alias' && !need(d.baseType || '')) return null;
         if ((d.kind === 'fb' || d.kind === 'struct') && d.extendsType) {
             const base = stripNamespaces(d.extendsType, ns);
@@ -1222,27 +1322,32 @@ function buildDeclarations(knowledge, o) {
         const c = conflicts(key);
         if (c === 'user') { counts.skippedUser++; continue; }
         if (c === 'compiler') { counts.skippedCompiler++; continue; }
+        if (c === 'ambiguous') { counts.ambiguous++; continue; }
         included.add(key);
     }
+    const compilerTypes = o.compilerTypes || o.compilerNames;
+    /** What the sources do not give: TwinCAT's object id, a system type of every project. */
+    const system = new Map(knowledge.decls.has('otcid') || o.userNames.has('otcid') || compilerTypes.has('OTCID') ? []
+        : [['otcid', /** @type {RawDecl} */ ({ kind: 'alias', name: 'OTCID', origin: 'system', topLevel: false, baseType: 'UDINT' })]]);
+    const declOf = (/** @type {string} */ key) => knowledge.decls.get(key) || system.get(key);
     // Closure over the types they need.
     const queue = [...included];
     while (queue.length > 0) {
-        const d = knowledge.decls.get(/** @type {string} */ (queue.pop()));
+        const d = declOf(/** @type {string} */ (queue.pop()));
         if (!d) continue;
         for (const dep of [...(requiredDeps(d) || []), ...optionalDeps(d)]) {
-            if (included.has(dep) || !knowledge.decls.has(dep) || conflicts(dep)) continue;
+            if (included.has(dep) || !declOf(dep) || conflicts(dep)) continue;
             included.add(dep);
             queue.push(dep);
         }
     }
     // Prune what cannot be resolved, until nothing changes.
-    const compilerTypes = o.compilerTypes || o.compilerNames;
     const resolves = (/** @type {string} */ dep) => compilerTypes.has(dep.toUpperCase()) || isConversionName(dep.toUpperCase()) || included.has(dep);
     let changed = true;
     while (changed) {
         changed = false;
         for (const key of [...included]) {
-            const d = /** @type {RawDecl} */ (knowledge.decls.get(key));
+            const d = /** @type {RawDecl} */ (declOf(key));
             const deps = requiredDeps(d);
             const empty = (d.kind === 'struct' && (d.members || []).length === 0 && !d.extendsType) ||
                 (d.kind === 'enum' && (d.values || []).length === 0);
@@ -1254,8 +1359,19 @@ function buildDeclarations(knowledge, o) {
         }
     }
 
-    const typeOk = (/** @type {string} */ t) => { const r = rt(t); return !!r && r.deps.every(resolves); };
-    const typeText = (/** @type {string} */ t) => /** @type {TypeRef} */ (rt(t)).text;
+    const typeOk = (/** @type {string} */ t, /** @type {'text'|'base'|'result'|'property'} */ at = 'text') => { const r = rt(t); return !!r && r[at] !== null && r.deps.every(resolves); };
+    const typeText = (/** @type {string} */ t, /** @type {'text'|'base'|'result'|'property'} */ at = 'text') => String(/** @type {TypeRef} */ (rt(t))[at]);
+    /** A variable's initial value when the compiler takes it for the type, else ''. A named type counts as what it stands for. */
+    const initialValue = (/** @type {RawMember} */ m, /** @type {boolean} */ structMember) => {
+        let r = m.value ? rt(m.type) : null;
+        for (let guard = 0; r && guard < 8; guard++) {
+            if (r.deps.length === 0 || !IDENT.test(r.text)) return literalFits(r.text, String(m.value), structMember) ? String(m.value) : '';
+            const d = included.has(r.deps[0]) ? declOf(r.deps[0]) : undefined;
+            if (d && d.kind === 'enum') return /^[+-]?\d+$/.test(String(m.value)) ? String(m.value) : '';
+            r = d && d.kind === 'alias' ? rt(d.baseType || '') : null;
+        }
+        return '';
+    };
     /** @type {ExtraFile[]} */
     const files = [];
     const owners = new Set();
@@ -1264,8 +1380,8 @@ function buildDeclarations(knowledge, o) {
     /** @type {string[]} */
     const texts = [];
     for (const key of [...included].sort()) {
-        const d = /** @type {RawDecl} */ (knowledge.decls.get(key));
-        const text = renderDeclaration(d, { typeOk, typeText, ns, decls: knowledge.decls, included, userNames: o.userNames });
+        const d = /** @type {RawDecl} */ (declOf(key));
+        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames });
         if (!text) { included.delete(key); counts.unresolved++; continue; }
         if (d.kind === 'gvl') files.push({ name: `lib-${files.length + 1}.st`, text, globalListName: d.name });
         else texts.push(text);
@@ -1285,21 +1401,24 @@ function buildDeclarations(knowledge, o) {
 /**
  * Writes one declaration as Structured Text — interface only.
  * @param {RawDecl} d
- * @param {{typeOk: (t: string) => boolean, typeText: (t: string) => string, ns: Set<string>, decls: Map<string, RawDecl>,
+ * @param {{typeOk: (t: string, at?: 'text'|'base'|'result'|'property') => boolean, typeText: (t: string, at?: 'text'|'base'|'result'|'property') => string,
+ *   initialValue: (m: RawMember, structMember: boolean) => string, ns: Set<string>, decls: Map<string, RawDecl>,
  *   included: Set<string>, userNames?: Set<string>}} c `userNames`: a global the project declares
  *   itself is left out of a library list (a plain use would otherwise be ambiguous).
  * @returns {string} '' when nothing writable is left.
  */
 function renderDeclaration(d, c) {
-    const vars = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => {
-        if (rows.length === 0) return [];
-        return [keyword, ...rows.map(r => `\t${r.name} : ${c.typeText(r.type)}${r.value ? ` := ${r.value}` : ''};`), 'END_VAR'];
+    const row = (/** @type {RawMember} */ r) => {
+        const value = c.initialValue(r, d.kind === 'struct');
+        // The caller's variable is passed itself: one of a subrange's base type is not of the subrange
+        return `\t${r.name} : ${c.typeText(r.type, r.scope === 'VAR_IN_OUT' ? 'base' : 'text')}${value ? ` := ${value}` : ''};`;
     };
+    const vars = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => (rows.length === 0 ? [] : [keyword, ...rows.map(row), 'END_VAR']);
     const byScope = (/** @type {RawMember[]} */ rows, /** @type {string} */ scope) => rows.filter(r => r.scope === scope && IDENT.test(r.name));
     const lines = [];
     if (d.kind === 'function') {
         const io = d.io || [];
-        lines.push(`FUNCTION ${d.name} : ${c.typeText(d.returnType || '')}`,
+        lines.push(`FUNCTION ${d.name} : ${c.typeText(d.returnType || '', 'result')}`,
             ...vars('VAR_INPUT', byScope(io, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(io, 'VAR_OUTPUT')),
             ...vars('VAR_IN_OUT', byScope(io, 'VAR_IN_OUT')), 'END_FUNCTION');
     } else if (d.kind === 'fb') {
@@ -1333,17 +1452,17 @@ function renderDeclaration(d, c) {
             // FB_init is written with the inputs whose types resolve: its arguments are named, so one left
             // out shifts nothing, and the filter drops the error on it (libraryFbInit).
             const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
-            if ((m.returnType && !c.typeOk(m.returnType)) || !params.every(p => IDENT.test(p.name) && c.typeOk(p.type))) continue;
+            if ((m.returnType && !c.typeOk(m.returnType, 'result')) || !params.every(p => IDENT.test(p.name) && c.typeOk(p.type))) continue;
             taken.add(key);
-            lines.push(`METHOD ${m.name}${m.returnType ? ` : ${c.typeText(m.returnType)}` : ''}`,
+            lines.push(`METHOD ${m.name}${m.returnType ? ` : ${c.typeText(m.returnType, 'result')}` : ''}`,
                 ...vars('VAR_INPUT', byScope(params, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(params, 'VAR_OUTPUT')),
                 ...vars('VAR_IN_OUT', byScope(params, 'VAR_IN_OUT')), 'END_METHOD');
         }
         for (const p of d.properties || []) {
             const key = p.name.toLowerCase();
-            if (taken.has(key) || !p.type || !c.typeOk(p.type)) continue;
+            if (taken.has(key) || !p.type || !c.typeOk(p.type, 'property')) continue;
             taken.add(key);
-            lines.push(`PROPERTY ${p.name} : ${c.typeText(p.type)}`);
+            lines.push(`PROPERTY ${p.name} : ${c.typeText(p.type, 'property')}`);
             if (p.get) lines.push('GET', 'END_GET');
             if (p.set) lines.push('SET', 'END_SET');
             lines.push('END_PROPERTY');
@@ -1360,7 +1479,7 @@ function renderDeclaration(d, c) {
         const members = (d.members || []).filter(m => IDENT.test(m.name) && c.typeOk(m.type));
         if (members.length === 0) return '';
         lines.push(`TYPE ${d.name}${base ? ` EXTENDS ${base}` : ''} :`, 'STRUCT',
-            ...members.map(m => `\t${m.name} : ${c.typeText(m.type)};`), 'END_STRUCT', 'END_TYPE');
+            ...members.map(row), 'END_STRUCT', 'END_TYPE');
     } else if (d.kind === 'enum') {
         const base = String(d.baseType || '').trim().toUpperCase();
         const values = (d.values || []).filter(v => IDENT.test(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${v.value}` : v.name));
@@ -1384,10 +1503,10 @@ function renderDeclaration(d, c) {
  * messages: an undeclared variable or function, an undefined type, a constant that is not one, a
  * missing member of a library type this run declared partially, an internal variable of a library
  * function block read from outside (the `.tmc` lists them; whether TwinCAT allows the access is not
- * decided here), a missing global of a library list, init arguments for a block with no FB_init or no
- * such input of it (`input`).
+ * decided here), a missing global of a library list, a name several lists declare (`owners`), init
+ * arguments for a block with no FB_init or no such input of it (`input`).
  * @param {string} message
- * @returns {{kind: 'undeclared'|'undefined-type'|'member'|'internal'|'io'|'global'|'init'|'cascade', name: string, owner?: string, input?: string}|null}
+ * @returns {{kind: 'undeclared'|'undefined-type'|'member'|'internal'|'io'|'global'|'init'|'lists'|'cascade', name: string, owner?: string, input?: string, owners?: string[]}|null}
  */
 function classifyMessage(message) {
     const s = String(message || '');
@@ -1407,9 +1526,158 @@ function classifyMessage(message) {
     if (m) return { kind: 'io', name: m[2], owner: m[1] };
     m = /^'([^']+)' has no FB_init (?:method to take init arguments|input '([^']+)')$/.exec(s);
     if (m) return { kind: 'init', name: 'FB_init', owner: m[1], ...(m[2] ? { input: m[2] } : {}) };
+    m = /^'([^']+)' is declared in lists ([\w. ]+); qualify it as /.exec(s);
+    if (m) return { kind: 'lists', name: m[1], owners: m[2].split(' and ') };
     m = /\bgot ([A-Za-z_]\w*)$/.exec(s) || /^Init arguments need a FUNCTION_BLOCK instance, but '[^']*' is of type '([^']+)'$/.exec(s);
     if (m) return { kind: 'cascade', name: m[1] };
     return null;
+}
+
+/**
+ * @typedef {Object} CallMessage What a compiler message says is wrong with a FUNCTION's call.
+ * @property {'count'|'parameter'|'absent'|'type'|'missing'} kind The number of arguments; a parameter it
+ *   does not have; one the call leaves out (`absent` for the compiler's own functions, `missing` for declared
+ *   ones); an argument's type.
+ * @property {string} name The function.
+ * @property {number} [expected]
+ * @property {number} [got]
+ * @property {string} [type] The type expected (`ANY_REAL`, `INT`).
+ * @property {string[]} [inputs] The parameters named.
+ */
+
+/**
+ * Reads a message about a FUNCTION's call; null for any other.
+ * @param {string} message
+ * @returns {CallMessage|null}
+ */
+function classifyCall(message) {
+    const s = String(message || '');
+    let m = /^'([A-Za-z_]\w*)' requires (?:at least )?(\d+) argument(?:s|\(s\))?, got (\d+)$/.exec(s);
+    if (m) return { kind: 'count', name: m[1], expected: Number(m[2]), got: Number(m[3]) };
+    m = /^Function '([A-Za-z_]\w*)' has no parameter named '([A-Za-z_]\w*)'/.exec(s);
+    if (m) return { kind: 'parameter', name: m[1], inputs: [m[2]] };
+    m = /^Function '([A-Za-z_]\w*)' is missing parameter '([A-Za-z_]\w*)'$/.exec(s);
+    if (m) return { kind: 'absent', name: m[1], inputs: [m[2]] };
+    m = /^Argument '([A-Za-z_]\w*)' of '([A-Za-z_]\w*)' expects ([A-Za-z_]\w*)\b.*, got /.exec(s);
+    if (m) return { kind: 'type', name: m[2], inputs: [m[1]], type: m[3] };
+    m = /^'([A-Za-z_]\w*)' is missing required inputs?: ([A-Za-z_]\w*(?:, [A-Za-z_]\w*)*)/.exec(s);
+    if (m) return { kind: 'missing', name: m[1], inputs: m[2].split(', ') };
+    return null;
+}
+
+/** The elementary types behind a generic type of the compiler's functions (`ANY` and any other name: not here). */
+const ANY_TYPES = /** @type {Record<string, string[]>} */ ({
+    ANY_STRING: ['STRING', 'WSTRING'], ANY_REAL: ['REAL', 'LREAL'],
+    ANY_INT: ['SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT', 'ULINT'], ANY_BIT: ['BOOL', 'BYTE', 'WORD', 'DWORD', 'LWORD']
+});
+ANY_TYPES.ANY_NUM = [...ANY_TYPES.ANY_INT, ...ANY_TYPES.ANY_REAL];
+
+/**
+ * Whether a library parameter's type is one the compiler's parameter takes too, so that its error holds for both.
+ * @param {string} libraryType
+ * @param {string} compilerType As the message names it (`ANY_REAL`, `INT`).
+ * @returns {boolean}
+ */
+function sameTypeClass(libraryType, compilerType) {
+    const own = String(libraryType || '').trim().toUpperCase().replace(/\s*[([].*$/, '');
+    const expected = compilerType.toUpperCase();
+    if (expected === 'ANY_ELEMENTARY') return ELEMENTARY.has(own);
+    return own === expected || (ANY_TYPES[expected] || []).includes(own);
+}
+
+/**
+ * @typedef {Object} WrittenCall The arguments of a call, as its line writes them.
+ * @property {string[]} names Lower-cased, of a call with named arguments; empty for one without.
+ * @property {number} count
+ */
+
+/**
+ * The call a message is about, read from the source; null when there is any doubt about it. It is read only
+ * from one line that has no comment, string or pragma, where the function's name occurs once, whose closing
+ * parenthesis is on that line with no parenthesis or bracket between, and whose arguments are all named or
+ * all not; and only when the message's position is that of the call, or of the parameter it names.
+ * @param {string} text The unit the compiler checked.
+ * @param {{line?: number, column?: number}} at 1-based.
+ * @param {CallMessage} call
+ * @returns {WrittenCall|null}
+ */
+function writtenCall(text, at, call) {
+    const line = blankCommentsAndStrings(text).split('\n')[Number(at.line) - 1];
+    if (line === undefined || line !== text.split('\n')[Number(at.line) - 1]) return null;
+    if ((line.match(new RegExp(`\\b${call.name}\\b`, 'gi')) || []).length !== 1) return null;
+    const m = new RegExp(`(?<![.\\w])${call.name}\\s*\\(([^()[\\]]*)\\)`, 'i').exec(line);
+    if (!m) return null;
+    const from = Number(at.column) - 1;
+    const end = m.index + m[0].length;
+    if (call.kind === 'parameter' || call.kind === 'type') {
+        if (from <= m.index || from >= end) return null;
+        if (call.kind === 'parameter' && !new RegExp(`^${(call.inputs || [''])[0]}\\b`, 'i').test(line.slice(from))) return null;
+    } else if (from !== m.index) return null;
+    if (!m[1].trim()) return { names: [], count: 0 };
+    const parts = m[1].split(',').map(p => p.trim());
+    const names = parts.flatMap((p) => { const n = /^([A-Za-z_]\w*)\s*(?::=|=>)\s*[^\s:=][^:=]*$/.exec(p); return n ? [n[1].toLowerCase()] : []; });
+    if (names.length !== parts.length && (names.length > 0 || parts.some(p => !p || /[:=]/.test(p)))) return null;
+    return { names, count: parts.length };
+}
+
+/**
+ * Whether a library function's signature rules a call out: it leaves out an input known to have no default, it
+ * names a parameter the function does not have, or it has more arguments than the function has parameters.
+ * @param {WrittenCall} written
+ * @param {RawDecl} d
+ * @returns {boolean}
+ */
+function forbidsCall(written, d) {
+    const io = d.io || [];
+    const required = io.filter(p => p.scope === 'VAR_INPUT' && p.optional === false);
+    if (written.count > io.length) return true;
+    if (written.names.length === 0) return written.count < required.length;
+    return written.names.some(n => !io.some(p => p.name.toLowerCase() === n)) || required.some(p => !written.names.includes(p.name.toLowerCase()));
+}
+
+/**
+ * Whether a call the compiler refuses may be right for a library: the compiler checked it against a
+ * function of its own with the same name (`ROUND(x, 2)` of a library with `ROUND(fIn, nDigits)`), or against
+ * a declaration that could not say which inputs have a default. A mistake that the library's signature does
+ * not allow either is one in every case: what the message says of the call, and the call itself when it
+ * could be read. Whatever neither settles counts as allowed.
+ * @param {CallMessage} call
+ * @param {RawDecl[]} variants The functions of that name of the libraries the project references.
+ * @param {CompilerFunction|null} compiler The compiler's own function; null when the call was checked
+ *   against the library's declaration.
+ * @param {WrittenCall|null} written See writtenCall.
+ * @returns {boolean|'paired'} `paired`: only beside another error of that function that is dropped.
+ */
+function libraryAllowsCall(call, variants, compiler, written) {
+    /** @type {Array<boolean|'paired'>} */
+    const verdicts = variants.filter(d => d.kind === 'function').map((d) => {
+        const io = d.io || [];
+        const inputs = io.filter(p => p.scope === 'VAR_INPUT');
+        const find = (/** @type {string} */ name) => io.find(p => p.name.toLowerCase() === name.toLowerCase());
+        const [first] = call.inputs || [''];
+        if (!compiler) return call.kind === 'missing' && (call.inputs || []).every((n) => { const p = find(n); return !!p && p.optional !== false; });
+        if (written && forbidsCall(written, d)) return false;
+        const sameCount = inputs.length === compiler.inputs.length;
+        // An input whose default is not known may have one
+        const leftOut = (/** @type {string} */ name) => {
+            const p = find(name);
+            if (p) return p.optional !== false;
+            return sameCount ? 'paired' : true;
+        };
+        if (call.kind === 'count') {
+            const got = Number(call.got);
+            return got <= io.length && got >= inputs.filter(p => p.optional === false).length;
+        }
+        if (call.kind === 'parameter') return !!find(first);
+        if (call.kind === 'type') {
+            const index = compiler.inputs.findIndex(p => p.name.toUpperCase() === first.toUpperCase());
+            const p = find(first) || inputs[index];
+            return !!p && !sameTypeClass(p.type, String(call.type));
+        }
+        const all = (call.inputs || []).map(leftOut);
+        return all.includes(false) ? false : (all.includes('paired') ? 'paired' : true);
+    });
+    return verdicts.includes(true) ? true : verdicts.includes('paired') ? 'paired' : false;
 }
 
 /**
@@ -1450,10 +1718,14 @@ function bareLibraryName(name, o) {
  * lists can be partial) and only when the member's name is a known library name; a missing call parameter only on a function block whose
  * parameter list came from the `.tmc` alone; init arguments only when the FB_init they go to is a
  * library block's that nothing here gives, or has the input but no type for it could be declared; a
- * "got X" cascade (or init arguments of type X) only when X's own "undefined type" error was dropped.
+ * "got X" cascade (or init arguments of type X) only when X's own "undefined type" error was dropped; a
+ * name that several global lists declare only when every one is a library list this run declared; an error on
+ * a call only when the library's own signature may allow the call (`callVerdict`); an undeclared variable also when it
+ * is, in that file, a variable of a library block that a block of the project extends and that is not declared.
  * Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>,
- *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>}} o
+ *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>,
+ *   callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
  *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
  *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
  *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
@@ -1469,15 +1741,27 @@ function createLibraryFilter(o) {
             const dropped = new Set();
             const droppedTypes = new Set();
             const later = [];
+            /** @type {Set<string>} the functions, per file, that a call error was dropped for */
+            const droppedCalls = new Set();
+            /** @type {Array<{d: any, key: string}>} */
+            const paired = [];
             for (const d of diagnostics || []) {
                 if (!d || d.severity !== 'error') continue;
+                const call = o.callVerdict ? classifyCall(d.message) : null;
+                const verdict = call && o.callVerdict ? o.callVerdict(call, /** @type {any} */ (d)) : false;
+                if (call && verdict) {
+                    const key = `${/** @type {any} */ (d).file || ''}|${call.name.toLowerCase()}`;
+                    if (verdict === 'paired') paired.push({ d, key });
+                    else { dropped.add(d); droppedCalls.add(key); }
+                    continue;
+                }
                 const c = classifyMessage(d.message);
                 if (!c) continue;
                 if (c.kind === 'cascade') { later.push({ d, c }); continue; }
                 let drop = false;
                 if (c.kind === 'undeclared' || c.kind === 'undefined-type') {
                     const bare = bareLibraryName(c.name, o);
-                    drop = bare !== c.name || library(c.name);
+                    drop = bare !== c.name || library(c.name) || (!!o.inherited && o.inherited(String(/** @type {any} */ (d).file || ''), c.name));
                     if (drop && c.kind === 'undefined-type') droppedTypes.add(bare.toLowerCase());
                 }
                 else if (c.kind === 'member' || c.kind === 'internal') drop = o.owners.has(String(c.owner).toLowerCase()) && library(c.name);
@@ -1486,9 +1770,11 @@ function createLibraryFilter(o) {
                     const init = o.fbInitOf ? o.fbInitOf(String(c.owner)) : null;
                     drop = !!init && (!init.inputs || !c.input || init.inputs.has(c.input.toLowerCase()));
                 }
+                else if (c.kind === 'lists') drop = (c.owners || []).every(l => o.globalLists.has(l.toLowerCase()));
                 else if (c.kind === 'global') drop = o.globalLists.has(String(c.owner).toLowerCase()) && library(c.name);
                 if (drop) dropped.add(d);
             }
+            for (const { d, key } of paired) if (droppedCalls.has(key)) dropped.add(d);
             for (const { d, c } of later) if (droppedTypes.has(bareLibraryName(c.name, o).toLowerCase())) dropped.add(d);
             return dropped;
         }
@@ -1552,14 +1838,26 @@ function attributeUse(knowledge, c, o) {
  *   verify becomes severity `information` with a remedy in its message — unless strict mode is on, or
  *   an unknown namespace head is proved wrong with complete evidence (R30 C). Mutates the given
  *   diagnostics and returns them; an information entry is counted as neither error nor warning.
- * @property {(diagnostics: Array<{message: string}>) => Array<{name: string, library: string}>} undeclaredUses
- *   The library symbols behind the errors the filter dropped (cascades left out), in the library's
+ * @property {(diagnostics: Array<{severity: string, message: string}>) => Array<{name: string, library: string}>} undeclaredUses
+ *   The library symbols behind the errors the filter drops of these (cascades left out), in the library's
  *   own spelling, with their library. A member is named through its owner (`FB_X.nVar`), and
  *   attributed through it: a member reported without an owner (a derived block using an inherited
  *   variable) is looked up among the library function blocks and lists.
  * @property {{declared: number, skippedCompiler: number, skippedUser: number, unresolved: number,
- *   qualifiers: number, knownNames: number, gatherMs: number, ms: number}} stats
+ *   ambiguous: number, qualifiers: number, knownNames: number, gatherMs: number, ms: number}} stats
  */
+
+/**
+ * What a map by input name holds for the file a diagnostic names: the compiler echoes the path it was given,
+ * so a `./` or a directory before the name is accepted.
+ * @template T
+ * @param {Map<string, T>} byName
+ * @param {string} file
+ * @returns {T|undefined}
+ */
+function ofFile(byName, file) {
+    return byName.get(file) || byName.get(path.basename(String(file || '').replace(/\\/g, '/')));
+}
 
 /**
  * Prepares the library side of one check. Reads the local sources, writes nothing.
@@ -1586,12 +1884,14 @@ function prepareLibraryCheck(o) {
         return { ...input, unit: { ...input.unit, stText: stripped.text, lines } };
     });
     const compilerNames = compilerProvidedNames(o.compilerPath);
+    const ambiguous = ambiguousNames(knowledge.callables);
     const set = buildDeclarations(knowledge, {
-        texts: inputs.map(i => i.unit.stText), userNames, compilerNames, compilerTypes: compilerProvidedTypeNames(o.compilerPath)
+        texts: inputs.map(i => i.unit.stText), userNames, compilerNames, ambiguous, compilerTypes: compilerProvidedTypeNames(o.compilerPath)
     });
     const libraryOf = knowledge.libraryOf || (() => '');
     const spellingOf = knowledge.spellingOf || ((/** @type {string} */ n) => n);
-    const declaredSymbols = [...set.declared].map(key => /** @type {RawDecl} */ (knowledge.decls.get(key)))
+    // OTCID, which no library declares, is in `declared` but not in `decls`
+    const declaredSymbols = [...set.declared].flatMap(key => knowledge.decls.get(key) || [])
         .map(d => ({ name: d.name, kind: d.kind, library: libraryOf(d.name) }))
         .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
     /** @type {Map<string, {name: string, library: string}>} */
@@ -1603,8 +1903,39 @@ function prepareLibraryCheck(o) {
         if (!substitutes.has(upper)) substitutes.set(upper, { name: q.name, library: libraryOf(q.namespace) });
     }
     const userBlocks = collectUserBlocks(inputs);
-    const fbInitOf = (/** @type {string} */ owner) => libraryFbInit(owner, { decls: knowledge.decls, knownNames: knowledge.knownNames, userNames, userBlocks });
-    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf,
+    const fbInitOf = (/** @type {string} */ owner) => libraryFbInit(owner, { decls: knowledge.decls, knownNames: knowledge.knownNames, userNames, userBlocks, ambiguous });
+    const compilerFunctions = readCompilerManifests(o.compilerPath).functions;
+    const unitTexts = new Map(inputs.map(i => [i.name, i.unit.stText]));
+    /** Whether an error on a call may be the library function's of that name (see libraryAllowsCall). */
+    const callVerdict = (/** @type {CallMessage} */ call, /** @type {{file?: string|null, line?: number, column?: number}} */ at) => {
+        const key = call.name.toLowerCase();
+        if (userNames.has(key)) return false;
+        const variants = (knowledge.callables || new Map()).get(key) || [];
+        if (set.declared.has(key)) {
+            const d = knowledge.decls.get(key);
+            return libraryAllowsCall(call, variants.length > 0 || !d ? variants : [d], null, null);
+        }
+        const compiler = compilerFunctions.get(key.toUpperCase()) || (isConversionName(key.toUpperCase()) ? { inputs: [{ name: 'IN', type: 'ANY' }] } : null);
+        if (!compiler || variants.length === 0) return false;
+        const text = ofFile(unitTexts, String(at.file || ''));
+        return libraryAllowsCall(call, variants, compiler, text === undefined ? null : writtenCall(text, at, call));
+    };
+    /** @type {Map<string, Set<string>>} the compiler's file name → what its blocks inherit from library blocks two libraries declare */
+    const inheritedNames = new Map();
+    for (const input of inputs) {
+        const names = new Set();
+        for (const block of collectUserBlocks([input]).values()) {
+            let base = block.base;
+            for (let guard = 0; guard < 32 && userBlocks.has(base); guard++) base = /** @type {{base: string}} */ (userBlocks.get(base)).base;
+            if (!ambiguous.has(base) || userNames.has(base) || compilerNames.has(base.toUpperCase())) continue;
+            const d = knowledge.decls.get(base);
+            const lists = [...((knowledge.callables || new Map()).get(base) || []).map((/** @type {RawDecl} */ x) => x.io), ...(d ? [d.locals, d.properties] : [])];
+            for (const m of lists.flatMap(l => l || [])) names.add(m.name.toLowerCase());
+        }
+        if (names.size > 0) inheritedNames.set(input.name, names);
+    }
+    const inherited = (/** @type {string} */ file, /** @type {string} */ name) => (ofFile(inheritedNames, file) || EMPTY_NAMES).has(name.toLowerCase());
+    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited,
         namespaces: new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]) };
     const filter = createLibraryFilter(filters);
     // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
@@ -1734,11 +2065,18 @@ function prepareLibraryCheck(o) {
         }
         return diagnostics;
     };
-    const undeclaredUses = (/** @type {Array<{message: string}>} */ diagnostics) => {
+    const undeclaredUses = (/** @type {Array<{severity: string, message: string}>} */ diagnostics) => {
         /** @type {Map<string, {name: string, library: string}>} */
         const out = new Map();
-        for (const d of diagnostics || []) {
-            let c = classifyMessage(d && d.message);
+        // The filter decides again, over the same errors: one it keeps is not a library symbol's
+        for (const d of filter.select(diagnostics)) {
+            const call = classifyCall(d.message);
+            if (call && callVerdict(call, d)) {
+                const name = spellingOf(call.name);
+                out.set(name.toLowerCase(), { name, library: libraryOf(name) });
+                continue;
+            }
+            let c = classifyMessage(d.message);
             if (!c || c.kind === 'cascade') continue;
             // The summary names the bare library symbol, as the filter does (a qualifier the stripper missed).
             const bare = bareLibraryName(c.name, filters);
@@ -1777,6 +2115,7 @@ module.exports = {
     buildDeclarations,
     renderDeclaration,
     classifyMessage,
+    classifyCall,
     createLibraryFilter,
     prepareLibraryCheck
 };
