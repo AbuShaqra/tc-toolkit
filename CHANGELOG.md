@@ -37,6 +37,8 @@
 - **Compiler defines from the System Manager configuration.** Build Project also reads the solution's
   `_Config/PLC/*.xti`: the active `CompilerDefines`, the active variant's defines and, when *Implicit* is
   enabled, the variant and group names.
+- **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
+  declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
 - **A newer bundled compiler.** The `twincat3` profile grows from 32 to 55 features, among them omitted named
   arguments, trailing commas in calls and enums, short-circuit boolean operators, statement labels, `S=`/`R=`
   assignments, integer operations on enums, arrays of arrays, arguments on ACTION calls and
