@@ -162,6 +162,7 @@ function registerTestCommands(context, options = {}) {
                 : [...fileItems.entries()];
             const config = vscode.workspace.getConfiguration('tcToolkit.compiler');
             const testConfig = vscode.workspace.getConfiguration('tcToolkit.tests');
+            const librariesConfig = vscode.workspace.getConfiguration('tcToolkit.libraries');
             if (testConfig.get('enabled') === false) return;
             const timeoutMs = Math.max(1000, Number(testConfig.get('timeoutMs', 120000)) || 120000);
             const configured = String(config.get('path', '') || '');
@@ -226,7 +227,11 @@ function registerTestCommands(context, options = {}) {
                         timeoutMs,
                         libraryStubs: {
                             mode: String(testConfig.get('libraryStubs', 'download') || 'download'),
-                            folder: String(testConfig.get('libraryStubsFolder', '') || '')
+                            folder: String(testConfig.get('libraryStubsFolder', '') || ''),
+                            localStubs: {
+                                managedLibrariesPath: String(librariesConfig.get('managedLibrariesPath', '') || ''),
+                                repositoryFolders: librariesConfig.get('repositoryFolders', [])
+                            }
                         },
                         ...(options.stubDownloadStatus ? { stubProgressScope: () => options.stubDownloadStatus.scope() } : {})
                     });

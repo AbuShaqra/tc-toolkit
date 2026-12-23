@@ -452,6 +452,7 @@ async function stubPacksFor(names, options = {}) {
                 onBuild: (built) => notify({ phase: 'local', name: built })
             });
             if (res.ok) local = { name: path.basename(res.file, '.stlib'), dir: path.dirname(res.file), file: res.file };
+            else if (res.note) notes.push(`Library stubs: local stub for ${local.name} is out of date and was not made again (${res.note}).`);
         }
         if (!local && options.localStubs && typeof options.localStubs === 'object') {
             const res = await ensureLocalStub(ref, {
