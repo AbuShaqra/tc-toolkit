@@ -561,7 +561,12 @@ function assert(cond, msg) {
         const holderDecl = '\tstHolder : ST_SynHolder;\r\n\tfbResults : FB_SynResults;\r\n\tnByte : BYTE;\r\n\tpByte : POINTER TO BYTE;\r\n\tppByte : POINTER TO POINTER TO BYTE;\r\n\tpName : POINTER TO STRING(80);';
         clean(await libRun(holderDecl, 'pByte := ADR(nByte);\r\nstHolder.p1 := pByte;\r\nppByte := stHolder.pp;\r\nstHolder.pp := ADR(pByte);\r\npByte := stHolder.pp^;\r\nstHolder.nRange := 7;\r\nstHolder.nHex := 5;\r\n'
             + 'stHolder.idObject := 16#01010010;\r\npName := fbResults.pName;\r\nnSum := fbResults.GetRef();\r\nnSum := fbResults.GetRange();', holder), 0, 'pointer levels, subranges, OTCID and initial values of the .tmc compile');
-        reports(await libRun(holderDecl, 'stHolder.pp := 5;', holder), /not an address/, 'a wrong value for a pointer to a pointer');
+        // An integer is taken as an address, with a warning, as TwinCAT does (integer_into_pointer); a REAL is not
+        reports(await libRun(holderDecl, 'stHolder.pp := 1.5;', holder), /not an address/, 'a wrong value for a pointer to a pointer');
+        const intoPointer = await libRun(holderDecl, 'stHolder.pp := 5;', holder);
+        clean(intoPointer, 0, 'an integer stored into a pointer is accepted');
+        assert([...intoPointer.result.diagnostics, ...intoPointer.result.general].some((d) => d.severity === 'warning' && /stored as an address/.test(d.message)),
+            'LIB: an integer stored into a pointer is a warning');
 
         const list = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynMore</Name><SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize></SubItem></DataType>') };
         clean(await libRun('', 'fDist := GVL_SynMore.cSynGain;', list), 1, 'a name that two library lists declare is filtered');

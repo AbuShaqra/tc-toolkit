@@ -48,6 +48,22 @@ T* iec_new_array(std::size_t count) {
     return arr;
 }
 
+/** As iec_new, then runs `init` (the start-up FB_init calls) on the object. */
+template<typename T, typename Init>
+T* iec_new(Init init) {
+    T* object = iec_new<T>();
+    if (object) init(*object);
+    return object;
+}
+
+/** As iec_new_array, then runs `init` on each element. */
+template<typename T, typename Init>
+T* iec_new_array(std::size_t count, Init init) {
+    T* arr = iec_new_array<T>(count);
+    for (std::size_t i = 0; arr && i < count; ++i) init(arr[i]);
+    return arr;
+}
+
 /**
  * Deallocate a single object. Sets pointer to nullptr after freeing.
  * Safe to call with nullptr (no-op).

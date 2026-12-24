@@ -150,7 +150,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <span>Updated <b>2026-12-24</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
-        <span>Next <b>R33</b></span>
+        <span>Next <b>none scheduled</b></span>
         <span>Publish date <b>Nov 17</b></span>
         <span>Lanes <b>2</b> (toolkit · STruC++ fork)</span>
       </div>
@@ -1079,7 +1079,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
 
     <details class="card" id="r33">
       <summary>
-        <div class="card-top"><span>#37</span><span class="id">R33</span><span class="pill progress">In progress</span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="card-top"><span>#37</span><span class="id">R33</span><span class="pill done">Done · Dec 24</span><span class="chev" aria-hidden="true">›</span></div>
         <div class="card-title">Global-type stub packs</div>
         <div class="card-foot"><span>~0.5 d (my sizing)</span><span>Dec 15</span></div>
       </summary>
@@ -1243,7 +1243,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     <details class="card" id="done">
       <summary>
         <div class="card-top"><span>Done</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Finished items · compiler pin 51b76e7, compiler pin 084b4177, compiler pin 76bae40, S22, S21, R32, R31, R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
+        <div class="card-title">Finished items · compiler pin 39b9762, compiler pin 51b76e7, compiler pin 084b4177, compiler pin 76bae40, S22, S21, R32, R31, R30, R29, stub packs 0.6.0, compiler pin 58500a6, R28, R27, R26, R25, R24, TwinCAT-only stub index, repo rename, R23, R22, compiler pin 95fa9e7, R21, compiler pin 22c26b0, R20, compiler pin 8fccf71, R18, R19, compiler pin 0ca7eec, R17, R16, v0.11.0 (R15 and more), R14, R13, R12, R3.5, R3.3–R9, R3.2, R2, R4, R3.1, R5, R1 · fork S20, #265, R18 prerequisites, S19, S18, S17, S16, S15, S14, S13, S7, release N (S6), M (S10, S5), L (S4), E–K (S3b, S11), F (S9), S3a, S2, S1</div>
       </summary>
       <div class="body">
         <div class="block wide settled"><h4>A name two library lists share · Dec 24 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/190">PR #190</a></h4><p>A plain <code>PI</code> is checked as Tc2_System's when the other list is a system library's or VisuElemMeter's <code>CommonConstants</code>.</p></div>
@@ -1253,6 +1253,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <div class="block wide settled"><h4>Docs, site and changelog for 0.14.0 · Dec 23 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/183">PR #183</a></h4><p>The next release is 0.14.0; changelog section, guide, README and landing page brought up to date; merged to <code>main</code> (#184, #185) so the site is live.</p></div>
         <div class="block wide settled"><h4>Event Logger names in Build Project · Dec 23 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/182">PR #182</a></h4><p><code>TC_EVENTS</code> and <code>TC_EVENT_CLASSES</code> are declared from the project's event classes.</p></div>
         <div class="block wide settled"><h4>Local stubs for a project's own blocks · Dec 23 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/181">PR #181</a></h4><p>Local stubs carry what a project's blocks use of a library, and are rebuilt when a pack changes.</p></div>
+        <div class="block wide settled"><h4>Compiler pinned at fork 39b9762 · Dec 24</h4><p>63 commits after <code>51b76e7</code> (fork #575-#637), no patch. Every TwinCAT difference from IEC now has a feature switch, so the <code>twincat3</code> profile grows from 55 to 84 ids (all of the fork's TwinCAT set except <code>qualified_only_attribute</code>). With it: <code>.stlib</code> format 4 (a STRUCT with BIT members) is read; an integer stored into a pointer is a warning as in TwinCAT; an error in a block no PROGRAM uses is a warning; a local stub drops a declaration whose type names an unknown namespace. Full suite 176/176.</p></div>
         <div class="block wide settled"><h4>Compiler pinned at fork 51b76e7 · Dec 22 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/180">PR #180</a></h4><p>16 commits after <code>084b4177</code> (fork #559-#574): qualified-only enums/GVLs, enum bitwise ops and earlier-member values, derived-to-base STRUCT copies, interface FB initializers, <code>PROPERTY</code> returning <code>REFERENCE TO ARRAY</code>, call-result reference member access, <code>var_in_out_constant</code>, integer-into-<code>POINTER TO</code> and cross-enum assignment refusals, omitted named outputs, <code>;;</code> parse error and more. TwinCAT profile 55 feature ids (<code>qualified_only_attribute</code> off until the fork fixes method calls through a qualified-only GVL member); version 0.15.0; clean worktree 175/175 FULL; VSIX rebuilt and force-installed.</p></div>
         <div class="block wide settled"><h4>Compiler pinned at fork 084b4177 · Dec 21 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/177">PR #177</a></h4><p>Multi-library compilation and shared declarations (fork #546-#558), TwinCAT compatibility fixes, and the <code>default_var_external_access</code> feature (TwinCAT profile 54 feature ids); version 0.15.0; clean worktree 174/174 FULL; VSIX rebuilt and installed.</p></div>
         <div class="block wide settled"><h4>Compiler pinned at fork 76bae40 · Dec 20 · <a href="https://github.com/AbuShaqra/tc-toolkit/pull/175">PR #175</a></h4><p>S21 items 107-167 and S22 items 1-6, the dialect feature registry (53 TwinCAT feature ids) and the TwinCAT backup profile; the local library-order patch dropped. <code>tcToolkit.tests.timeoutMs</code> default 30 s -> 120 s; version 0.14.0; independent review and recheck clean.</p></div>
@@ -1383,7 +1384,7 @@ var PLAN = [
   { lane: 'TC Toolkit',     num: 34, id: 'R30', card: 'r30', name: 'TwinCAT type system', est: '~1.5 d (my sizing)', start: '2026-12-16', end: '2026-12-17', status: 'done', actualStart: '2026-12-15T15:47:45Z', actualEnd: '2026-12-15T17:42:15Z' },
   { lane: 'TC Toolkit',     num: 35, id: 'R31', card: 'r31', name: 'R30 follow-ups', est: '~0.25 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T18:03:17Z', actualEnd: '2026-12-15T19:34:41Z' },
   { lane: 'TC Toolkit',     num: 36, id: 'R32', card: 'r32', name: 'Refresh after definitions', est: '~0.1 d (my sizing)', start: '2026-12-15', end: '2026-12-15', status: 'done', actualStart: '2026-12-15T19:44:48Z', actualEnd: '2026-12-15T19:58:30Z' },
-  { lane: 'TC Toolkit',     num: 37, id: 'R33', card: 'r33', name: 'Global-type stub packs', est: '~0.5 d (my sizing)', start: '2026-12-15', end: '2026-12-16', status: 'progress', actualStart: '2026-12-15T22:37:04Z' },
+  { lane: 'TC Toolkit',     num: 37, id: 'R33', card: 'r33', name: 'Global-type stub packs', est: '~0.5 d (my sizing)', start: '2026-12-15', end: '2026-12-16', status: 'done', actualStart: '2026-12-15T22:37:04Z', actualEnd: '2026-12-24T16:00:00Z' },
   { lane: 'TC Toolkit',     num: 38, id: 'R34', card: 'r34', name: 'Defines from _Config/PLC/*.xti', est: '~0.5 d (my sizing)', start: '2026-12-21', end: '2026-12-22', status: 'done', actualStart: '2026-12-21T22:40:00Z', actualEnd: '2026-12-21T23:20:00Z' },
   { lane: 'TC Toolkit',     num: 39, id: 'R35', card: 'r35', name: 'Missing hasvalue define hint', est: '~0.25 d (my sizing)', start: '2026-12-21', end: '2026-12-22', status: 'done', actualStart: '2026-12-21T23:20:00Z', actualEnd: '2026-12-21T23:30:00Z' },
   { lane: 'STruC++ fork',   num: 1, id: 'S2',   card: 's2',   name: 'Fork compiler gaps',     est: '27.5 d → ~11.2 h', start: '2026-11-09', end: '2026-11-09', status: 'done', actualStart: '2026-11-09T12:04:17Z', actualEnd: '2026-11-09T23:16:55Z' },

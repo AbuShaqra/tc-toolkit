@@ -106,12 +106,20 @@ const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_d
     'property_header_semicolon', 'trailing_enum_commas', 'set_reset_assignments', 'enum_integer_ops',
     'memory_builtins', 'library_inout_arguments', 'reference_property_writes', 'generic_inputs',
     'array_of_arrays', 'void_call_results', 'action_arguments', 'char_integer_compare', 'fb_input_read',
-    'default_var_external_access', 'var_in_out_constant'];
-// qualified_only_attribute is a default-set feature in 51b76e7 but stays OUT of the toolkit profile on purpose:
-// the fork honors it on VAR_GLOBAL yet reports a method call through a qualified member (GVL.f.M()) as
-// Undeclared variable 'GVL.f', which breaks the sample. Re-enable it when the fork fixes that (see HANDOFF Backlog).
+    'default_var_external_access', 'var_in_out_constant',
+    // Fork 39b9762: every TwinCAT difference from IEC has a feature switch, so the profile lists these too.
+    'enum_conversions', 'constant_addresses', 'global_scope_operator', 'repeated_semicolons',
+    'case_else_anywhere', 'repeated_named_args', 'integer_into_pointer', 'mixed_pointer_selection',
+    'unused_declarations', 'bit_variables', 'differing_signatures', 'accessor_parameters',
+    'string_reference_lengths', 'literal_references', 'reference_zero', 'null_as_number', 'unsigned_not',
+    'signed_negation', 'inline_subranges', 'inline_enum_elements', 'string_byte_index', 'sizeof_bounds',
+    'string_length_expressions', 'same_width_comparison', 'unsigned_abs', 'action_override', 'enum_as_number',
+    'var_stat', 'strict_enumerations'];
+// qualified_only_attribute stays OUT of the toolkit profile: at 51b76e7 the fork reported a method call through a
+// qualified member (GVL.f.M()) as Undeclared variable 'GVL.f', which broke the sample. At 39b9762 the sample compiles
+// with it, but turning it on also changes what the library declarations must write, so it waits for its own change.
 assert(!profile.features.includes('qualified_only_attribute'),
-    'qualified_only_attribute stays out until the fork handles method calls through a qualified GVL member');
+    'qualified_only_attribute stays out until the library declarations write the mark for lists');
 const absent = PINNED_FEATURES.filter(f => !profile.features.includes(f));
 assert(absent.length === 0, `the TwinCAT profile lists the vendor forms TwinCAT accepts (missing: ${absent.join(', ') || 'none'})`);
 // The bundle itself resolves the profile: an unknown feature id would stop every compile.

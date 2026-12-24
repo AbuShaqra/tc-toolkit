@@ -188,6 +188,13 @@ public:
         return IEC_Ptr(bytes(-static_cast<std::ptrdiff_t>(n.get())));
     }
 
+    /** The bytes between two addresses. */
+    template<typename U>
+    std::uint64_t operator-(const IEC_Ptr<U>& other) const noexcept {
+        return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr_)
+            - reinterpret_cast<std::uintptr_t>(other.get_void()));
+    }
+
     template<typename N, std::enable_if_t<std::is_arithmetic<N>::value, int> = 0>
     IEC_Ptr& operator+=(N n) noexcept {
         ptr_ = bytes(static_cast<std::ptrdiff_t>(n));
@@ -286,7 +293,11 @@ public:
         return reinterpret_cast<uintptr_t>(ptr_) != static_cast<uintptr_t>(other.get());
     }
 
-    // Ordering against a computed integer (`FOR p := ADR(x) TO n + 1`)
+    // Comparison with a constant or computed integer (`p = 5`, `FOR p := ADR(x) TO n + 1`)
+    template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
+    bool operator==(N n) const noexcept { return to_addr() == static_cast<uintptr_t>(n); }
+    template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
+    bool operator!=(N n) const noexcept { return to_addr() != static_cast<uintptr_t>(n); }
     template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
     bool operator<(N n) const noexcept { return to_addr() < static_cast<uintptr_t>(n); }
     template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>

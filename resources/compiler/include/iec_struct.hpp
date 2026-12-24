@@ -16,6 +16,9 @@
 
 #include "iec_var.hpp"
 #include "iec_union.hpp"
+#include <cstddef>
+#include <memory>
+#include <new>
 #include <utility>
 
 namespace strucpp {
@@ -56,6 +59,35 @@ inline T iec_struct_init(Setter&& setter) {
     T value{};
     setter(value);
     return value;
+}
+
+/**
+ * Build `target` anew and run `setter` on it where it stands, so an address
+ * the setter keeps stays that of the variable.
+ */
+template <typename T, typename Setter>
+inline void iec_init_at(T& target, Setter&& setter) {
+    target.~T();
+    ::new (static_cast<void*>(std::addressof(target))) T();
+    setter(target);
+}
+
+/** Element `i` of an array in storage order, or by one 0-based index per dimension. */
+template <typename A>
+inline auto& iec_array_at(A& a, size_t i) { return a.data()[i]; }
+template <typename A>
+inline auto iec_array_at(A& a, size_t i, size_t j) -> decltype((void)A::cols, (a.data()[i])) {
+    return a.data()[i * A::cols + j];
+}
+template <typename A>
+inline auto iec_array_at(A& a, size_t i, size_t j, size_t k) -> decltype((void)A::dim3, (a.data()[i])) {
+    return a.data()[(i * A::dim2 + j) * A::dim3 + k];
+}
+
+/** `setter` on each element of an array from number `from` on. */
+template <typename A, typename Setter>
+inline void iec_each_from(A& a, size_t from, Setter&& setter) {
+    for (auto it = a.begin() + static_cast<std::ptrdiff_t>(from); it < a.end(); ++it) setter(*it);
 }
 
 /**

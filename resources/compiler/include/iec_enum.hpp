@@ -224,6 +224,12 @@ template<typename A, typename B>
 using iec_same_enum_t = typename std::enable_if<
     std::is_same<typename iec_enum_of<A>::type, typename iec_enum_of<B>::type>::value,
     typename iec_enum_of<A>::type>::type;
+/** True for two values or variables of one enumeration. */
+template<typename A, typename B, typename = void> struct iec_one_enum : std::false_type {};
+template<typename A, typename B>
+struct iec_one_enum<A, B, typename std::enable_if<
+    std::is_same<typename iec_enum_of<A>::type, typename iec_enum_of<B>::type>::value>::type>
+    : std::true_type {};
 }  // namespace detail
 
 /**

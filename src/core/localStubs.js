@@ -596,6 +596,8 @@ function missingNames(detail, records) {
         if (last && !own.has(last)) out.add(last);
         else if (last && m[1].includes('.')) out.add(m[1].toUpperCase());
     }
+    // A type qualified with a namespace no pack on the path has (`SysLib.SysTypes.T_Handle`)
+    for (const m of String(detail || '').matchAll(/No library has the namespace '([^']+)'/gi)) out.add(m[1].toUpperCase());
     return out;
 }
 

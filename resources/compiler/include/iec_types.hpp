@@ -70,6 +70,12 @@
 
 namespace strucpp {
 
+/**
+ * A defaulted parameter that tells apart METHODs and property getters of one
+ * name and other result types, which C++ does not overload.
+ */
+template <typename T> struct own_type {};
+
 // =============================================================================
 // Elementary Types - Bit Strings
 // =============================================================================
