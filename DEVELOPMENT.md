@@ -2206,7 +2206,9 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   The cached stub packs (`core/stubPackDecls.js`) come last: `applyPackDeclarations` adds what no other source has and
   never replaces, as a pack may be of another version; an error about something a pack's symbol lacks is dropped.
   Nor is an error reported that rests on what only a pack says (`packDoubt`: a method's parameters, a missing accessor,
-  a constant), unless the project declares that member, in-out or constant itself. A type two referenced packs give
+  a constant), or on a block's in-out of which no source says whether it is `CONSTANT`, unless the project declares that
+  member, in-out or constant itself. The `.tmc` and the dump never say it: a function's or method's is then written
+  `VAR_IN_OUT CONSTANT`, which takes a variable too, except a function's POINTER (a pointer to another type stays an error). A type two referenced packs give
   differently is not declared (`joinTypes`). Where a plain name means one of the project's enumeration values, a library's
   value or variable of that name goes, or needs its type's or list's name (`besideUserValues`).
   Parameters are written in the library's order, as positional arguments go by it. A list whose name the project or
@@ -2426,10 +2428,12 @@ except `qualified_only_attribute`, added right after it once the library declara
 the `.tmc` marks (85 ids); `.stlib`
 format 4 for a STRUCT with BIT members; an integer stored into a pointer is a warning; an error in a block no PROGRAM
 uses is a warning (`unused_declarations`); a three-part type name is read, so a local stub's unknown namespace is
-reported as "No library has the namespace"), and `a3c928f7` (2026-12-24; one commit after it, fork #638, no patch: 17 more
+reported as "No library has the namespace"), `a3c928f7` (2026-12-24; one commit after it, fork #638, no patch: 17 more
 TwinCAT switches, so the profile lists all 102 ids of the fork's own TwinCAT profile; `.stlib` format 5, C++ names a pack
 renamed; a UNION with a STRUCT of another library builds with packs compiled as a group; a library's own name qualifies its
-types; mixed signed and unsigned arithmetic follows TwinCAT's machine code).
+types; mixed signed and unsigned arithmetic follows TwinCAT's machine code), and `a6a45a34` (2026-12-24;
+fork #639-#641, no patch: calls on the result of a block's own PROPERTY build in g++, a check with many libraries takes half
+the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY).
 
 ### C++ generation and the g++ build (roadmap R13)
 

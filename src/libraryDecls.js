@@ -1970,7 +1970,8 @@ function renderDeclaration(d, c) {
         return out;
     };
     if (d.kind === 'function') {
-        const io = d.io || [];
+        // A pointer to another type is an error for a plain in-out only
+        const io = (d.io || []).map(r => (/^POINTER TO /i.test(r.type) ? { ...r, anyConstant: false } : r));
         lines.push(`FUNCTION ${d.name} : ${c.typeText(d.returnType || '', 'result')}`,
             ...parameters(io), 'END_FUNCTION');
     } else if (d.kind === 'fb') {
