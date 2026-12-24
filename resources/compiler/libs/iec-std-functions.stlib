@@ -705,9 +705,6 @@
             "direction": "input"
           }
         ],
-        "variadic": {
-          "minArgs": 2
-        },
         "category": "Comparison"
       },
       {

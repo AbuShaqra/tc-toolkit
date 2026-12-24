@@ -689,12 +689,31 @@ function assert(cond, msg) {
             assert(run.result.warnings === 0, `LIB: with no warning (${run.result.warnings})`);
         }
 
+        // PI in Tc2_System and in a visualization library's CommonConstants, whose reference is a system library's or not
+        for (const system of [true, false]) {
+            const visuList = (/** @type {string} */ title, /** @type {string} */ name) => `<Library><LibraryName>${title}</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor><TypeSignatures><TypeSignature type="VarGlobal"><Name>${name}</Name><Constants><Constant><Name>PI</Name><DataType>LREAL</DataType></Constant></Constants></TypeSignature></TypeSignatures></Library>`;
+            const p = synth({ ...editMain('\tfPi : LREAL;', 'fPi := PI * 2.0;'), references: [['Tc2_System', 'Tc2_System'], ['Syn Visu', 'SynVisu']],
+                signatures: (/** @type {string} */ xml) => xml.replace('</LibrarySignatures>', visuList('Tc2_System', 'Global_Variables') + visuList('Syn Visu', 'CommonConstants') + '</LibrarySignatures>') });
+            try {
+                const plcproj = path.join(p.projectDir, 'SynProj_PLC.plcproj');
+                if (system) fs.writeFileSync(plcproj, fs.readFileSync(plcproj, 'utf8').replace('<Namespace>SynVisu</Namespace>', '$&\n      <SystemLibrary>true</SystemLibrary>'));
+                const run = await checkFiles(p.files, null, { projectDir: p.projectDir, roots: [p.ws] });
+                const extra = run.result.filteredLibraryDiagnostics - ok.result.filteredLibraryDiagnostics;
+                assert(run.result.status === 'done' && run.result.errors === 0 && extra === (system ? 0 : 1),
+                    `LIB: PI in Tc2_System and in a visualization library's CommonConstants, ${system ? 'a system library: it is checked, not ambiguous' : 'an ordinary library: the ambiguity is filtered'} (${run.result.errors} error(s), ${extra} filtered)`);
+            } finally { p.cleanup(); }
+        }
+
         const rounds = { signatures: before1('F_SynAdd', libFn('ROUND', [['fIn', 'REAL'], ['nDigits', 'INT']], 'REAL') + libFn('DAY_OF_WEEK', [['dtIn', 'DATE']], 'INT')) };
         clean(await libRun('\tfR : REAL;\r\n\tnDay : INT;', 'fR := ROUND(fR, 2);\r\nfR := ROUND(fIn := fR, nDigits := 2);\r\nfR := SynMotion.ROUND(fR, 2);\r\nnDay := DAY_OF_WEEK(dtIn := D#2020-1-1);', rounds), 5,
             'calls of a library function named like one of the compiler\'s are filtered');
         reports(await libRun('\tfR : REAL;', 'fR := ROUND(fR, 2, 3);', rounds), /'ROUND' requires 1/, 'a call that fits neither');
         const marked = { signatures: (/** @type {string} */ xml) => rounds.signatures(xml).replace(/<TypeSignatures>/g, '<TcToolkitDefaults/>$&') };
         clean(await libRun('\tfR : REAL;', 'fR := ROUND(fIn := fR, nDigits := 2);\r\nfR := ROUND(\r\n\tfIn := fR,\r\n\tnDigits := 2);\r\nfR := ROUND(fIn := ABS(fR), nDigits := 2);\r\nfR := ROUND(fR, 2);\r\nfR := ROUND(ROUND(fR, 1), 2);', marked), 9, 'right calls stay filtered when the defaults are known, over several lines and with a call inside too');
+        // OSCAT's ROUND(in, N): the second input is one the compiler's own function does not have
+        const roundN = { signatures: before1('F_SynAdd', libFn('ROUND', [['in', 'REAL'], ['N', 'INT']], 'REAL')) };
+        clean(await libRun('\tfR : REAL;', 'fR := ROUND(in := fR, N := 2);\r\nfR := ROUND(fR, N := 2);\r\nfR := ROUND(fR, 2);', roundN), 3, 'ROUND with its named input N is accepted');
+        reports(await libRun('\tfR : REAL;', 'fR := ROUND(in := fR, N := 2);'), /'ROUND'/, 'the same without the library');
         reports(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', marked), /'ROUND' has no parameter named 'NDIGITS'/, 'a call that leaves out an input the library function requires');
         clean(await libRun('\tfR : REAL;', 'fR := ROUND(\r\n\tnDigits := 2);', marked), 1, 'the same over two lines, which is not read, is filtered');
         clean(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', rounds), 1, 'the same while the defaults are not known is filtered');

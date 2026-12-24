@@ -49,7 +49,7 @@ const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
 const { defaultCacheDir, packFolder } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
 const { projectArchiveDeclarations } = require('./core/libraryArchiveDecls');
-const { plainLiteral, literalFits, integerText } = require('./core/stLiterals');
+const { plainLiteral, literalFits, integerInType, integerText } = require('./core/stLiterals');
 const { collectPlcProjFiles, readLibraryReferences } = require('./lsp/plcprojRefs');
 const { blockCommentEnd } = require('./stComments');
 const { parseEventClasses, systemProjectsOf, eventDeclarations } = require('./projectEvents');
@@ -1740,7 +1740,7 @@ function renderDeclaration(d, c) {
             ...members.map(m => row(d.union ? { ...m, value: '' } : m)), `END_${word}`, 'END_TYPE');
     } else if (d.kind === 'enum') {
         const base = String(d.baseType || '').trim().toUpperCase();
-        const values = (d.values || []).filter(v => writable(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${v.value}` : v.name));
+        const values = (d.values || []).filter(v => writable(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${integerInType(v.value, base)}` : v.name));
         if (values.length === 0) return '';
         if (d.qualifiedOnly) lines.push("{attribute 'qualified_only'}");
         lines.push(`TYPE ${d.name} :`, `(${values.join(', ')})${ENUM_BASES.has(base) ? ` ${base}` : ''};`, 'END_TYPE');
@@ -1783,7 +1783,7 @@ function classifyMessage(message) {
     if (m) return { kind: 'internal', name: m[1], owner: m[2] };
     m = /'([^']+)' has no (?:member|method) '([^']+)'/.exec(s);
     if (m) return { kind: 'member', name: m[2], owner: m[1] };
-    m = /^FUNCTION_BLOCK '[^']+' implements '(?<itf>[^']+)' but (?:does not provide (?:method|property) |its property )'(?<member>[^']+)'/.exec(s)
+    m = /^FUNCTION_BLOCK '[^']+' implements '(?<itf>[^']+)' but (?:does not provide (?:method|property) |its property )'(?<member>[^']+)'(?!(?:: the one it inherits)? is (?:PRIVATE|PROTECTED|INTERNAL)\b)/.exec(s)
         || /^Method '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' does not match interface '(?<itf>[^']+)'/.exec(s)
         || /^Property '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' has type .+, but '(?<itf>[^']+)' declares it /.exec(s);
     if (m && m.groups) return { kind: 'implements', name: m.groups.member, owner: m.groups.itf };

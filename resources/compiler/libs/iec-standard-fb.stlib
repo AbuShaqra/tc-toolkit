@@ -1161,6 +1161,133 @@
         "documentation": "The up-down counter has two inputs CU and CD. It can be used to both count up on one input and down on the other."
       },
       {
+        "name": "CTU__WORD",
+        "inputs": [
+          {
+            "name": "CU",
+            "type": "BOOL"
+          },
+          {
+            "name": "R",
+            "type": "BOOL"
+          },
+          {
+            "name": "PV",
+            "type": "WORD"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Q",
+            "type": "BOOL"
+          },
+          {
+            "name": "CV",
+            "type": "WORD"
+          }
+        ],
+        "inouts": [],
+        "methods": [],
+        "properties": [],
+        "locals": [
+          {
+            "name": "CU_T",
+            "type": "R_TRIG"
+          }
+        ],
+        "documentation": "The up-counter with WORD values: what CTU names with the feature word_counters."
+      },
+      {
+        "name": "CTD__WORD",
+        "inputs": [
+          {
+            "name": "CD",
+            "type": "BOOL"
+          },
+          {
+            "name": "LD",
+            "type": "BOOL"
+          },
+          {
+            "name": "PV",
+            "type": "WORD"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "Q",
+            "type": "BOOL"
+          },
+          {
+            "name": "CV",
+            "type": "WORD"
+          }
+        ],
+        "inouts": [],
+        "methods": [],
+        "properties": [],
+        "locals": [
+          {
+            "name": "CD_T",
+            "type": "R_TRIG"
+          }
+        ],
+        "documentation": "The down-counter with WORD values: what CTD names with the feature word_counters."
+      },
+      {
+        "name": "CTUD__WORD",
+        "inputs": [
+          {
+            "name": "CU",
+            "type": "BOOL"
+          },
+          {
+            "name": "CD",
+            "type": "BOOL"
+          },
+          {
+            "name": "R",
+            "type": "BOOL"
+          },
+          {
+            "name": "LD",
+            "type": "BOOL"
+          },
+          {
+            "name": "PV",
+            "type": "WORD"
+          }
+        ],
+        "outputs": [
+          {
+            "name": "QU",
+            "type": "BOOL"
+          },
+          {
+            "name": "QD",
+            "type": "BOOL"
+          },
+          {
+            "name": "CV",
+            "type": "WORD"
+          }
+        ],
+        "inouts": [],
+        "methods": [],
+        "properties": [],
+        "locals": [
+          {
+            "name": "CU_T",
+            "type": "R_TRIG"
+          },
+          {
+            "name": "CD_T",
+            "type": "R_TRIG"
+          }
+        ],
+        "documentation": "The up-down counter with WORD values: what CTUD names with the feature word_counters."
+      },
+      {
         "name": "TON",
         "inputs": [
           {
@@ -1720,126 +1847,126 @@
     {
       "name": "R_TRIG",
       "kind": "functionBlock",
-      "header": "class R_TRIG {\npublic:\n    // Inputs\n    IEC_BOOL CLK;\n    // Outputs\n    IEC_BOOL Q;\n    // Local variables\n    IEC_BOOL M;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    R_TRIG();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~R_TRIG() = default;\n};\n",
+      "header": "class R_TRIG {\npublic:\n    // Inputs\n    IEC_BOOL CLK;\n    // Outputs\n    IEC_BOOL Q;\n    // Local variables\n    IEC_BOOL M;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    R_TRIG();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~R_TRIG() = default;\n};\n",
       "cpp": "R_TRIG::R_TRIG() {\n    // Initialize variables\n}\n\nvoid R_TRIG::operator()() {\n    Q = static_cast<bool>((CLK) & (!M));\n    M = CLK;\n}\n",
       "deps": []
     },
     {
       "name": "F_TRIG",
       "kind": "functionBlock",
-      "header": "class F_TRIG {\npublic:\n    // Inputs\n    IEC_BOOL CLK;\n    // Outputs\n    IEC_BOOL Q;\n    // Local variables\n    IEC_BOOL M;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    F_TRIG();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~F_TRIG() = default;\n};\n",
+      "header": "class F_TRIG {\npublic:\n    // Inputs\n    IEC_BOOL CLK;\n    // Outputs\n    IEC_BOOL Q;\n    // Local variables\n    IEC_BOOL M;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    F_TRIG();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~F_TRIG() = default;\n};\n",
       "cpp": "F_TRIG::F_TRIG()\n    : M(true)\n{\n    // Initialize variables\n}\n\nvoid F_TRIG::operator()() {\n    Q = static_cast<bool>((!CLK) & (!M));\n    M = !CLK;\n}\n",
       "deps": []
     },
     {
       "name": "SR",
       "kind": "functionBlock",
-      "header": "class SR {\npublic:\n    // Inputs\n    IEC_BOOL S1;\n    IEC_BOOL R;\n    // Outputs\n    IEC_BOOL Q1;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    SR();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~SR() = default;\n};\n",
+      "header": "class SR {\npublic:\n    // Inputs\n    IEC_BOOL S1;\n    IEC_BOOL R;\n    // Outputs\n    IEC_BOOL Q1;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    SR();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~SR() = default;\n};\n",
       "cpp": "SR::SR() {\n    // Initialize variables\n}\n\nvoid SR::operator()() {\n    Q1 = static_cast<bool>((S1) | ((static_cast<bool>(((!R)) & (Q1)))));\n}\n",
       "deps": []
     },
     {
       "name": "RS",
       "kind": "functionBlock",
-      "header": "class RS {\npublic:\n    // Inputs\n    IEC_BOOL S;\n    IEC_BOOL R1;\n    // Outputs\n    IEC_BOOL Q1;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    RS();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~RS() = default;\n};\n",
+      "header": "class RS {\npublic:\n    // Inputs\n    IEC_BOOL S;\n    IEC_BOOL R1;\n    // Outputs\n    IEC_BOOL Q1;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    RS();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~RS() = default;\n};\n",
       "cpp": "RS::RS() {\n    // Initialize variables\n}\n\nvoid RS::operator()() {\n    Q1 = static_cast<bool>(((!R1)) & ((static_cast<bool>((S) | (Q1)))));\n}\n",
       "deps": []
     },
     {
       "name": "SEMA",
       "kind": "functionBlock",
-      "header": "class SEMA {\npublic:\n    // Inputs\n    IEC_BOOL CLAIM;\n    IEC_BOOL RELEASE;\n    // Outputs\n    IEC_BOOL BUSY;\n    // Local variables\n    IEC_BOOL Q_INTERNAL;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    SEMA();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~SEMA() = default;\n};\n",
+      "header": "class SEMA {\npublic:\n    // Inputs\n    IEC_BOOL CLAIM;\n    IEC_BOOL RELEASE;\n    // Outputs\n    IEC_BOOL BUSY;\n    // Local variables\n    IEC_BOOL Q_INTERNAL;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    SEMA();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~SEMA() = default;\n};\n",
       "cpp": "SEMA::SEMA() {\n    // Initialize variables\n}\n\nvoid SEMA::operator()() {\n    Q_INTERNAL = static_cast<bool>((CLAIM) | ((static_cast<bool>((Q_INTERNAL) & ((!RELEASE))))));\n    BUSY = Q_INTERNAL;\n}\n",
       "deps": []
     },
     {
       "name": "TON",
       "kind": "functionBlock",
-      "header": "class TON {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TON() = default;\n};\n",
+      "header": "class TON {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TON() = default;\n};\n",
       "cpp": "TON::TON() {\n    // Initialize variables\n}\n\nvoid TON::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = TIME_t(0u);\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TOF",
       "kind": "functionBlock",
-      "header": "class TOF {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TOF() = default;\n};\n",
+      "header": "class TOF {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TOF() = default;\n};\n",
       "cpp": "TOF::TOF() {\n    // Initialize variables\n}\n\nvoid TOF::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = TIME_t(0u);\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TP",
       "kind": "functionBlock",
-      "header": "class TP {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TP() = default;\n};\n",
+      "header": "class TP {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TP() = default;\n};\n",
       "cpp": "TP::TP() {\n    // Initialize variables\n}\n\nvoid TP::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((CURRENT_TIME - START_TIME) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = TIME_t(0u);\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "LTON",
       "kind": "functionBlock",
-      "header": "class LTON {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    LTON();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~LTON() = default;\n};\n",
-      "cpp": "LTON::LTON() {\n    // Initialize variables\n}\n\nvoid LTON::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = 0LL;\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "header": "class LTON {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    LTON();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~LTON() = default;\n};\n",
+      "cpp": "LTON::LTON() {\n    // Initialize variables\n}\n\nvoid LTON::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = 0LL;\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}))) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}));\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "LTOF",
       "kind": "functionBlock",
-      "header": "class LTOF {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    LTOF();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~LTOF() = default;\n};\n",
-      "cpp": "LTOF::LTOF() {\n    // Initialize variables\n}\n\nvoid LTOF::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = 0LL;\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "header": "class LTOF {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    LTOF();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~LTOF() = default;\n};\n",
+      "cpp": "LTOF::LTOF() {\n    // Initialize variables\n}\n\nvoid LTOF::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = 0LL;\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}))) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}));\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "LTP",
       "kind": "functionBlock",
-      "header": "class LTP {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    LTP();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~LTP() = default;\n};\n",
-      "cpp": "LTP::LTP() {\n    // Initialize variables\n}\n\nvoid LTP::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((CURRENT_TIME - START_TIME) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = 0LL;\n    }\n    PREV_IN = IN;\n}\n",
+      "header": "class LTP {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    LTP();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~LTP() = default;\n};\n",
+      "cpp": "LTP::LTP() {\n    // Initialize variables\n}\n\nvoid LTP::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}))) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}));\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = 0LL;\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TP_TIME",
       "kind": "functionBlock",
-      "header": "class TP_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP_TIME();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TP_TIME() = default;\n};\n",
+      "header": "class TP_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP_TIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TP_TIME() = default;\n};\n",
       "cpp": "TP_TIME::TP_TIME() {\n    // Initialize variables\n}\n\nvoid TP_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((CURRENT_TIME - START_TIME) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = TIME_t(0u);\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TP_LTIME",
       "kind": "functionBlock",
-      "header": "class TP_LTIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP_LTIME();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TP_LTIME() = default;\n};\n",
-      "cpp": "TP_LTIME::TP_LTIME() {\n    // Initialize variables\n}\n\nvoid TP_LTIME::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((CURRENT_TIME - START_TIME) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = 0LL;\n    }\n    PREV_IN = IN;\n}\n",
+      "header": "class TP_LTIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP_LTIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TP_LTIME() = default;\n};\n",
+      "cpp": "TP_LTIME::TP_LTIME() {\n    // Initialize variables\n}\n\nvoid TP_LTIME::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}))) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}));\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = 0LL;\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TON_TIME",
       "kind": "functionBlock",
-      "header": "class TON_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON_TIME();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TON_TIME() = default;\n};\n",
+      "header": "class TON_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON_TIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TON_TIME() = default;\n};\n",
       "cpp": "TON_TIME::TON_TIME() {\n    // Initialize variables\n}\n\nvoid TON_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = TIME_t(0u);\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TON_LTIME",
       "kind": "functionBlock",
-      "header": "class TON_LTIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON_LTIME();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TON_LTIME() = default;\n};\n",
-      "cpp": "TON_LTIME::TON_LTIME() {\n    // Initialize variables\n}\n\nvoid TON_LTIME::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = 0LL;\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "header": "class TON_LTIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON_LTIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TON_LTIME() = default;\n};\n",
+      "cpp": "TON_LTIME::TON_LTIME() {\n    // Initialize variables\n}\n\nvoid TON_LTIME::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = 0LL;\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}))) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}));\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TOF_TIME",
       "kind": "functionBlock",
-      "header": "class TOF_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF_TIME();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TOF_TIME() = default;\n};\n",
+      "header": "class TOF_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF_TIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TOF_TIME() = default;\n};\n",
       "cpp": "TOF_TIME::TOF_TIME() {\n    // Initialize variables\n}\n\nvoid TOF_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = TIME_t(0u);\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TOF_LTIME",
       "kind": "functionBlock",
-      "header": "class TOF_LTIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF_LTIME();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~TOF_LTIME() = default;\n};\n",
-      "cpp": "TOF_LTIME::TOF_LTIME() {\n    // Initialize variables\n}\n\nvoid TOF_LTIME::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = 0LL;\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "header": "class TOF_LTIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_LTIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LTIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_LTIME CURRENT_TIME;\n    IEC_LTIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF_LTIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TOF_LTIME() = default;\n};\n",
+      "cpp": "TOF_LTIME::TOF_LTIME() {\n    // Initialize variables\n}\n\nvoid TOF_LTIME::operator()() {\n    CURRENT_TIME = LTIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = 0LL;\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}))) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = IEC_LTIME(strucpp::iec_sub<LTIME_t>({CURRENT_TIME, START_TIME}));\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "CTU",
       "kind": "functionBlock",
-      "header": "class CTU {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_INT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_INT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTU() = default;\n};\n",
+      "header": "class CTU {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_INT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_INT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTU() = default;\n};\n",
       "cpp": "CTU::CTU() {\n    // Initialize variables\n}\n\nvoid CTU::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n        CV = strucpp::iec_add<DINT_t>({CV, 1});\n    }\n    Q = (CV >= PV);\n}\n",
       "deps": [
         {
@@ -1851,7 +1978,7 @@
     {
       "name": "CTD",
       "kind": "functionBlock",
-      "header": "class CTD {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_INT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_INT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTD() = default;\n};\n",
+      "header": "class CTD {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_INT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_INT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTD() = default;\n};\n",
       "cpp": "CTD::CTD() {\n    // Initialize variables\n}\n\nvoid CTD::operator()() {\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (LD) {\n        CV = PV;\n    } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n        CV = strucpp::iec_sub<DINT_t>({CV, 1});\n    }\n    Q = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1863,7 +1990,7 @@
     {
       "name": "CTUD",
       "kind": "functionBlock",
-      "header": "class CTUD {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_INT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_INT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTUD() = default;\n};\n",
+      "header": "class CTUD {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_INT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_INT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTUD() = default;\n};\n",
       "cpp": "CTUD::CTUD() {\n    // Initialize variables\n}\n\nvoid CTUD::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (LD) {\n        CV = PV;\n    } else if (NOT(static_cast<bool>((CU_T.Q) & (CD_T.Q)))) {\n        if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n            CV = strucpp::iec_add<DINT_t>({CV, 1});\n        } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n            CV = strucpp::iec_sub<DINT_t>({CV, 1});\n        }\n    }\n    QU = (CV >= PV);\n    QD = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1875,7 +2002,7 @@
     {
       "name": "CTU_DINT",
       "kind": "functionBlock",
-      "header": "class CTU_DINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_DINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_DINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_DINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTU_DINT() = default;\n};\n",
+      "header": "class CTU_DINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_DINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_DINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_DINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTU_DINT() = default;\n};\n",
       "cpp": "CTU_DINT::CTU_DINT() {\n    // Initialize variables\n}\n\nvoid CTU_DINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n        CV = strucpp::iec_add<DINT_t>({CV, 1});\n    }\n    Q = (CV >= PV);\n}\n",
       "deps": [
         {
@@ -1887,7 +2014,7 @@
     {
       "name": "CTU_LINT",
       "kind": "functionBlock",
-      "header": "class CTU_LINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_LINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_LINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTU_LINT() = default;\n};\n",
+      "header": "class CTU_LINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_LINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_LINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTU_LINT() = default;\n};\n",
       "cpp": "CTU_LINT::CTU_LINT() {\n    // Initialize variables\n}\n\nvoid CTU_LINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n        CV = strucpp::iec_add<LINT_t>({CV, 1});\n    }\n    Q = (CV >= PV);\n}\n",
       "deps": [
         {
@@ -1899,7 +2026,7 @@
     {
       "name": "CTU_UDINT",
       "kind": "functionBlock",
-      "header": "class CTU_UDINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_UDINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_UDINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_UDINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTU_UDINT() = default;\n};\n",
+      "header": "class CTU_UDINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_UDINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_UDINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_UDINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTU_UDINT() = default;\n};\n",
       "cpp": "CTU_UDINT::CTU_UDINT() {\n    // Initialize variables\n}\n\nvoid CTU_UDINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n        CV = CV + 1;\n    }\n    Q = (CV >= PV);\n}\n",
       "deps": [
         {
@@ -1911,7 +2038,7 @@
     {
       "name": "CTU_ULINT",
       "kind": "functionBlock",
-      "header": "class CTU_ULINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_ULINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_ULINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_ULINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTU_ULINT() = default;\n};\n",
+      "header": "class CTU_ULINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_ULINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_ULINT CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU_ULINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTU_ULINT() = default;\n};\n",
       "cpp": "CTU_ULINT::CTU_ULINT() {\n    // Initialize variables\n}\n\nvoid CTU_ULINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n        CV = CV + 1;\n    }\n    Q = (CV >= PV);\n}\n",
       "deps": [
         {
@@ -1923,7 +2050,7 @@
     {
       "name": "CTD_DINT",
       "kind": "functionBlock",
-      "header": "class CTD_DINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_DINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_DINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_DINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTD_DINT() = default;\n};\n",
+      "header": "class CTD_DINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_DINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_DINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_DINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTD_DINT() = default;\n};\n",
       "cpp": "CTD_DINT::CTD_DINT() {\n    // Initialize variables\n}\n\nvoid CTD_DINT::operator()() {\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (LD) {\n        CV = PV;\n    } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n        CV = strucpp::iec_sub<DINT_t>({CV, 1});\n    }\n    Q = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1935,7 +2062,7 @@
     {
       "name": "CTD_LINT",
       "kind": "functionBlock",
-      "header": "class CTD_LINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_LINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_LINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTD_LINT() = default;\n};\n",
+      "header": "class CTD_LINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_LINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_LINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_LINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTD_LINT() = default;\n};\n",
       "cpp": "CTD_LINT::CTD_LINT() {\n    // Initialize variables\n}\n\nvoid CTD_LINT::operator()() {\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (LD) {\n        CV = PV;\n    } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n        CV = strucpp::iec_sub<LINT_t>({CV, 1});\n    }\n    Q = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1947,7 +2074,7 @@
     {
       "name": "CTD_UDINT",
       "kind": "functionBlock",
-      "header": "class CTD_UDINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_UDINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_UDINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_UDINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTD_UDINT() = default;\n};\n",
+      "header": "class CTD_UDINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_UDINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_UDINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_UDINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTD_UDINT() = default;\n};\n",
       "cpp": "CTD_UDINT::CTD_UDINT() {\n    // Initialize variables\n}\n\nvoid CTD_UDINT::operator()() {\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (LD) {\n        CV = PV;\n    } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n        CV = CV - 1;\n    }\n    Q = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1959,7 +2086,7 @@
     {
       "name": "CTD_ULINT",
       "kind": "functionBlock",
-      "header": "class CTD_ULINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_ULINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_ULINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_ULINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTD_ULINT() = default;\n};\n",
+      "header": "class CTD_ULINT {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_ULINT PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_ULINT CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD_ULINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTD_ULINT() = default;\n};\n",
       "cpp": "CTD_ULINT::CTD_ULINT() {\n    // Initialize variables\n}\n\nvoid CTD_ULINT::operator()() {\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (LD) {\n        CV = PV;\n    } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n        CV = CV - 1;\n    }\n    Q = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1971,7 +2098,7 @@
     {
       "name": "CTUD_DINT",
       "kind": "functionBlock",
-      "header": "class CTUD_DINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_DINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_DINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_DINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTUD_DINT() = default;\n};\n",
+      "header": "class CTUD_DINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_DINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_DINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_DINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTUD_DINT() = default;\n};\n",
       "cpp": "CTUD_DINT::CTUD_DINT() {\n    // Initialize variables\n}\n\nvoid CTUD_DINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (LD) {\n        CV = PV;\n    } else if (NOT(static_cast<bool>((CU_T.Q) & (CD_T.Q)))) {\n        if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n            CV = strucpp::iec_add<DINT_t>({CV, 1});\n        } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n            CV = strucpp::iec_sub<DINT_t>({CV, 1});\n        }\n    }\n    QU = (CV >= PV);\n    QD = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1983,7 +2110,7 @@
     {
       "name": "CTUD_LINT",
       "kind": "functionBlock",
-      "header": "class CTUD_LINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_LINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_LINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_LINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTUD_LINT() = default;\n};\n",
+      "header": "class CTUD_LINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_LINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_LINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_LINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTUD_LINT() = default;\n};\n",
       "cpp": "CTUD_LINT::CTUD_LINT() {\n    // Initialize variables\n}\n\nvoid CTUD_LINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (LD) {\n        CV = PV;\n    } else if (NOT(static_cast<bool>((CU_T.Q) & (CD_T.Q)))) {\n        if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n            CV = strucpp::iec_add<LINT_t>({CV, 1});\n        } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n            CV = strucpp::iec_sub<LINT_t>({CV, 1});\n        }\n    }\n    QU = (CV >= PV);\n    QD = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -1995,7 +2122,7 @@
     {
       "name": "CTUD_UDINT",
       "kind": "functionBlock",
-      "header": "class CTUD_UDINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_UDINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_UDINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_UDINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTUD_UDINT() = default;\n};\n",
+      "header": "class CTUD_UDINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_UDINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_UDINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_UDINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTUD_UDINT() = default;\n};\n",
       "cpp": "CTUD_UDINT::CTUD_UDINT() {\n    // Initialize variables\n}\n\nvoid CTUD_UDINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (LD) {\n        CV = PV;\n    } else if (NOT(static_cast<bool>((CU_T.Q) & (CD_T.Q)))) {\n        if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n            CV = CV + 1;\n        } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n            CV = CV - 1;\n        }\n    }\n    QU = (CV >= PV);\n    QD = (CV <= 0);\n}\n",
       "deps": [
         {
@@ -2007,8 +2134,44 @@
     {
       "name": "CTUD_ULINT",
       "kind": "functionBlock",
-      "header": "class CTUD_ULINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_ULINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_ULINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_ULINT();\n\n    // Execute function block\n    void operator()();\n\n    virtual ~CTUD_ULINT() = default;\n};\n",
+      "header": "class CTUD_ULINT {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_ULINT PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_ULINT CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD_ULINT();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTUD_ULINT() = default;\n};\n",
       "cpp": "CTUD_ULINT::CTUD_ULINT() {\n    // Initialize variables\n}\n\nvoid CTUD_ULINT::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (LD) {\n        CV = PV;\n    } else if (NOT(static_cast<bool>((CU_T.Q) & (CD_T.Q)))) {\n        if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n            CV = CV + 1;\n        } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n            CV = CV - 1;\n        }\n    }\n    QU = (CV >= PV);\n    QD = (CV <= 0);\n}\n",
+      "deps": [
+        {
+          "library": "iec-standard-fb",
+          "name": "R_TRIG"
+        }
+      ]
+    },
+    {
+      "name": "CTU__WORD",
+      "kind": "functionBlock",
+      "header": "class CTU__WORD {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL R;\n    IEC_WORD PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_WORD CV;\n    // Local variables\n    R_TRIG CU_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTU__WORD();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTU__WORD() = default;\n};\n",
+      "cpp": "CTU__WORD::CTU__WORD() {\n    // Initialize variables\n}\n\nvoid CTU__WORD::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n        CV = strucpp::iec_add<DINT_t>({CV, 1});\n    }\n    Q = (CV >= PV);\n}\n",
+      "deps": [
+        {
+          "library": "iec-standard-fb",
+          "name": "R_TRIG"
+        }
+      ]
+    },
+    {
+      "name": "CTD__WORD",
+      "kind": "functionBlock",
+      "header": "class CTD__WORD {\npublic:\n    // Inputs\n    IEC_BOOL CD;\n    IEC_BOOL LD;\n    IEC_WORD PV;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_WORD CV;\n    // Local variables\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTD__WORD();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTD__WORD() = default;\n};\n",
+      "cpp": "CTD__WORD::CTD__WORD() {\n    // Initialize variables\n}\n\nvoid CTD__WORD::operator()() {\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (LD) {\n        CV = PV;\n    } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n        CV = strucpp::iec_sub<DINT_t>({CV, 1});\n    }\n    Q = (CV <= 0);\n}\n",
+      "deps": [
+        {
+          "library": "iec-standard-fb",
+          "name": "R_TRIG"
+        }
+      ]
+    },
+    {
+      "name": "CTUD__WORD",
+      "kind": "functionBlock",
+      "header": "class CTUD__WORD {\npublic:\n    // Inputs\n    IEC_BOOL CU;\n    IEC_BOOL CD;\n    IEC_BOOL R;\n    IEC_BOOL LD;\n    IEC_WORD PV;\n    // Outputs\n    IEC_BOOL QU;\n    IEC_BOOL QD;\n    IEC_WORD CV;\n    // Local variables\n    R_TRIG CU_T;\n    R_TRIG CD_T;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    CTUD__WORD();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~CTUD__WORD() = default;\n};\n",
+      "cpp": "CTUD__WORD::CTUD__WORD() {\n    // Initialize variables\n}\n\nvoid CTUD__WORD::operator()() {\n    CU_T.CLK = CU;\n    CU_T();\n    CU_T.ENO = true;\n    CD_T.CLK = CD;\n    CD_T();\n    CD_T.ENO = true;\n    if (R) {\n        CV = 0;\n    } else if (LD) {\n        CV = PV;\n    } else if (NOT(static_cast<bool>((CU_T.Q) & (CD_T.Q)))) {\n        if (static_cast<bool>((CU_T.Q) & ((CV < PV)))) {\n            CV = strucpp::iec_add<DINT_t>({CV, 1});\n        } else if (static_cast<bool>((CD_T.Q) & ((CV > 0)))) {\n            CV = strucpp::iec_sub<DINT_t>({CV, 1});\n        }\n    }\n    QU = (CV >= PV);\n    QD = (CV <= 0);\n}\n",
       "deps": [
         {
           "library": "iec-standard-fb",
@@ -2117,7 +2280,7 @@
     },
     {
       "fileName": "counter.st",
-      "source": "(* IEC 61131-3 Standard Function Blocks: Counters *)\r\n(* Edge semantics and the CODESYS alignment: docs/IEC_COMPLIANCE.md, Standard Function Blocks *)\r\n\r\nFUNCTION_BLOCK CTU\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : INT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : INT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : INT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : INT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : INT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : INT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_DINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : DINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : DINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_LINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : LINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : LINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_UDINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : UDINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : UDINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_ULINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : ULINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : ULINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_DINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : DINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : DINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_LINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : LINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : LINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_UDINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : UDINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : UDINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_ULINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : ULINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : ULINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_DINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : DINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : DINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_LINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : LINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : LINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_UDINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : UDINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : UDINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_ULINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : ULINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : ULINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n"
+      "source": "(* IEC 61131-3 Standard Function Blocks: Counters *)\r\n(* Edge semantics and the CODESYS alignment: docs/IEC_COMPLIANCE.md, Standard Function Blocks *)\r\n\r\nFUNCTION_BLOCK CTU\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : INT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : INT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : INT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : INT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : INT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : INT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_DINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : DINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : DINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_LINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : LINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : LINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_UDINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : UDINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : UDINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTU_ULINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : ULINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : ULINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_DINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : DINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : DINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_LINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : LINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : LINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_UDINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : UDINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : UDINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD_ULINT\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : ULINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : ULINT;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_DINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : DINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : DINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_LINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : LINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : LINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_UDINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : UDINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : UDINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD_ULINT\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : ULINT;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : ULINT;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\n(* The counters of the feature word_counters *)\r\n\r\nFUNCTION_BLOCK CTU__WORD\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    R : BOOL;\r\n    PV : WORD;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : WORD;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF CU_T.Q AND (CV < PV) THEN\r\n    CV := CV + 1;\r\n  END_IF;\r\n  Q := (CV >= PV);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTD__WORD\r\n  VAR_INPUT\r\n    CD : BOOL;\r\n    LD : BOOL;\r\n    PV : WORD;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    CV : WORD;\r\n  END_VAR\r\n  VAR\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CD_T(CLK := CD);\r\n  IF LD THEN\r\n    CV := PV;\r\n  ELSIF CD_T.Q AND (CV > 0) THEN\r\n    CV := CV - 1;\r\n  END_IF;\r\n  Q := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK CTUD__WORD\r\n  VAR_INPUT\r\n    CU : BOOL;\r\n    CD : BOOL;\r\n    R : BOOL;\r\n    LD : BOOL;\r\n    PV : WORD;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    QU : BOOL;\r\n    QD : BOOL;\r\n    CV : WORD;\r\n  END_VAR\r\n  VAR\r\n    CU_T : R_TRIG;\r\n    CD_T : R_TRIG;\r\n  END_VAR\r\n  CU_T(CLK := CU);\r\n  CD_T(CLK := CD);\r\n  IF R THEN\r\n    CV := 0;\r\n  ELSIF LD THEN\r\n    CV := PV;\r\n  ELSIF NOT (CU_T.Q AND CD_T.Q) THEN\r\n    IF CU_T.Q AND (CV < PV) THEN\r\n      CV := CV + 1;\r\n    ELSIF CD_T.Q AND (CV > 0) THEN\r\n      CV := CV - 1;\r\n    END_IF;\r\n  END_IF;\r\n  QU := (CV >= PV);\r\n  QD := (CV <= 0);\r\nEND_FUNCTION_BLOCK\r\n"
     },
     {
       "fileName": "timer.st",

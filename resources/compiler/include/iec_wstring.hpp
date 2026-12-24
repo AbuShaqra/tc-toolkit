@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <type_traits>
 #include "iec_types.hpp"
+#include "iec_string.hpp"
 #include "iec_fault.hpp"
 
 namespace strucpp {
@@ -524,6 +525,29 @@ template<size_t MaxLen>
 inline IECWStringVar<MaxLen>& iec_var_at(IECWStringVar<MaxLen>& target) noexcept {
     return target;
 }
+/** The same of a constant or a value (a PROPERTY read), to read a character of it. */
+template<size_t MaxLen>
+inline const IECWStringVar<MaxLen>& iec_var_at(const IECWString<MaxLen>& target) noexcept {
+    return iec_var_at(const_cast<IECWString<MaxLen>&>(target));
+}
+template<size_t MaxLen>
+inline const IECWStringVar<MaxLen>& iec_var_at(const IECWStringVar<MaxLen>& target) noexcept {
+    return target;
+}
+
+/** A character of a WSTRING held as its value, counted from 1 as of a variable. */
+template<size_t MaxLen, typename I>
+inline decltype(auto) iec_at(IECWString<MaxLen>& text, iec_site site, I index) {
+    return iec_at(iec_var_at(text), site, index);
+}
+template<size_t MaxLen, typename I>
+inline decltype(auto) iec_at(const IECWString<MaxLen>& text, iec_site site, I index) {
+    return iec_at(iec_var_at(text), site, index);
+}
+template<size_t MaxLen, typename I>
+inline decltype(auto) iec_at(IECWString<MaxLen>&& text, iec_site site, I index) {
+    return iec_at(iec_var_at(static_cast<const IECWString<MaxLen>&>(text)), site, index);
+}
 
 
 /** The WORDs of a string, counted from 0 up to its declared length, its end mark included. */
@@ -748,23 +772,23 @@ template<typename A> inline detail::if_wstring_var<A> operator==(const char16_t*
 template<typename A> inline detail::if_wstring_var<A> operator!=(const char16_t* a, const A& b) noexcept { return detail::wvalue(b) != a; }
 
 template<typename S, typename = detail::if_wstring<S>>
-inline size_t LEN(const S& s) noexcept {
-    return detail::wvalue(s).length();
+inline INT_t LEN(const S& s) noexcept {
+    return static_cast<INT_t>(detail::wvalue(s).length());
 }
 
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> LEFT(const S& s, size_t len) noexcept {
+inline detail::wstring_value_t<S> LEFT(const S& s, detail::char_count len) noexcept {
     return detail::wleft(detail::wvalue(s), len);
 }
 
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> RIGHT(const S& s, size_t len) noexcept {
+inline detail::wstring_value_t<S> RIGHT(const S& s, detail::char_count len) noexcept {
     return detail::wright(detail::wvalue(s), len);
 }
 
 /** MID(IN, L, P): L characters starting at position P, counted from 1. */
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> MID(const S& s, size_t len, size_t pos) noexcept {
+inline detail::wstring_value_t<S> MID(const S& s, detail::char_count len, detail::char_count pos) noexcept {
     return detail::wmid(detail::wvalue(s), pos, len);
 }
 
@@ -786,51 +810,49 @@ CONCAT(const A& s1, const B& s2, const C& s3, const Rest&... rest) noexcept {
 
 /** INSERT(IN1, IN2, P): IN2 after the first P characters of IN1. */
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
-inline detail::joined_wstring<A, B> INSERT(const A& s1, const B& s2, size_t pos) noexcept {
+inline detail::joined_wstring<A, B> INSERT(const A& s1, const B& s2, detail::char_count pos) noexcept {
     detail::joined_wstring<A, B> result(detail::wvalue(s1));
-    if (pos > result.length()) pos = result.length();
     result.insert(pos, detail::wvalue(s2).c_str());
     return result;
 }
 
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> DELETE_STR(const S& s, size_t len, size_t pos) noexcept {
+inline detail::wstring_value_t<S> DELETE_STR(const S& s, detail::char_count len, detail::char_count pos) noexcept {
     return detail::wdelete(detail::wvalue(s), len, pos);
 }
 
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
-inline detail::joined_wstring<A, B> REPLACE(const A& s1, const B& s2, size_t len, size_t pos) noexcept {
+inline detail::joined_wstring<A, B> REPLACE(const A& s1, const B& s2, detail::char_count len, detail::char_count pos) noexcept {
     detail::joined_wstring<A, B> result(detail::wvalue(s1));
-    if (pos == 0) pos = 1;
-    result.replace(pos - 1, len, detail::wvalue(s2).c_str());
+    result.replace(pos == 0 ? 0 : pos - 1, len, detail::wvalue(s2).c_str());
     return result;
 }
 
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
-inline size_t FIND(const A& s1, const B& s2) noexcept {
-    return detail::wfind(detail::wvalue(s1), detail::wvalue(s2));
+inline INT_t FIND(const A& s1, const B& s2) noexcept {
+    return static_cast<INT_t>(detail::wfind(detail::wvalue(s1), detail::wvalue(s2)));
 }
 
 /** What the code of a library compiled by an earlier version calls. */
 namespace legacy {
 template<typename S, typename = detail::if_wstring<S>>
-inline size_t WLEN(const S& s) noexcept { return LEN(s); }
+inline INT_t WLEN(const S& s) noexcept { return LEN(s); }
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> WLEFT(const S& s, size_t len) noexcept { return LEFT(s, len); }
+inline detail::wstring_value_t<S> WLEFT(const S& s, detail::char_count len) noexcept { return LEFT(s, len); }
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> WRIGHT(const S& s, size_t len) noexcept { return RIGHT(s, len); }
+inline detail::wstring_value_t<S> WRIGHT(const S& s, detail::char_count len) noexcept { return RIGHT(s, len); }
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> WMID(const S& s, size_t pos, size_t len) noexcept { return MID(s, len, pos); }
+inline detail::wstring_value_t<S> WMID(const S& s, detail::char_count pos, detail::char_count len) noexcept { return MID(s, len, pos); }
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
 inline auto WCONCAT(const A& a, const B& b) noexcept { return CONCAT(a, b); }
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
-inline auto WINSERT(const A& a, const B& b, size_t pos) noexcept { return INSERT(a, b, pos); }
+inline auto WINSERT(const A& a, const B& b, detail::char_count pos) noexcept { return INSERT(a, b, pos); }
 template<typename S, typename = detail::if_wstring<S>>
-inline detail::wstring_value_t<S> WDELETE(const S& s, size_t len, size_t pos) noexcept { return DELETE_STR(s, len, pos); }
+inline detail::wstring_value_t<S> WDELETE(const S& s, detail::char_count len, detail::char_count pos) noexcept { return DELETE_STR(s, len, pos); }
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
-inline auto WREPLACE(const A& a, const B& b, size_t len, size_t pos) noexcept { return REPLACE(a, b, len, pos); }
+inline auto WREPLACE(const A& a, const B& b, detail::char_count len, detail::char_count pos) noexcept { return REPLACE(a, b, len, pos); }
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
-inline size_t WFIND(const A& a, const B& b) noexcept { return FIND(a, b); }
+inline INT_t WFIND(const A& a, const B& b) noexcept { return FIND(a, b); }
 }  // namespace legacy
 
 } // namespace strucpp

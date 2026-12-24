@@ -143,7 +143,7 @@ struct ProgramBase {
 struct TaskInstance {
     const char* name;           ///< Task name
     int64_t interval_ns;        ///< Execution interval in nanoseconds (0 = event-driven)
-    int32_t priority;           ///< Task priority (higher = more important)
+    int32_t priority;           ///< Task priority (IEC 61131-3: 0 is the highest)
     ProgramBase** programs;     ///< Array of program instances for this task
     size_t program_count;       ///< Number of programs in this task
 
@@ -806,6 +806,14 @@ inline detail::iec_str_common_t<T, U, Args...> MUX(
         detail::iec_str_as<R>(rest)...);
 }
 
+/** A MUX selector wider than INT, clamped so that one out of range stays out of range. */
+template<typename K>
+inline IEC_INT iec_mux_selector(const K& k) noexcept {
+    const auto v = iec_unwrap(k);
+    if (v < 0) return IEC_INT(static_cast<INT_t>(-1));
+    return IEC_INT(static_cast<INT_t>(v > 32767 ? 32767 : v));
+}
+
 /** The first POINTER TO among the inputs of a MUX. */
 template<typename T, typename... Rest>
 struct first_pointer : first_pointer<Rest...> {};
@@ -1338,9 +1346,11 @@ template<typename T> inline IEC_LWORD TO_LWORD(T v) noexcept { return CONVERT<IE
 // `TEMPORAL_CONVERSION_UNITS` in codegen.ts). A temporal argument of the
 // other width converts by its meaning (TO_LTIME of a TIME gives ns).
 
-/** The raw count of a number or a 32-bit temporal value. */
-template<typename T, std::enable_if_t<std::is_arithmetic<T>::value, int> = 0>
+/** The raw count of a number (a REAL as iec_count gives it) or a 32-bit temporal value. */
+template<typename T, std::enable_if_t<std::is_integral<T>::value, int> = 0>
 constexpr T iec_raw(T v) noexcept { return v; }
+template<typename T, std::enable_if_t<std::is_floating_point<T>::value, int> = 0>
+inline int64_t iec_raw(T v) noexcept { return iec_count(v); }
 template<int K>
 constexpr uint32_t iec_raw(IecTemporal32<K> v) noexcept { return v.raw; }
 
@@ -1819,6 +1829,23 @@ inline IECWString<254> TO_WSTRING(const IEC_WCHAR& c) noexcept { return TO_WSTRI
 // a STRING's first character the WCHAR and a WSTRING's first unit the CHAR.
 inline IECWString<254> TO_WSTRING(CHAR_t c) noexcept { return TO_WSTRING(TO_WCHAR(c).get()); }
 inline IECWString<254> TO_WSTRING(const IEC_CHAR& c) noexcept { return TO_WSTRING(c.get()); }
+
+// A number, bit string or BOOL is the wide form of its STRING text.
+template<typename T,
+    std::enable_if_t<std::is_arithmetic<decltype(iec_unwrap(std::declval<T>()))>::value
+                  && !std::is_same<decltype(iec_unwrap(std::declval<T>())), CHAR_t>::value
+                  && !std::is_same<decltype(iec_unwrap(std::declval<T>())), WCHAR_t>::value, int> = 0>
+inline IECWString<254> TO_WSTRING(T v) noexcept { return STRING_TO_WSTRING(TO_STRING(v)); }
+
+// WSTRING to WSTRING keeps the text, however long the source is declared.
+template<size_t N>
+inline IECWString<(N > 254 ? N : 254)> TO_WSTRING(const IECWString<N>& s) noexcept {
+    return IECWString<(N > 254 ? N : 254)>(s);
+}
+template<size_t N>
+inline IECWString<(N > 254 ? N : 254)> TO_WSTRING(const IECWStringVar<N>& s) noexcept {
+    return TO_WSTRING(s.get());
+}
 inline IECString<254> TO_STRING(WCHAR_t c) noexcept { return TO_STRING(TO_CHAR(c).get()); }
 inline IECString<254> TO_STRING(const IEC_WCHAR& c) noexcept { return TO_STRING(c.get()); }
 template<size_t N> inline IEC_WCHAR TO_WCHAR(const IECString<N>& s) noexcept {
@@ -1834,6 +1861,32 @@ inline IEC_CHAR TO_CHAR(const char* s) noexcept { return IEC_CHAR(s[0]); }
 inline IEC_CHAR TO_CHAR(const char16_t* s) noexcept { return TO_CHAR(static_cast<WCHAR_t>(s[0])); }
 inline IEC_WCHAR TO_WCHAR(const char* s) noexcept { return TO_WCHAR(static_cast<CHAR_t>(s[0])); }
 inline IEC_WCHAR TO_WCHAR(const char16_t* s) noexcept { return IEC_WCHAR(static_cast<WCHAR_t>(s[0])); }
+
+// A WSTRING to a duration, date or time parses as its STRING text does.
+template<size_t N> inline IEC_TIME TO_TIME(const IECWString<N>& s) noexcept { return TO_TIME(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_TIME TO_TIME(const IECWStringVar<N>& s) noexcept { return TO_TIME(s.get()); }
+inline IEC_TIME TO_TIME(const char16_t* s) noexcept { return TO_TIME(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_LTIME TO_LTIME(const IECWString<N>& s) noexcept { return TO_LTIME(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_LTIME TO_LTIME(const IECWStringVar<N>& s) noexcept { return TO_LTIME(s.get()); }
+inline IEC_LTIME TO_LTIME(const char16_t* s) noexcept { return TO_LTIME(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_DATE TO_DATE(const IECWString<N>& s) noexcept { return TO_DATE(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_DATE TO_DATE(const IECWStringVar<N>& s) noexcept { return TO_DATE(s.get()); }
+inline IEC_DATE TO_DATE(const char16_t* s) noexcept { return TO_DATE(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_LDATE TO_LDATE(const IECWString<N>& s) noexcept { return TO_LDATE(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_LDATE TO_LDATE(const IECWStringVar<N>& s) noexcept { return TO_LDATE(s.get()); }
+inline IEC_LDATE TO_LDATE(const char16_t* s) noexcept { return TO_LDATE(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_TOD TO_TOD(const IECWString<N>& s) noexcept { return TO_TOD(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_TOD TO_TOD(const IECWStringVar<N>& s) noexcept { return TO_TOD(s.get()); }
+inline IEC_TOD TO_TOD(const char16_t* s) noexcept { return TO_TOD(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_LTOD TO_LTOD(const IECWString<N>& s) noexcept { return TO_LTOD(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_LTOD TO_LTOD(const IECWStringVar<N>& s) noexcept { return TO_LTOD(s.get()); }
+inline IEC_LTOD TO_LTOD(const char16_t* s) noexcept { return TO_LTOD(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_DT TO_DT(const IECWString<N>& s) noexcept { return TO_DT(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_DT TO_DT(const IECWStringVar<N>& s) noexcept { return TO_DT(s.get()); }
+inline IEC_DT TO_DT(const char16_t* s) noexcept { return TO_DT(WSTRING_TO_STRING(IECWString<254>(s))); }
+template<size_t N> inline IEC_LDT TO_LDT(const IECWString<N>& s) noexcept { return TO_LDT(WSTRING_TO_STRING(s)); }
+template<size_t N> inline IEC_LDT TO_LDT(const IECWStringVar<N>& s) noexcept { return TO_LDT(s.get()); }
+inline IEC_LDT TO_LDT(const char16_t* s) noexcept { return TO_LDT(WSTRING_TO_STRING(IECWString<254>(s))); }
 
 // =============================================================================
 // WSTRING → Numeric Conversions
@@ -2015,7 +2068,7 @@ inline IEC_TIME TIME_FROM_MS(int64_t ms) noexcept {
 
 /** A TIME from seconds, truncated to ms, modulo 2^32. */
 inline IEC_TIME TIME_FROM_S(double s) noexcept {
-    return TIME_FROM_MS(static_cast<int64_t>(s * 1000.0));
+    return TIME_FROM_MS(iec_count(s * 1000.0));
 }
 
 /** The milliseconds of a TIME (or an LTIME, truncated). */
@@ -2041,6 +2094,53 @@ inline T NEG(T value) noexcept {
     using V = decltype(iec_unwrap(value));
     return T(iec_neg<V>(iec_unwrap(value)));
 }
+
+// Integers of different C++ types, as a computed operand and a variable have
+// (`unsigned int`, IEC_LINT): all are taken in their common type. Only for calls
+// the one-type templates do not take.
+namespace detail {
+template<typename... T>
+struct all_integers : std::true_type {};
+template<typename T, typename... Rest>
+struct all_integers<T, Rest...> : std::integral_constant<bool,
+    std::is_integral<iec_underlying_type_t<T>>::value &&
+    !std::is_same<iec_underlying_type_t<T>, bool>::value &&
+    all_integers<Rest...>::value> {};
+template<typename... T>
+struct all_raw : std::true_type {};
+template<typename T, typename... Rest>
+struct all_raw<T, Rest...> : std::integral_constant<bool,
+    std::is_same<T, iec_underlying_type_t<T>>::value && all_raw<Rest...>::value> {};
+template<bool Applies, typename... T>
+struct common_integer {};
+template<typename... T>
+struct common_integer<true, T...> {
+    using raw = std::common_type_t<iec_underlying_type_t<T>...>;
+    using type = std::conditional_t<all_raw<T...>::value, raw, IECVar<raw>>;
+};
+template<typename A, typename B, typename... Rest>
+using common_integer_t = typename common_integer<
+    !std::is_same<A, B>::value && all_integers<A, B, Rest...>::value, A, B, Rest...>::type;
+template<typename To, typename From>
+inline To as_common_integer(From value) noexcept {
+    return To(static_cast<iec_underlying_type_t<To>>(iec_unwrap(value)));
+}
+}  // namespace detail
+
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> ADD(A a, B b, Rest... rest) noexcept;
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> MUL(A a, B b, Rest... rest) noexcept;
+template<typename A, typename B>
+inline detail::common_integer_t<A, B> SUB(A a, B b) noexcept;
+template<typename A, typename B>
+inline detail::common_integer_t<A, B> MOD(A a, B b) noexcept;
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> AND(A a, B b, Rest... rest) noexcept;
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> OR(A a, B b, Rest... rest) noexcept;
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> XOR(A a, B b, Rest... rest) noexcept;
 
 /**
  * ADD - Addition (variadic)
@@ -2121,6 +2221,25 @@ inline T MOD(T a, T b) noexcept {
             std::is_floating_point<iec_underlying_type_t<T>>::value>{});
 }
 
+/** A REAL stored in an integer C++ holds without its wrapper (a TYPE alias): truncated and saturated. */
+template<typename T, typename V>
+constexpr T iec_real_store(const V& value) noexcept { return detail::iec_store_as<T>(iec_unwrap(value)); }
+
+namespace detail {
+template<typename V>
+constexpr int64_t iec_long_store_as(const V& value, std::true_type) noexcept { return iec_long_value(value); }
+template<typename V>
+constexpr int64_t iec_long_store_as(const V& value, std::false_type) noexcept { return static_cast<int64_t>(value); }
+}  // namespace detail
+
+/** A TIME, DATE, TOD or DT stored in a long form C++ holds without its wrapper (a TYPE alias). */
+template<typename V>
+constexpr int64_t iec_long_store(const V& value) noexcept {
+    return detail::iec_long_store_as(
+        iec_unwrap(value),
+        std::integral_constant<bool, is_temporal32<iec_underlying_type_t<V>>::value>{});
+}
+
 /**
  * A store into a subrange variable: the value, or a run-time fault naming the
  * variable, the value and the range when it is outside `lo..hi`.
@@ -2144,9 +2263,36 @@ template<typename X, typename T>
 }
 }  // namespace detail
 
+namespace detail {
+/** The whole number a subrange check compares: a REAL is truncated first, as its store truncates it. */
+template<typename T, typename V, std::enable_if_t<!iec_real_into_int<V, T>::value, int> = 0>
+inline V subrange_value(V v, T, T, const char*, iec_site) noexcept { return v; }
+
+/** NaN and a REAL no 64-bit integer holds are outside every subrange. */
+template<typename T, typename V, std::enable_if_t<iec_real_into_int<V, T>::value, int> = 0>
+inline auto subrange_value(V v, T lo, T hi, const char* name, iec_site site)
+    -> std::conditional_t<std::is_signed<T>::value, long long, unsigned long long> {
+    using W = std::conditional_t<std::is_signed<T>::value, long long, unsigned long long>;
+    const double t = std::trunc(static_cast<double>(v));
+#ifndef STRUCPP_NO_BOUNDS_CHECK
+    if (!(t >= -9223372036854775808.0 && t < (std::is_signed<T>::value ? 9223372036854775808.0 : 18446744073709551616.0))) {
+        fault_text text;
+        text.add(t != t ? "Value NaN" : t < 0 ? "Value below -2^63" : std::is_signed<T>::value ? "Value above 2^63 - 1" : "Value above 2^64 - 1");
+        text.add(" outside ").add_number(lo).add("..").add_number(hi).add(" stored in ").add(name);
+        iec_raise_fault(IecFault::Subrange, text, site);
+    }
+    // Below 0 and unsigned: the check below cannot tell it once converted
+    if (!std::is_signed<T>::value && t < 0) subrange_fault(static_cast<long long>(t), lo, hi, name, site);
+#else
+    (void)lo; (void)hi; (void)name; (void)site;
+#endif
+    return iec_store_as<W>(t);
+}
+}  // namespace detail
+
 template<typename T, typename V>
 inline T iec_subrange_store(const V& value, T lo, T hi, const char* name, iec_site site) {
-    const auto v = iec_unwrap(value);
+    const auto v = detail::subrange_value<T>(iec_unwrap(value), lo, hi, name, site);
 #ifndef STRUCPP_NO_BOUNDS_CHECK
     if (detail::subrange_below(v, lo) || detail::subrange_below(hi, v)) {
         detail::subrange_fault(v, lo, hi, name, site);
@@ -2155,6 +2301,16 @@ inline T iec_subrange_store(const V& value, T lo, T hi, const char* name, iec_si
     (void)lo; (void)hi; (void)name; (void)site;
 #endif
     return static_cast<T>(v);
+}
+
+/** The bit a constant selects in a value of `width` bits, or a run-time fault when it has no such bit. */
+template<typename I>
+inline unsigned iec_bit_index(const I& index, unsigned width, iec_site site) {
+    const auto i = iec_unwrap(index);
+    if (detail::subrange_below(i, 0) || !detail::subrange_below(i, width)) {
+        detail::index_fault("Bit index out of range", site, i);
+    }
+    return static_cast<unsigned>(i);
 }
 
 /**
@@ -2177,16 +2333,37 @@ inline void subrange_check_one(const E& elem, T lo, T hi, const char* name, iec_
 }
 template<typename E, typename T>
 inline void subrange_check_one(const E& elem, T lo, T hi, const char* name, iec_site site, std::false_type) {
-    const auto v = iec_unwrap(elem);
+    const auto v = subrange_value<T>(iec_unwrap(elem), lo, hi, name, site);
     if (subrange_below(v, lo) || subrange_below(hi, v)) {
         subrange_fault(v, lo, hi, name, site);
     }
 }
+/**
+ * Whether every element of `arr` lies in `lo..hi`: one pass without a branch,
+ * which the compiler can vectorize. Elements held as another type, or
+ * wrapped, are left to the pass that names the faulty one.
+ */
+template<typename A, typename T>
+inline bool subrange_all_within(const A& arr, T lo, T hi, std::true_type) {
+    T outside = 0;
+    for (const T& elem : arr) {
+        outside = static_cast<T>(outside | static_cast<T>((elem < lo) | (hi < elem)));
+    }
+    return outside == 0;
+}
+template<typename A, typename T>
+inline bool subrange_all_within(const A&, T, T, std::false_type) { return false; }
+
 template<typename A, typename T>
 inline void subrange_check_array(const A& arr, T lo, T hi, const char* name, iec_site site) {
+    using E = typename A::element_type;
+    if (subrange_all_within(arr, lo, hi,
+            std::integral_constant<bool, std::is_integral<T>::value && std::is_same<E, T>::value>{})) {
+        return;
+    }
     for (const auto& elem : arr) {
         subrange_check_one(elem, lo, hi, name, site,
-            std::integral_constant<bool, iec_is_nested_array<typename A::element_type>::value>{});
+            std::integral_constant<bool, iec_is_nested_array<E>::value>{});
     }
 }
 }  // namespace detail
@@ -2208,20 +2385,21 @@ inline const A& iec_subrange_store_each(const A& src, T lo, T hi, const char* na
 /**
  * Integer `/` whose divisor may be 0: a division by zero is a run-time fault
  * naming the POU, line and task; the minimum value / -1 wraps instead of trapping.
+ * The quotient is of the type C++ computes in: DINT for the narrow integers.
  */
 template<typename A, typename B>
-inline auto iec_div(const A& a, const B& b, iec_site site) -> decltype(a / b) {
-    using Result = decltype(a / b);
+inline auto iec_div(const A& a, const B& b, iec_site site)
+    -> decltype((iec_unwrap(a) + 0) / (iec_unwrap(b) + 0)) {
     const auto av = iec_unwrap(a) + 0;
     const auto bv = iec_unwrap(b) + 0;
     using C = decltype(av / bv);
     if (bv == 0) iec_site_fault(IecFault::DivideByZero, "Division by zero", site);
     if (::strucpp::iec_mod_minus_one(bv)) {
-        return Result(static_cast<C>(
+        return static_cast<C>(
             static_cast<std::make_unsigned_t<C>>(0) -
-            static_cast<std::make_unsigned_t<C>>(av)));
+            static_cast<std::make_unsigned_t<C>>(av));
     }
-    return a / b;
+    return av / bv;
 }
 
 namespace detail {
@@ -2230,6 +2408,33 @@ constexpr bool temporal_zero(IecTemporal32<K> v) noexcept { return v.raw == 0u; 
 template<typename N, std::enable_if_t<std::is_arithmetic<N>::value, int> = 0>
 constexpr bool temporal_zero(N v) noexcept { return v == 0; }
 }  // namespace detail
+
+namespace detail {
+/** The magnitude of a signed 64-bit value. */
+constexpr uint64_t iec_magnitude(int64_t v) noexcept {
+    return v < 0 ? uint64_t(0) - static_cast<uint64_t>(v) : static_cast<uint64_t>(v);
+}
+constexpr int64_t iec_signed_as(uint64_t magnitude, bool negative) noexcept {
+    return static_cast<int64_t>(negative ? uint64_t(0) - magnitude : magnitude);
+}
+}  // namespace detail
+
+/** A 64-bit unsigned integer and a signed one, divided by value (not by 0): the quotient's low 64 bits. */
+constexpr int64_t iec_quotient(uint64_t a, int64_t b) noexcept {
+    return detail::iec_signed_as(a / detail::iec_magnitude(b), b < 0);
+}
+constexpr int64_t iec_quotient(int64_t a, uint64_t b) noexcept {
+    return detail::iec_signed_as(detail::iec_magnitude(a) / b, a < 0);
+}
+/** iec_quotient with a divisor that may be 0: a run-time fault. */
+inline int64_t iec_div(uint64_t a, int64_t b, iec_site site) {
+    if (b == 0) iec_site_fault(IecFault::DivideByZero, "Division by zero", site);
+    return iec_quotient(a, b);
+}
+inline int64_t iec_div(int64_t a, uint64_t b, iec_site site) {
+    if (b == 0) iec_site_fault(IecFault::DivideByZero, "Division by zero", site);
+    return iec_quotient(a, b);
+}
 
 /**
  * A TIME, DATE, TOD or DT `/` a number or a duration (DIV_TIME too): a zero
@@ -2242,20 +2447,6 @@ inline auto iec_temporal_div(const A& a, const N& n, iec_site site)
     if (detail::temporal_zero(d)) iec_site_fault(IecFault::DivideByZero, "Division by zero", site);
     return iec_unwrap(a) / d;
 }
-
-namespace detail {
-/** A REAL result in ns: truncated toward zero, modulo 2^64 (not finite: 0), as a TIME wraps modulo 2^32. */
-inline int64_t ltime_from_double(double v) noexcept {
-    if (!std::isfinite(v)) return 0;
-    const double t = std::trunc(v);
-    if (t >= -9223372036854775808.0 && t < 9223372036854775808.0) return static_cast<int64_t>(t);
-    const double two64 = 18446744073709551616.0;
-    const double m = std::fmod(t, two64);
-    const double p = m < 0 ? m + two64 : m;
-    if (p >= two64) return 0;
-    return static_cast<int64_t>(static_cast<uint64_t>(p));
-}
-}  // namespace detail
 
 /** An LTIME times a REAL or LREAL (either order): in double, truncated toward zero, modulo 2^64. */
 template<typename A, typename N>
@@ -2301,6 +2492,14 @@ inline auto iec_divtime(const A& a, const B& b, iec_site site) -> decltype(DIVTI
 template<typename A, typename B>
 constexpr auto iec_mod(const A& a, const B& b) -> decltype(a % b) {
     return b == 0 || ::strucpp::iec_mod_minus_one(b + 0) ? decltype(a % b)(0) : a % b;
+}
+
+/** MOD of a 64-bit unsigned integer and a signed one by value: the sign of the first operand. */
+constexpr int64_t iec_mod(uint64_t a, int64_t b) noexcept {
+    return b == 0 ? 0 : static_cast<int64_t>(a % detail::iec_magnitude(b));
+}
+constexpr int64_t iec_mod(int64_t a, uint64_t b) noexcept {
+    return b == 0 ? 0 : detail::iec_signed_as(detail::iec_magnitude(a) % b, a < 0);
 }
 
 // =============================================================================
@@ -2428,6 +2627,48 @@ template<typename T, typename... Args,
     std::enable_if_t<is_any_int_v<T> && !is_any_bit_v<T>, int> = 0>
 inline T XOR(T first, T second, Args... rest) noexcept {
     return XOR(XOR(first, second), rest...);
+}
+
+// The integers of different types declared before ADD
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> ADD(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_integer_t<A, B, Rest...>;
+    return ADD(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
+        detail::as_common_integer<T>(rest)...);
+}
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> MUL(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_integer_t<A, B, Rest...>;
+    return MUL(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
+        detail::as_common_integer<T>(rest)...);
+}
+template<typename A, typename B>
+inline detail::common_integer_t<A, B> SUB(A a, B b) noexcept {
+    using T = detail::common_integer_t<A, B>;
+    return SUB(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b));
+}
+template<typename A, typename B>
+inline detail::common_integer_t<A, B> MOD(A a, B b) noexcept {
+    using T = detail::common_integer_t<A, B>;
+    return MOD(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b));
+}
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> AND(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_integer_t<A, B, Rest...>;
+    return AND(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
+        detail::as_common_integer<T>(rest)...);
+}
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> OR(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_integer_t<A, B, Rest...>;
+    return OR(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
+        detail::as_common_integer<T>(rest)...);
+}
+template<typename A, typename B, typename... Rest>
+inline detail::common_integer_t<A, B, Rest...> XOR(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_integer_t<A, B, Rest...>;
+    return XOR(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
+        detail::as_common_integer<T>(rest)...);
 }
 
 // =============================================================================
@@ -2681,6 +2922,20 @@ inline IEC_UDINT IEC_SIZEOF(const T&) noexcept {
     return static_cast<IEC_UDINT>(sizeof(T));
 }
 
+/** An ARRAY[*] is as large as the array it is bound to. */
+template<typename T>
+inline IEC_UDINT IEC_SIZEOF(const ArrayView1D<T>& v) noexcept {
+    return static_cast<IEC_UDINT>(static_cast<UDINT_t>(v.size() * sizeof(T)));
+}
+template<typename T>
+inline IEC_UDINT IEC_SIZEOF(const ArrayView2D<T>& v) noexcept {
+    return static_cast<IEC_UDINT>(static_cast<UDINT_t>(v.size() * sizeof(T)));
+}
+template<typename T>
+inline IEC_UDINT IEC_SIZEOF(const ArrayView3D<T>& v) noexcept {
+    return static_cast<IEC_UDINT>(static_cast<UDINT_t>(v.size() * sizeof(T)));
+}
+
 /** SIZEOF of a type name: the size IEC_SIZEOF gives a value of `T`, with no value built. */
 template<typename T>
 struct iec_size_of_type {
@@ -2702,11 +2957,15 @@ inline IEC_UDINT IEC_SIZEOF(const IEC_REFERENCE_TO<T>&) noexcept {
 /**
  * MEMCPY(dest, src, n) - Copies n bytes from src to dest.
  * CODESYS extension. Accepts uintptr_t addresses from ADR() for
- * pointer arithmetic compatibility.
+ * pointer arithmetic compatibility. A null address copies nothing and gives 0.
  */
 inline IEC_ULINT MEMCPY(IEC_ULINT dest, IEC_ULINT src, std::size_t n) {
-    std::memcpy(reinterpret_cast<void*>(static_cast<std::uintptr_t>(dest)),
-                reinterpret_cast<const void*>(static_cast<std::uintptr_t>(src)), n);
+    const std::uintptr_t d = static_cast<std::uintptr_t>(dest);
+    const std::uintptr_t s = static_cast<std::uintptr_t>(src);
+    if (d == 0 || s == 0) return IEC_ULINT(0);
+    if (n != 0) {
+        std::memcpy(reinterpret_cast<void*>(d), reinterpret_cast<const void*>(s), n);
+    }
     return dest;
 }
 
