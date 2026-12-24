@@ -305,6 +305,7 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Alerter\nVAR\n  _sink : I_Sink;\nEND_VAR'],
                 ['b1', 'b', METHOD, `METHOD FB_init : BOOL\nVAR_INPUT ${flags} itfSink : I_Sink; END_VAR`],
                 ['b2', 'b', METHOD, 'METHOD Attach : BOOL\nVAR_INPUT\n  itfOther : OwnNames.I_Sink;\nEND_VAR'],
+                ['b4', 'b', METHOD, 'METHOD Text : BOOL\nVAR_IN_OUT CONSTANT\n  sKey : STRING;\nEND_VAR'],
                 ['b3', 'b', METHOD, 'METHOD Detach : BOOL\nVAR_INPUT\n  itfOther : Elsewhere.I_Sink;\nEND_VAR'],
                 ['c', TOP, '6654496c-404d-479a-aad2-8551054e5f1e', 'INTERFACE I_Sink'],
                 // A variable named like a type the compiler does not know is not that type
@@ -334,6 +335,7 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 const source = JSON.parse(fs.readFileSync(ownNames.file, 'utf8')).sources.map((s) => s.source).join('\n');
                 assert(!/hFile|Clock/i.test(source) && /nOpen : INT/.test(source) && /nPlain : INT/.test(source), 'only the variables of an unknown type are left out');
                 assert(/_sink : I_Sink;/.test(source) && /itfSink : I_Sink;/.test(source), 'what uses a type the stub declares itself is kept');
+                assert(/VAR_IN_OUT CONSTANT\n\s*sKey : STRING;/.test(source), 'an in-out parameter that takes a literal stays one');
                 assert(/METHOD Attach/.test(source), 'a type qualified with the library\'s own name is kept');
                 assert(!/Detach/.test(source), 'a qualified spelling of it that the compiler does not resolve costs only its own use');
                 const sink = errorsOf('itf : I_Sink;\n    fb : FB_Alerter(itfSink := itf);', ownNames);

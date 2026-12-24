@@ -810,7 +810,7 @@ class StDeclarationParser {
                 if (tok.type === 'ident' && tok.value.toUpperCase() === 'END_VAR') { this.eat(); break; }
                 if (tok.value === ';') { this.eat(); continue; }
                 const before = this.i;
-                const decl = this.parseVar(lead, heading === 'VAR_GLOBAL' ? constant : false);
+                const decl = this.parseVar(lead, heading === 'VAR_GLOBAL' || heading === 'VAR_IN_OUT' ? constant : false);
                 if (decl) rows.push(...decl);
                 else if (this.i === before) this.i++;
             }

@@ -112,6 +112,17 @@ function sectionLines(keyword, rows) {
     ];
 }
 
+/** The `VAR_IN_OUT` block lines, in the rows' order; those that take a constant in blocks of their own. */
+function inOutLines(rows) {
+    const lines = [];
+    const all = rows || [];
+    for (let i = 0, end; i < all.length; i = end) {
+        for (end = i; end < all.length && !!all[end].constant === !!all[i].constant;) end++;
+        lines.push(...sectionLines(all[i].constant ? 'VAR_IN_OUT CONSTANT' : 'VAR_IN_OUT', all.slice(i, end)));
+    }
+    return lines;
+}
+
 /** The text split at the commas outside parentheses, brackets and strings. */
 function splitArguments(text) {
     const parts = [];
@@ -187,7 +198,7 @@ function methodLines(m) {
         `METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returns ? ` : ${m.returns}` : ''}`,
         ...sectionLines('VAR_INPUT', m.inputs),
         ...sectionLines('VAR_OUTPUT', m.outputs),
-        ...sectionLines('VAR_IN_OUT', m.in_out),
+        ...inOutLines(m.in_out),
         'END_METHOD'
     ];
 }
@@ -245,7 +256,7 @@ function recordLines(entry, records) {
             `FUNCTION ${name} : ${d.returns || 'BOOL'}`,
             ...sectionLines('VAR_INPUT', d.inputs),
             ...sectionLines('VAR_OUTPUT', d.outputs),
-            ...sectionLines('VAR_IN_OUT', d.in_out),
+            ...inOutLines(d.in_out),
             'END_FUNCTION'
         ];
     }
@@ -254,7 +265,7 @@ function recordLines(entry, records) {
             `PROGRAM ${name}`,
             ...sectionLines('VAR_INPUT', d.inputs),
             ...sectionLines('VAR_OUTPUT', d.outputs),
-            ...sectionLines('VAR_IN_OUT', d.in_out),
+            ...inOutLines(d.in_out),
             'END_PROGRAM'
         ];
     }
@@ -265,7 +276,7 @@ function recordLines(entry, records) {
         ...sectionLines('VAR CONSTANT', neededConstants(d)),
         ...sectionLines('VAR_INPUT', d.inputs),
         ...sectionLines('VAR_OUTPUT', d.outputs),
-        ...sectionLines('VAR_IN_OUT', d.in_out),
+        ...inOutLines(d.in_out),
         ...sectionLines('VAR', stubLocals(d.locals, records)),
         ...methods.flatMap(methodLines),
         ...properties.flatMap(propertyLines),
