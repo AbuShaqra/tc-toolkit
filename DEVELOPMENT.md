@@ -2206,7 +2206,9 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   is unchanged and mapUnitPosition needs nothing new. The run gets copies of the units.
 - **Filter** (`createLibraryFilter`, errors only, counted as `filteredLibraryDiagnostics` and shown in
   the summary): `Undeclared variable/function 'X'`, `Undefined type 'X'`, `'X' is not a constant`
-  (array bound) — when X is a known library name the project does not declare; `'T' has no
+  (array bound) — when X is a known library name the project does not declare (not `Undeclared variable 'X'`
+  for a variable only a qualified-only library list of this run declares, `qualifiedOnlyVariables`: it stays,
+  and `reclassify` rewrites it to name the list); `'T' has no
   member/method 'X'` and `'X' is an internal variable of FUNCTION_BLOCK 'T'` (a library block's `VAR`
   read from outside: whether TwinCAT allows it is not decided here) only when T is a library FB/struct
   this run declared; `T has no input or output

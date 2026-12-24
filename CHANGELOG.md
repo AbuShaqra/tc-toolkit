@@ -44,7 +44,8 @@
   assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT` variables, arguments on ACTION calls and
   `VAR_IN_OUT CONSTANT`. As in TwinCAT, an integer stored into a pointer is now a warning, and an error in a
   block no PROGRAM uses is a warning: Build Project leaves such a block out. `{attribute 'qualified_only'}` is
-  honoured on global variable lists and enumerations, also on a library's lists.
+  honoured on global variable lists and enumerations, also on a library's lists: a variable of such a library list
+  written without the list's name is an error that says what to write.
 - **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages.
 
 ### Changed
@@ -75,10 +76,6 @@
 - **PLC Libraries, hover and completion** showed a stub's array of pointers and pointer to pointer with a level
   missing.
 - **Local stubs** for OSCAT and Tc3_Mc3PlanarMotion can be built.
-
-### Known issues
-- `{attribute 'qualified_only'}` on a global variable list is not enforced by Build Project: unqualified access
-  to such a list is accepted.
 
 ## 0.13.0
 
