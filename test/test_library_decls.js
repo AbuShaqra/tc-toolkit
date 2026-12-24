@@ -952,6 +952,44 @@ function inputsOf(project) {
         q.cleanup();
     }
 
+    // One name in two library lists: the list user code reads it from without a qualifier declares it
+    {
+        const OPAQUE = '<TypeSignature type="Type"><Name>T_SynOpaque</Name></TypeSignature>';
+        const list = (name, rows) => `<TypeSignature type="VarGlobal"><Name>${name}</Name><Constants>${rows.map(([n, t]) => `<Constant><Name>${n}</Name><DataType>${t}</DataType></Constant>`).join('')}</Constants></TypeSignature>`;
+        const library = (title, body) => `<Library><LibraryName>${title}</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor><TypeSignatures>${body}</TypeSignatures></Library>`;
+        /** The declarations of the lists, for a second library whose reference is or is not a system library's. */
+        const lists = (/** @type {string} */ title, /** @type {string} */ listName, /** @type {{second?: boolean, first?: boolean}} */ system = {}) => {
+            const w = buildSynthLibProject({ root: SCRATCH, references: [[title, title.replace(/ /g, '')]],
+                signatures: (xml) => xml.replace(OPAQUE, OPAQUE + list('GVL_SynMath', [['PI', 'LREAL'], ['cSynTwo', 'LREAL']]))
+                    .replace('</LibrarySignatures>', library(title, list(listName, [['PI', 'LREAL'], ['cSynMeterOnly', 'INT']])) + '</LibrarySignatures>') });
+            try {
+                const plcproj = path.join(w.projectDir, 'SynProj_PLC.plcproj');
+                let xml = fs.readFileSync(plcproj, 'utf8');
+                const mark = (/** @type {string} */ ns) => { xml = xml.replace(`<Namespace>${ns}</Namespace>`, `$&\n      <SystemLibrary>true</SystemLibrary>`); };
+                if (system.second) mark(title.replace(/ /g, ''));
+                if (system.first) mark('SynMotion');
+                fs.writeFileSync(plcproj, xml);
+                const kn = ld.gatherLibraryKnowledge({ projectDir: w.projectDir, roots: [w.ws] });
+                const set = ld.buildDeclarations(kn, { texts: ['x := PI * cSynTwo + cSynMeterOnly;'], userNames: new Set(), compilerNames: new Set() });
+                const of = (/** @type {string} */ name) => (set.files.find(file => file.globalListName === name) || { text: '' }).text;
+                return { math: of('GVL_SynMath'), other: of(listName) };
+            } finally { w.cleanup(); }
+        };
+        const has = (/** @type {string} */ listText, /** @type {string} */ name) => new RegExp(`\\t${name} :`).test(listText);
+        let r = lists('Second Lib', 'GVL_SynMeter');
+        assert(has(r.math, 'PI') && has(r.other, 'PI'), 'LISTS: two ordinary lists both declare a name they share (which is meant is not known)');
+        r = lists('Second Lib', 'GVL_SynMeter', { second: true });
+        assert(has(r.math, 'PI') && !has(r.other, 'PI') && has(r.other, 'cSynMeterOnly'),
+            `LISTS: a system library's list does not declare a name an ordinary library's list has; its other names stay (${JSON.stringify(r)})`);
+        r = lists('Second Lib', 'GVL_SynMeter', { second: true, first: true });
+        assert(has(r.math, 'PI') && has(r.other, 'PI'), 'LISTS: two system libraries\' lists both declare it');
+        r = lists('VisuElemMeter', 'CommonConstants');
+        assert(has(r.math, 'PI') && !has(r.other, 'PI') && has(r.other, 'cSynMeterOnly'),
+            `LISTS: a list that takes a qualifier does not declare a name another library's list has (${JSON.stringify(r)})`);
+        r = lists('VisuElemMeter', 'GVL_SynMeter');
+        assert(has(r.other, 'PI'), 'LISTS: only the list known to take a qualifier is treated so');
+    }
+
     project.cleanup();
     fs.rmSync(SCRATCH, { recursive: true, force: true });
     if (errors > 0) {

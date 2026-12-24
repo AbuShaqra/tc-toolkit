@@ -47,6 +47,7 @@ const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
 const { defaultCacheDir, packFolder } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
 const { plainLiteral, literalFits } = require('./core/stLiterals');
+const { collectPlcProjFiles, readLibraryReferences } = require('./lsp/plcprojRefs');
 const { blockCommentEnd } = require('./stComments');
 const { parseEventClasses, systemProjectsOf, eventDeclarations } = require('./projectEvents');
 
@@ -319,6 +320,7 @@ function stripNamespaces(text, namespaces) {
  * @typedef {Object} RawDecl One library symbol the sources describe, before it is resolved.
  * @property {'fb'|'function'|'struct'|'enum'|'alias'|'gvl'} kind
  * @property {string} name
+ * @property {boolean} [yields] A global list that leaves a name to another list that has it too (markListAccess).
  * @property {boolean} [qualifiedOnly] An enumeration whose values, or a global list whose variables, are
  *   written with its name only.
  * @property {string} origin `tmc`, `sig`, or `tsproj` for the Event Logger's generated globals.
@@ -760,6 +762,7 @@ function gatherLibraryKnowledge(o) {
         if (/^\d+(?:\.\d+)*$/.test(entry.version || '')) pinnedVersions.set(String(entry.namespace || '').toLowerCase(), entry.version);
     }
     applyDumpFacts(decls, facts);
+    markListAccess(decls, projectDir);
     for (const [key, entries] of fbInits) {
         const d = decls.get(key);
         const init = d && d.kind === 'fb' ? knownFbInit(entries, tmcNamespaces.get(key), pinnedVersions) : null;
@@ -899,6 +902,59 @@ function applyDumpFacts(decls, facts) {
             if (!m.value && m.constant && given && given.size === 1 && !given.has('') && facts.referencedLists.has(key)) m.value = [...given][0];
         }
     }
+}
+
+/**
+ * Library lists whose variables TwinCAT gives to user code only with the list's name, although no source read
+ * here says so (measured in XAE 3.1.4026.22). Lower-cased library title → lower-cased list names.
+ */
+const QUALIFIED_ONLY_LISTS = new Map([['visuelemmeter', new Set(['commonconstants'])]]);
+
+/**
+ * Marks the library lists a plain name does not reach first (`yields`): one of a library whose `.plcproj`
+ * reference is a system library's, and one of QUALIFIED_ONLY_LISTS. A list the `.tmc` marks `qualified_only` is
+ * not marked: its qualified uses are the usual ones and stay checked. See shadowedListMembers for what the mark decides.
+ * @param {Map<string, RawDecl>} decls
+ * @param {string} projectDir
+ */
+function markListAccess(decls, projectDir) {
+    const system = new Set();
+    /** @type {string[]} */
+    const plcprojs = [];
+    if (projectDir) collectPlcProjFiles(projectDir, plcprojs);
+    for (const file of plcprojs) {
+        for (const b of readLibraryReferences(file) || []) if (b.system && b.namespace) system.add(b.namespace.toLowerCase());
+    }
+    for (const d of decls.values()) {
+        if (d.kind !== 'gvl') continue;
+        // The dump names the library by its title, the `.tmc` by its namespace: for these libraries they are the same
+        const lists = QUALIFIED_ONLY_LISTS.get(String(d.library || '').toLowerCase()) || QUALIFIED_ONLY_LISTS.get(String(d.namespace || '').toLowerCase());
+        if ((d.namespace && system.has(d.namespace.toLowerCase())) || (lists && lists.has(d.name.toLowerCase()))) d.yields = true;
+    }
+}
+
+/**
+ * The variables a library list does not declare, because another list declares the name and is the one a
+ * plain use means: of the lists that share a name, exactly one does not yield (markListAccess). The compiler knows neither distinction and would call the name ambiguous. Any other sharing is
+ * left as it is.
+ * @param {RawDecl[]} lists The global lists to be written.
+ * @returns {Map<string, Set<string>>} Lower-cased list → the lower-cased variables it leaves out.
+ */
+function shadowedListMembers(lists) {
+    /** @type {Map<string, RawDecl[]>} */
+    const owners = new Map();
+    for (const d of lists) for (const m of d.members || []) owners.set(m.name.toLowerCase(), [...(owners.get(m.name.toLowerCase()) || []), d]);
+    /** @type {Map<string, Set<string>>} */
+    const hidden = new Map();
+    for (const [name, all] of owners) {
+        if (all.length < 2 || all.filter(d => !d.yields).length !== 1) continue;
+        for (const d of all) {
+            if (!d.yields) continue;
+            const key = d.name.toLowerCase();
+            hidden.set(key, (hidden.get(key) || new Set()).add(name));
+        }
+    }
+    return hidden;
 }
 
 /**
@@ -1444,9 +1500,10 @@ function buildDeclarations(knowledge, o) {
     const partialIo = new Set();
     /** @type {string[]} */
     const texts = [];
+    const shadowed = shadowedListMembers([...included].map(key => /** @type {RawDecl} */ (declOf(key))).filter(d => d && d.kind === 'gvl'));
     for (const key of [...included].sort()) {
         const d = /** @type {RawDecl} */ (declOf(key));
-        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames });
+        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames, shadowed: shadowed.get(key) });
         if (!text) { included.delete(key); counts.unresolved++; continue; }
         if (d.kind === 'gvl') files.push({ name: `lib-${files.length + 1}.st`, text, globalListName: d.name });
         else texts.push(text);
@@ -1468,8 +1525,9 @@ function buildDeclarations(knowledge, o) {
  * @param {RawDecl} d
  * @param {{typeOk: (t: string, at?: 'text'|'base'|'result'|'property') => boolean, typeText: (t: string, at?: 'text'|'base'|'result'|'property') => string,
  *   initialValue: (m: RawMember, structMember: boolean) => string, ns: Set<string>, decls: Map<string, RawDecl>,
- *   included: Set<string>, userNames?: Set<string>}} c `userNames`: a global the project declares
- *   itself is left out of a library list (a plain use would otherwise be ambiguous).
+ *   included: Set<string>, userNames?: Set<string>, shadowed?: Set<string>}} c `userNames`: a global the project declares
+ *   itself is left out of a library list (a plain use would otherwise be ambiguous). `shadowed`: the list's
+ *   variables another list declares in its place (shadowedListMembers).
  * @returns {string} '' when nothing writable is left.
  */
 function renderDeclaration(d, c) {
@@ -1554,7 +1612,8 @@ function renderDeclaration(d, c) {
     } else if (d.kind === 'alias') {
         lines.push(`TYPE ${d.name} : ${c.typeText(d.baseType || '')};`, 'END_TYPE');
     } else if (d.kind === 'gvl') {
-        const members = (d.members || []).filter(m => IDENT.test(m.name) && c.typeOk(m.type) && !(c.userNames && c.userNames.has(m.name.toLowerCase())));
+        const members = (d.members || []).filter(m => IDENT.test(m.name) && c.typeOk(m.type) && !(c.userNames && c.userNames.has(m.name.toLowerCase()))
+            && !(c.shadowed && c.shadowed.has(m.name.toLowerCase())));
         if (members.length === 0) return '';
         lines.push(...vars('VAR_GLOBAL CONSTANT', members.filter(m => m.constant)), ...vars('VAR_GLOBAL', members.filter(m => !m.constant)));
     }
