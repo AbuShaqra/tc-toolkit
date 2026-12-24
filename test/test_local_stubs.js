@@ -320,6 +320,9 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 const source = JSON.parse(fs.readFileSync(ownBound.file, 'utf8')).sources.map((s) => s.source).join('\n');
                 assert(/VAR CONSTANT\n\s*n : UINT := 5;\n\s*END_VAR/.test(source) && /fifo : ARRAY/.test(source), 'the constant the bound names is kept, no other');
             }
+            // TwinCAT takes 16#FFFF in an INT enumeration for its bits, the compiler not
+            const wide = await stubOf('WideEnum', [['a', TOP, STRUCTURE, 'TYPE E_Wide :\n(\n  eA := 1,\n  eNone := 16#FFFF,\n  eSame := eA\n) INT;\nEND_TYPE']]);
+            assert(wide.ok && /eNone := -1,\n\s*eSame := eA/.test(JSON.parse(fs.readFileSync(wide.file, 'utf8')).sources.map((s) => s.source).join('\n')), `an enumeration value outside its base type is written as the one with its bits (${wide.note})`);
             // An alias with no base is not written, so what uses it cannot stay either
             const noBase = await stubOf('NoBase', [
                 ['a', TOP, STRUCTURE, 'TYPE T_Empty : ;\nEND_TYPE'],

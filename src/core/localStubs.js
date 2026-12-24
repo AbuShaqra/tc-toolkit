@@ -27,7 +27,7 @@ const { spawn } = require('child_process');
 const libraryFormat = require('./libraryFormat');
 const { discoverInstalledLibraries } = require('./libraryReferences');
 const { parseProjectInfo } = require('./libraryProjectInfo');
-const { plainLiteral, literalFits } = require('./stLiterals');
+const { integerInType, plainLiteral, literalFits } = require('./stLiterals');
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENUM_BASES = new Set(['SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT', 'ULINT', 'BYTE', 'WORD', 'DWORD', 'LWORD']);
@@ -39,7 +39,7 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
 /** Written into the sidecar; raised when the generated declarations change, so that older packs are made again. */
-const STUB_REVISION = 4;
+const STUB_REVISION = 5;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
@@ -219,9 +219,9 @@ function recordLines(entry, records) {
     if (!IDENT.test(name)) return [];
     if (entry.category === 'type') {
         if (d.kind === 'enum') {
-            const values = (d.values || []).filter((v) => IDENT.test(v.name))
-                .map((v) => (String(v.value || '') !== '' ? `${v.name} := ${v.value}` : v.name));
             const base = String(d.base || '').toUpperCase();
+            const values = (d.values || []).filter((v) => IDENT.test(v.name))
+                .map((v) => (String(v.value || '') !== '' ? `${v.name} := ${integerInType(v.value, base)}` : v.name));
             return ['TYPE ' + name + ' :', '(', ...values.map((v, i) => `    ${v}${i < values.length - 1 ? ',' : ''}`),
                 `)${ENUM_BASES.has(base) ? ` ${base}` : ''};`, 'END_TYPE'];
         }

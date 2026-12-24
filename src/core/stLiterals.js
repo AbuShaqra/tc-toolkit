@@ -103,4 +103,25 @@ function integerText(value) {
     return String(m[1] === '-' ? -n : n);
 }
 
-module.exports = { integerText, plainLiteral, literalFits };
+/** The bits of each integer type, and whether it has a sign. */
+const INTEGER_TYPES = /** @type {Record<string, [number, boolean]>} */ ({
+    SINT: [8, true], INT: [16, true], DINT: [32, true], LINT: [64, true], USINT: [8, false], UINT: [16, false], UDINT: [32, false],
+    ULINT: [64, false], BYTE: [8, false], WORD: [16, false], DWORD: [32, false], LWORD: [64, false]
+});
+
+/**
+ * An enumeration value as its base type holds it: the compiler refuses one outside the type's range (`16#FFFF` of an
+ * INT), which a library may have. Any other value or type unchanged.
+ * @param {string} value
+ * @param {string} type
+ * @returns {string}
+ */
+function integerInType(value, type) {
+    const [bits, signed] = INTEGER_TYPES[String(type || '').trim().toUpperCase()] || [0, false];
+    const decimal = bits ? integerText(value) : '';
+    if (!decimal) return value;
+    const fitted = String(signed ? BigInt.asIntN(bits, BigInt(decimal)) : BigInt.asUintN(bits, BigInt(decimal)));
+    return fitted === decimal ? value : fitted;
+}
+
+module.exports = { integerText, integerInType, plainLiteral, literalFits };

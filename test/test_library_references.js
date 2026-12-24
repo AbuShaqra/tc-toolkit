@@ -817,7 +817,8 @@ async function commandTests() {
         Object.assign(vscodeStub, {
             window: {
                 ...vscodeStub.window,
-                showWarningMessage: async (message, options, action) => { modal = { message, options, action }; return 'Remove'; },
+                // While XAE runs on this machine, what was done is told in a warning too
+                showWarningMessage: async (message, options, action) => { if (options && options.modal) modal = { message, options, action }; return 'Remove'; },
                 showInformationMessage: async () => undefined
             }
         });

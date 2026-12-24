@@ -466,6 +466,15 @@ function inputsOf(project) {
         }
     }
 
+    // ── A project block's own mistake with a library interface ───────────────────────────────────────
+    {
+        const f2 = ld.createLibraryFilter({ knownNames: new Set(['i_synitf', 'p']), userNames: new Set(['fb_user']), owners: new Set(), globalLists: new Set(), olderInterface: () => true });
+        const kept = { severity: 'error', message: "FUNCTION_BLOCK 'FB_User' implements 'I_SynItf' but its property 'P' is PRIVATE, an interface's is PUBLIC" };
+        const lacks = { severity: 'error', message: "FUNCTION_BLOCK 'FB_User' implements 'I_SynItf' but does not provide property 'P'" };
+        const gone = f2.select([kept, lacks]);
+        assert(!gone.has(kept) && gone.has(lacks), 'FILTER: a property that is there but PRIVATE stays an error, one an older interface asks for does not');
+    }
+
     // ── The filter's belt-and-braces split for a qualifier the stripper missed ───────────────────
     {
         const sf = ld.createLibraryFilter({
@@ -943,6 +952,14 @@ function inputsOf(project) {
         assert(!drops("Undeclared variable 'NOWHERE'") && !drops("Function block 'FB_SYNLOGGER' has no method 'NOWHERE'"), 'PACK: a typo elsewhere still is');
         const none = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: path.join(SCRATCH, 'no-packs') });
         assert(none.stats.stubPacks === 0 && !none.decls.has('fb_synpacked'), 'PACK: without a downloaded pack nothing changes');
+    }
+
+    // ── An enumeration value its base type has only as a bit pattern ──────────────────────────────────
+    {
+        const e = { kind: 'enum', name: 'E_SynWide', origin: 'archive', topLevel: true, baseType: 'INT', values: [{ name: 'eA', value: '1' }, { name: 'eNone', value: '65535' }, { name: 'eLow', value: '-32768' }, { name: 'eFar', value: '70000' }] };
+        const written = (/** @type {string} */ baseType) => ld.buildDeclarations({ ...knowledge, decls: new Map([['e_synwide', { ...e, baseType }]]) }, { texts: ['E_SynWide'], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        assert(/\(eA := 1, eNone := -1, eLow := -32768, eFar := 4464\) INT;/.test(written('INT')), `ENUM: a value outside INT is written as the INT with its bits (${written('INT')})`);
+        assert(/eNone := 65535, eLow := 32768, eFar := 4464\) UINT;/.test(written('UINT')) && /eNone := 65535/.test(written('DINT')) && /eFar := 70000\);/.test(written('')), 'ENUM: so for an unsigned base; one that fits, or without a base, stays');
     }
 
     // ── No dump: the .tmc and the archive names still give types and the filter ───────────────
