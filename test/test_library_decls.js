@@ -1002,13 +1002,13 @@ function inputsOf(project) {
             const checkOf = (/** @type {Record<string, string>} */ sources, /** @type {string|string[]} */ unit, /** @type {any[]} */ before = [], /** @type {any} */ gvl = null) => {
                 const decls = new Map(before.map((d) => [d.name.toLowerCase(), { topLevel: true, library: 'SynA', namespace: 'SynA', origin: 'tmc', ...d }]));
                 const callables = new Map();
-                const known = new Set([...decls.values()].flatMap(d => [d.name, ...(d.members || []).map((/** @type {any} */ m) => m.name)]).map(n => n.toLowerCase()));
+                const names = new Set([...decls.values()].flatMap(d => [d.name, ...(d.members || []).map((/** @type {any} */ m) => m.name)]).map(n => n.toLowerCase()));
                 const read = Object.entries(sources).map(([library, source]) => ({ library, namespace: library, referenced: !library.startsWith('Dep'), records: packRecords(source, library + '_Globals') }));
-                ld.applyPackDeclarations(read, /** @type {any} */ (decls), known, callables);
-                for (const d of decls.values()) for (const n of [d.name, ...(d.members || []), ...(d.values || []), ...(d.methods || []), ...(d.properties || [])]) known.add((n.name || n).toLowerCase());
-                const inputs = [unit].flat().map((stText, i) => ({ name: `u${i}.st`, filePath: `u${i}.st`, unit: { stText, lines: stText.split('\n') } }));
-                if (gvl) inputs.push(/** @type {any} */ ({ name: 'g.st', filePath: 'g.st', unit: { stText: gvl.text, lines: [], rootType: 'GVL', rootName: gvl.name, globalListName: gvl.name } }));
-                const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, inputs, compilerPath: BUNDLED, knowledge: { ...knowledge, decls, knownNames: known, callables } });
+                ld.applyPackDeclarations(read, /** @type {any} */ (decls), names, callables);
+                for (const d of decls.values()) for (const n of [d.name, ...(d.members || []), ...(d.values || []), ...(d.methods || []), ...(d.properties || [])]) names.add((n.name || n).toLowerCase());
+                const units = [unit].flat().map((stText, i) => ({ name: `u${i}.st`, filePath: `u${i}.st`, unit: { stText, lines: stText.split('\n') } }));
+                if (gvl) units.push(/** @type {any} */ ({ name: 'g.st', filePath: 'g.st', unit: { stText: gvl.text, lines: [], rootType: 'GVL', rootName: gvl.name, globalListName: gvl.name } }));
+                const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, inputs: units, compilerPath: BUNDLED, knowledge: { ...knowledge, decls, knownNames: names, callables } });
                 const written = c.extraFiles.map((/** @type {any} */ x) => `[${x.globalListName || ''}] ${x.text}`).join('');
                 return { text: written, drops: (/** @type {string} */ message) => { const d = { severity: 'error', message, file: 'u0.st' }; return c.filter.select([d]).has(d); } };
             };
