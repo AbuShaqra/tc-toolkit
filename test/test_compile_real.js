@@ -574,11 +574,23 @@ function assert(cond, msg) {
             + '<Properties><Property><Name>qualified_only</Name></Property></Properties></DataType>'),
             signatures: (/** @type {string} */ xml) => xml.replace('<TypeSignature type="VarGlobal"><Name>GVL_SynConst</Name>', '<TypeSignature type="VarGlobal"><Name>GVL_SynOnly</Name><Constants><Constant><Name>cSynOnly</Name><DataType>DINT</DataType></Constant></Constants></TypeSignature>\n      <TypeSignature type="VarGlobal"><Name>GVL_SynConst</Name>') };
         clean(await libRun('', 'nSum := GVL_SynOnly.nSynOnly + GVL_SynOnly.cSynOnly;', only), 0, 'a variable of a qualified-only library list, with the list name');
-        // Not accepted, but hidden by the filter (a known library name), not reported: see HANDOFF
+        // Without the list name it is an error, and the message says what to write
         for (const name of ['nSynOnly', 'cSynOnly']) {
             const bare = await libRun('', `nSum := ${name};`, only);
-            assert(bare.result.errors === 0 && bare.extra === 1, `LIB: ${name} without the list name is not accepted (${bare.result.errors} error(s), ${bare.extra} filtered)`);
+            assert(bare.extra === 0, `LIB: ${name} without the list name is not hidden by the filter (${bare.extra} filtered)`);
+            reports(bare, new RegExp(`write GVL_SynOnly\\.${name}\\b`), `${name} without the list name`);
         }
+        // The hint has the list's own spelling of the variable
+        reports(await libRun('', 'nSum := nsynonly;', only), /write GVL_SynOnly\.nSynOnly$/, 'a bare use in another spelling');
+        // A variable a block inherits from a library block, which the declaration leaves out, is not the list's of that name
+        const onlyWithSpan = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynOnly</Name><SubItem><Name Static="true">nSynOnly</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>'
+            + '<SubItem><Name Static="true">tSynSpan</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem><Properties><Property><Name>qualified_only</Name></Property></Properties></DataType>'),
+            edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', 'FB_UserOwnName EXTENDS FB_SynAxis'), impl: 'tSynSpan := tSynSpan;' }
+                : name === 'MAIN' ? { decl: x.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\nEND_VAR'), impl: `${x.impl}\r\nfbMine();` } : x) };
+        const inheritedSpan = await libRun('', '', onlyWithSpan);
+        assert(inheritedSpan.result.errors === 0 && inheritedSpan.extra === 2, `LIB: an inherited variable named like one of a qualified-only list stays filtered (${inheritedSpan.result.errors} error(s), ${inheritedSpan.extra} filtered)`);
+        // A name no library has stays the compiler's own message
+        reports(await libRun('', 'nSum := nSynNowhere;', only), /^Undeclared variable 'nSynNowhere'$/i, 'a name no list declares');
 
         const list = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynMore</Name><SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize></SubItem></DataType>') };
         clean(await libRun('', 'fDist := GVL_SynMore.cSynGain;', list), 1, 'a name that two library lists declare is filtered');

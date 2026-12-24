@@ -1838,6 +1838,36 @@ function bareLibraryName(name, o) {
  */
 
 /**
+ * The variables that only a qualified-only library list of this run declares, by lower-cased name, each with its
+ * list and its own spelling. Left out, because written bare it may be the other one: a name that is also a library
+ * declaration of its own, a variable of a list without the mark or of two marked lists, and a name a library block
+ * or structure has as a parameter, variable, member, method, property or action (a block that extends it reads it bare).
+ * @param {LibraryKnowledge} knowledge
+ * @param {Set<string>} globalLists Lower-cased names of the lists this run declares.
+ * @returns {Map<string, {list: string, name: string}>}
+ */
+function qualifiedOnlyVariables(knowledge, globalLists) {
+    /** @type {Map<string, {list: string, name: string}|null>} null: not only a marked list's */
+    const found = new Map();
+    for (const d of knowledge.decls.values()) {
+        if (d.kind !== 'gvl') {
+            const rows = [d.io, d.locals, d.members, d.methods, d.properties].map(l => (l || []).map(x => x.name)).flat();
+            for (const n of [...rows, ...(d.actions || [])]) found.set(String(n).toLowerCase(), null);
+            continue;
+        }
+        const marked = !!d.qualifiedOnly && globalLists.has(d.name.toLowerCase());
+        for (const m of d.members || []) {
+            const key = m.name.toLowerCase();
+            found.set(key, marked && !found.has(key) && !knowledge.decls.has(key) ? { list: d.name, name: m.name } : null);
+        }
+    }
+    /** @type {Map<string, {list: string, name: string}>} */
+    const out = new Map();
+    for (const [key, v] of found) if (v) out.set(key, v);
+    return out;
+}
+
+/**
  * The filter: an ERROR is dropped only when it says a symbol is not declared AND that symbol is a
  * known library name the project does not declare itself. A missing member, or an internal variable
  * read from outside, is dropped only on a library type this run declared (the `.tmc` and dump member
@@ -1848,13 +1878,15 @@ function bareLibraryName(name, o) {
  * name that several global lists declare only when every one is a library list this run declared; an error on
  * a call only when the library's own signature may allow the call (`callVerdict`); an undeclared variable also when it
  * is, in that file, a variable of a library block that a block of the project extends and that is not declared.
+ * A variable of a qualified-only library list written without the list's name stays: it is an error in TwinCAT too.
  * Everything else — every warning, every user symbol, every unknown name — stays.
- * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>,
+ * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>, qualifiedOnly?: Map<string, {list: string, name: string}>,
  *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>,
  *   callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
  *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
  *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
  *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
+ *   `qualifiedOnly`: see qualifiedOnlyVariables.
  * @returns {LibraryFilter}
  */
 function createLibraryFilter(o) {
@@ -1887,7 +1919,9 @@ function createLibraryFilter(o) {
                 let drop = false;
                 if (c.kind === 'undeclared' || c.kind === 'undefined-type') {
                     const bare = bareLibraryName(c.name, o);
-                    drop = bare !== c.name || library(c.name) || (!!o.inherited && o.inherited(String(/** @type {any} */ (d).file || ''), c.name));
+                    const isInherited = !!o.inherited && o.inherited(String(/** @type {any} */ (d).file || ''), c.name);
+                    const needsList = /^Undeclared variable '/.test(d.message) && bare === c.name && !isInherited && !!o.qualifiedOnly && o.qualifiedOnly.has(c.name.toLowerCase());
+                    drop = !needsList && (bare !== c.name || library(c.name) || isInherited);
                     if (drop && c.kind === 'undefined-type') droppedTypes.add(bare.toLowerCase());
                 }
                 else if (c.kind === 'member' || c.kind === 'internal') drop = o.owners.has(String(c.owner).toLowerCase()) && library(c.name);
@@ -2061,7 +2095,8 @@ function prepareLibraryCheck(o) {
         if (names.size > 0) inheritedNames.set(input.name, names);
     }
     const inherited = (/** @type {string} */ file, /** @type {string} */ name) => (ofFile(inheritedNames, file) || EMPTY_NAMES).has(name.toLowerCase());
-    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited,
+    const qualifiedOnly = qualifiedOnlyVariables(knowledge, set.globalLists);
+    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited, qualifiedOnly,
         namespaces: new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]) };
     const filter = createLibraryFilter(filters);
     // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
@@ -2144,6 +2179,11 @@ function prepareLibraryCheck(o) {
             if (!d || d.severity !== 'error') continue;
             const c = classifyMessage(d.message);
             if (!c || (c.kind !== 'undeclared' && c.kind !== 'undefined-type')) continue;
+            const only = /^Undeclared variable '[^']+'$/.test(d.message) && !userNames.has(c.name.toLowerCase()) ? qualifiedOnly.get(c.name.toLowerCase()) : undefined;
+            if (only && !inherited(String(d.filePath || ''), c.name)) {
+                d.message = `'${only.name}' is a variable of global variable list '${only.list}', which is qualified_only: write ${only.list}.${only.name}`;
+                continue;
+            }
             const isQualified = String(c.name || '').includes('.');
             const tail = isQualified ? String(c.name).slice(String(c.name).lastIndexOf('.') + 1) : String(c.name || '');
             const key = tail.toLowerCase();
