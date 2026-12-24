@@ -37,8 +37,10 @@ function packRecords(text, listName) {
     let owner = null;
     /** @type {any} the property whose accessors follow */
     let property = null;
-    // The packs published so far write VAR_IN_OUT CONSTANT without CONSTANT; with it a variable is taken as well
-    const params = (/** @type {any} */ d) => ({ inputs: d.sections.inputs, outputs: d.sections.outputs, in_out: d.sections.in_out.map((/** @type {any} */ r) => ({ ...r, constant: true })) });
+    // The packs published so far write VAR_IN_OUT CONSTANT without CONSTANT
+    const params = (/** @type {any} */ d) => ({ inputs: d.sections.inputs, outputs: d.sections.outputs, in_out: d.sections.in_out.map((/** @type {any} */ r) => ({ ...r, anyConstant: true })) });
+    // and the in-outs last, wherever the library has them: a positional argument would go to the wrong one
+    const orderLost = (/** @type {any} */ d) => d.sections.in_out.length > 0 && d.sections.inputs.length + d.sections.outputs.length > 0;
     const add = (/** @type {any} */ record, marked = false) => entries.set(record.name.toUpperCase(), { name: record.name, ...(marked ? { qualified_only: true } : {}), record });
     while (parser.i < parser.toks.length) {
         const start = parser.i;
@@ -62,7 +64,7 @@ function packRecords(text, listName) {
         const d = parser.parseDeclaration();
         if (!d) continue;
         if (d.kind === 'METHOD') {
-            if (owner) owner.methods.push({ name: d.name, ...params(d), returns: d.returns });
+            if (owner && !orderLost(d)) owner.methods.push({ name: d.name, ...params(d), returns: d.returns });
         } else if (d.kind === 'PROPERTY') {
             property = { name: d.name, type: d.type, get: false, set: false };
             if (owner) owner.properties.push(property);
@@ -77,7 +79,7 @@ function packRecords(text, listName) {
         } else {
             const record = { name: d.name, kind: d.kind, extends: d.extends, implements: d.implements, ...params(d), returns: d.returns, methods: [], properties: [],
                 ...(d.kind === 'FUNCTION_BLOCK' ? { locals: d.sections.locals, constants: d.sections.constants, actions: [] } : {}) };
-            add(record);
+            if (d.kind !== 'FUNCTION' || !orderLost(d)) add(record);
             owner = d.kind === 'FUNCTION' ? null : record;
         }
     }

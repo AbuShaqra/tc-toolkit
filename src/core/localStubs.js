@@ -39,7 +39,7 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
 /** Written into the sidecar; raised when the generated declarations change, so that older packs are made again. */
-const STUB_REVISION = 5;
+const STUB_REVISION = 6;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
@@ -112,13 +112,15 @@ function sectionLines(keyword, rows) {
     ];
 }
 
-/** The `VAR_IN_OUT` block lines, in the rows' order; those that take a constant in blocks of their own. */
-function inOutLines(rows) {
+/** A declaration's parameter blocks, in the order the library declares the parameters: positional arguments go by it. */
+function parameterLines(d) {
+    const of = (keyword, rows) => (rows || []).map((r) => ({ r, keyword: keyword === 'VAR_IN_OUT' && r.constant ? 'VAR_IN_OUT CONSTANT' : keyword }));
+    const all = [...of('VAR_INPUT', d.inputs), ...of('VAR_OUTPUT', d.outputs), ...of('VAR_IN_OUT', d.in_out)];
+    if (all.every(({ r }) => r.at !== undefined)) all.sort((a, b) => a.r.at - b.r.at);
     const lines = [];
-    const all = rows || [];
     for (let i = 0, end; i < all.length; i = end) {
-        for (end = i; end < all.length && !!all[end].constant === !!all[i].constant;) end++;
-        lines.push(...sectionLines(all[i].constant ? 'VAR_IN_OUT CONSTANT' : 'VAR_IN_OUT', all.slice(i, end)));
+        for (end = i; end < all.length && all[end].keyword === all[i].keyword;) end++;
+        lines.push(...sectionLines(all[i].keyword, all.slice(i, end).map(({ r }) => r)));
     }
     return lines;
 }
@@ -196,9 +198,7 @@ function neededConstants(d) {
 function methodLines(m) {
     return [
         `METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returns ? ` : ${m.returns}` : ''}`,
-        ...sectionLines('VAR_INPUT', m.inputs),
-        ...sectionLines('VAR_OUTPUT', m.outputs),
-        ...inOutLines(m.in_out),
+        ...parameterLines(m),
         'END_METHOD'
     ];
 }
@@ -254,18 +254,14 @@ function recordLines(entry, records) {
     if (d.kind === 'FUNCTION') {
         return [
             `FUNCTION ${name} : ${d.returns || 'BOOL'}`,
-            ...sectionLines('VAR_INPUT', d.inputs),
-            ...sectionLines('VAR_OUTPUT', d.outputs),
-            ...inOutLines(d.in_out),
+            ...parameterLines(d),
             'END_FUNCTION'
         ];
     }
     if (d.kind === 'PROGRAM') {
         return [
             `PROGRAM ${name}`,
-            ...sectionLines('VAR_INPUT', d.inputs),
-            ...sectionLines('VAR_OUTPUT', d.outputs),
-            ...inOutLines(d.in_out),
+            ...parameterLines(d),
             'END_PROGRAM'
         ];
     }
@@ -274,9 +270,7 @@ function recordLines(entry, records) {
     return [
         `FUNCTION_BLOCK ${name}${ext}${impl}`,
         ...sectionLines('VAR CONSTANT', neededConstants(d)),
-        ...sectionLines('VAR_INPUT', d.inputs),
-        ...sectionLines('VAR_OUTPUT', d.outputs),
-        ...inOutLines(d.in_out),
+        ...parameterLines(d),
         ...sectionLines('VAR', stubLocals(d.locals, records)),
         ...methods.flatMap(methodLines),
         ...properties.flatMap(propertyLines),

@@ -137,6 +137,12 @@ function inputsOf(project) {
     // ── Gathering and declarations, from the synthetic project ─────────────────────────────────
     const project = buildSynthLibProject({ root: SCRATCH });
     const inputs = inputsOf(project);
+    {
+        const method = '<Method><Name>MSynText</Name><ReturnType>BOOL</ReturnType><Parameter><Name>v</Name><Type>INT</Type><BitSize>16</BitSize></Parameter><Parameter><Name>sKey</Name><Type ReferenceTo="true">STRING(80)</Type><BitSize>64</BitSize><Properties><Property><Name>ItemType</Name><Value>InOut</Value></Property></Properties></Parameter></Method>';
+        const d = ld.parseTmcDeclarations(TMC.replace('<Method><Name>MSynReset</Name>', method + '<Method><Name>MSynReset</Name>')).decls.find((/** @type {any} */ x) => x.name === 'FB_SynAxis');
+        assert(JSON.stringify(d.methods[0].params) === JSON.stringify([{ name: 'v', type: 'INT', scope: 'VAR_INPUT' }, { name: 'sKey', type: 'STRING(80)', scope: 'VAR_IN_OUT', anyConstant: true }]),
+            `TMC: an in-out parameter is of the type itself, and whether it is a constant one is not known (${JSON.stringify(d.methods[0].params)})`);
+    }
     const knowledge = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws] });
     assert(knowledge.hasSignatures && knowledge.stats.archives === 1 && knowledge.stats.tmcFiles === 1 && knowledge.namespaces.has('synmotion'),
         'GATHER: the dump at the workspace root, the archive, the .tmc and the namespace are read');
@@ -900,6 +906,16 @@ function inputsOf(project) {
         const p = (/** @type {string} */ name, constant = false) => ({ name, type: 'INT', scope: 'VAR_IN_OUT', ...(constant ? { constant: true } : {}) });
         const k = { ...knowledge, decls: new Map([['f_synio', { kind: 'function', name: 'F_SynIo', origin: 'archive', topLevel: true, returnType: 'BOOL', io: [p('a'), p('b', true), p('c', true), p('d')] }]]) };
         const out = ld.buildDeclarations(k, { texts: ['F_SynIo'], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        // Positional arguments go by the order the library declares the parameters in
+        const q = (/** @type {string} */ name, /** @type {string} */ scope, rest = {}) => ({ name, type: 'INT', scope, ...rest });
+        const mixed = [q('v', 'VAR_INPUT'), q('member', 'VAR_IN_OUT', { anyConstant: true }), q('value', 'VAR_INPUT'), q('hr', 'VAR_OUTPUT')];
+        const WANT = /VAR_INPUT\n\tv : INT;\nEND_VAR\nVAR_IN_OUT CONSTANT\n\tmember : INT;\nEND_VAR\nVAR_INPUT\n\tvalue : INT;\nEND_VAR\nVAR_OUTPUT\n\thr : INT;\nEND_VAR/;
+        const text2 = (/** @type {any} */ d) => ld.buildDeclarations({ ...knowledge, decls: new Map([[d.name.toLowerCase(), { origin: 'tmc', topLevel: true, ...d }]]) }, { texts: [d.name], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        assert(WANT.test(text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })) && WANT.test(text2({ kind: 'fb', name: 'FB_SynMixed', io: [], methods: [{ name: 'M', returnType: 'BOOL', params: mixed }] })),
+            `IN_OUT: parameters keep the source's order; an in-out that may be a constant one takes a literal (${text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })})`);
+        assert(/VAR_IN_OUT\n\tmember : INT;/.test(text2({ kind: 'fb', name: 'FB_SynOwn', io: [mixed[1]], methods: [] })), 'IN_OUT: a block\'s own stays one a derived block may write to');
+        const itf = text2({ kind: 'interface', name: 'I_SynMixed', methods: [{ name: 'M', returnType: 'BOOL', params: mixed }, { name: 'N', returnType: 'BOOL', params: [q('b', 'VAR_IN_OUT', { constant: true })] }] });
+        assert(!/METHOD M\b/.test(itf) && /METHOD N : BOOL\nVAR_IN_OUT CONSTANT/.test(itf), `IN_OUT: an interface does not ask a block for a constness that is not known (${itf})`);
         assert(/VAR_IN_OUT\n\ta : INT;\nEND_VAR\nVAR_IN_OUT CONSTANT\n\tb : INT;\n\tc : INT;\nEND_VAR\nVAR_IN_OUT\n\td : INT;\nEND_VAR/.test(out), `IN_OUT: a constant one is marked, and the order stays (${out})`);
     }
 
@@ -915,14 +931,16 @@ function inputsOf(project) {
             'METHOD MRun : HRESULT', 'VAR_INPUT', '    sText : STRING(80);', 'END_VAR', 'END_METHOD',
             'PROPERTY nBoth : DINT', 'GET', 'END_GET', 'SET', 'END_SET', 'END_PROPERTY', 'PROPERTY nRead : DINT', 'GET', 'END_GET', 'END_PROPERTY',
             'METHOD MText : BOOL', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_METHOD',
+            'METHOD MMixed : BOOL', 'VAR_INPUT', '    v : INT;', 'END_VAR', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_METHOD',
             'ACTION ActGo', 'END_ACTION', 'END_FUNCTION_BLOCK', '',
             'INTERFACE I_SynPacked', 'METHOD MRun : HRESULT', 'VAR_INPUT', '    sText : STRING(80);', 'END_VAR', 'END_METHOD', 'END_INTERFACE', '',
             'FUNCTION_BLOCK FB_SynAxis', 'VAR_INPUT', '    nWrong : INT;', 'END_VAR', 'METHOD MSynPackOnly : BOOL', 'END_METHOD', 'METHOD MSynReset : LREAL', 'END_METHOD', 'END_FUNCTION_BLOCK', '',
             'FUNCTION F_SynPacked : BOOL', 'VAR_INPUT', '    n : INT;', 'END_VAR', 'END_FUNCTION', '',
+            'FUNCTION F_SynPackedMixed : BOOL', 'VAR_INPUT', '    v : INT;', 'END_VAR', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_FUNCTION', '',
             'FUNCTION F_SynPackedArray : BOOL', 'VAR_INPUT', '    a : ARRAY[0..cSynPacked] OF INT;', 'END_VAR', 'END_FUNCTION', '',
             '(* Global list: Global constants *)', 'VAR_GLOBAL CONSTANT', '    cSynPacked : UINT := 16#F;', 'END_VAR', '',
             '(* Global list: GVL_SynConst *)', 'VAR_GLOBAL CONSTANT', '    cSynMax : DINT := 99;', '    cSynLater : DINT := 7;', 'END_VAR', ''].join('\n'),
-        { functionBlocks: [{ name: 'FB_SYNPACKED', methods: [{ name: 'MRUN' }] }], functions: [{ name: 'F_SYNPACKED' }], globals: [{ name: 'CSYNPACKED' }] });
+        { functionBlocks: [{ name: 'FB_SYNPACKED', methods: [{ name: 'MRUN' }] }], functions: [{ name: 'F_SYNPACKED' }, { name: 'F_SYNPACKEDMIXED' }], globals: [{ name: 'CSYNPACKED' }] });
         pack('SynPackBase', 'FUNCTION_BLOCK FB_SynBase\nVAR_INPUT\n    stHead : ST_SynHead;\nEND_VAR\nEND_FUNCTION_BLOCK\n\nTYPE ST_SynHead :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n');
         fs.writeFileSync(path.join(cache, 'index.json'), JSON.stringify({ index: { packVersion: '1.0.0', libraries: { SynMotion: { dependencies: ['SynPackBase'] }, SynPackBase: { dependencies: ['SynMotion'] } } } }));
         const packed = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: cache });
@@ -947,6 +965,8 @@ function inputsOf(project) {
         const packCheck = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs, compilerPath: BUNDLED, stubCacheDir: cache, knowledge: undefined });
         // The packs write every in-out parameter without CONSTANT, also those that take a literal
         assert(/METHOD MText : BOOL\nVAR_IN_OUT CONSTANT\n\tsKey : STRING;\nEND_VAR/.test(all), `PACK: an in-out parameter takes a literal too (${all})`);
+        // nor in what order in-out and other parameters stand
+        assert(!/MMixed/.test(all) && use('F_SynPackedMixed()') === '' && packed.knownNames.has('f_synpackedmixed'), 'PACK: a method or function whose parameter order is lost is not declared');
         const e = (/** @type {string} */ message) => ({ severity: 'error', message });
         const drops = (/** @type {string} */ message) => packCheck.filter.select([e(message)]).size === 1;
         assert(drops("Function block 'FB_SYNPACKED' has no method 'NOWHERE'") && drops("Function block 'FB_SYNPACKED' has no member 'NOWHERE'"), 'PACK: a member the pack does not have is not reported');

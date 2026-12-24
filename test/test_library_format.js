@@ -76,6 +76,8 @@ assert(rec.entries.get('ST_HIDDENFIELD').record.fields.length === 1 && rec.entri
 
 {
     const inOuts = new lf.StDeclarationParser('FUNCTION F_X : BOOL\nVAR_IN_OUT CONSTANT\n  sText : STRING;\nEND_VAR\nVAR_IN_OUT\n  nOut : INT;\nEND_VAR\nVAR_INPUT CONSTANT\n  nIn : INT;\nEND_VAR').parseDeclaration().sections;
+    const placed = [...inOuts.in_out, ...inOuts.inputs].map((r) => r.at);
+    assert(placed.join() === '0,1,2', `each parameter knows its place among all (${placed})`);
     assert(inOuts.in_out.map((r) => `${r.name}:${r.constant}`).join() === 'sText:true,nOut:false' && inOuts.inputs[0].constant === false, `a VAR_IN_OUT CONSTANT parameter keeps its mark (${JSON.stringify(inOuts.in_out)})`);
 }
 // What a block that extends an archive's block can use of it (`derivable`), beside the public signature

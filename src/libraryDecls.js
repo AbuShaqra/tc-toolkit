@@ -327,7 +327,8 @@ function stripNamespaces(text, namespaces) {
  *   library content, not interface.
  * @property {boolean} [optional] An input a call may leave out: it has a default. False when it is known to
  *   have none, undefined when the source does not say.
- * @property {boolean} [constant]
+ * @property {boolean} [constant] Also of a `VAR_IN_OUT CONSTANT` parameter.
+ * @property {boolean} [anyConstant] An in-out parameter of which the source does not say whether it is CONSTANT.
  */
 
 /**
@@ -484,7 +485,9 @@ function parseTmcDeclarations(xml) {
                     }
                     properties.set(key, prop);
                 } else if (!method.name.startsWith('__')) {
-                    methods.push({ name: method.name, returnType: method.returnType || '', params: (method.params || []).map(p => ({ name: p.name, type: p.type, scope: p.scope })) });
+                    methods.push({ name: method.name, returnType: method.returnType || '', params: (method.params || []).map(p => (p.scope === 'VAR_IN_OUT'
+                        // The file writes an in-out as a reference, and does not say whether it is a CONSTANT one
+                        ? { name: p.name, type: p.type.replace(/^REFERENCE TO /i, ''), scope: p.scope, anyConstant: true } : { name: p.name, type: p.type, scope: p.scope })) });
                 }
             }
             const values = new Map(plain.map(m => [m.name.toLowerCase(), m.value]));
@@ -1721,14 +1724,14 @@ function renderDeclaration(d, c) {
         return `\t${r.name} : ${c.typeText(r.type, r.scope === 'VAR_IN_OUT' ? 'base' : 'text')}${value ? ` := ${value}` : ''};`;
     };
     const vars = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => (rows.length === 0 ? [] : [keyword, ...rows.map(row), 'END_VAR']);
-    const byScope = (/** @type {RawMember[]} */ rows, /** @type {string} */ scope) => rows.filter(r => r.scope === scope && writable(r.name));
-    /** The in-out parameters in their order; those that take a constant in blocks of their own. */
-    const inOuts = (/** @type {RawMember[]} */ rows) => {
-        const all = byScope(rows, 'VAR_IN_OUT');
+    /** Parameters in their order (positional arguments go by it), a block for each run of one kind. An in-out that may be a CONSTANT one is written so: it takes a variable too. */
+    const parameters = (/** @type {RawMember[]} */ rows) => {
+        const kindOf = (/** @type {RawMember} */ r) => (r.scope === 'VAR_IN_OUT' && (r.constant || r.anyConstant) ? 'VAR_IN_OUT CONSTANT' : String(r.scope));
+        const all = rows.filter(r => /^VAR_(?:INPUT|OUTPUT|IN_OUT)$/.test(String(r.scope)) && writable(r.name));
         const out = [];
         for (let i = 0, end; i < all.length; i = end) {
-            for (end = i; end < all.length && !!all[end].constant === !!all[i].constant;) end++;
-            out.push(...vars(all[i].constant ? 'VAR_IN_OUT CONSTANT' : 'VAR_IN_OUT', all.slice(i, end)));
+            for (end = i; end < all.length && kindOf(all[end]) === kindOf(all[i]);) end++;
+            out.push(...vars(kindOf(all[i]), all.slice(i, end)));
         }
         return out;
     };
@@ -1756,14 +1759,14 @@ function renderDeclaration(d, c) {
         for (const m of of.methods || []) {
             const key = m.name.toLowerCase();
             if (!writable(m.name) || taken.has(key) || changed(m.returnType || '', ...m.params.map(p => p.type))) continue;
+            if (of.kind === 'interface' && m.params.some(p => p.anyConstant)) continue;
             // FB_init is written with the inputs whose types resolve: its arguments are named, so one left
             // out shifts nothing, and the filter drops the error on it (libraryFbInit).
             const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
             if ((m.returnType && !c.typeOk(m.returnType, 'result')) || !params.every(p => writable(p.name) && c.typeOk(p.type))) continue;
             taken.add(key);
             out.push(`METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returnType ? ` : ${c.typeText(m.returnType, 'result')}` : ''}`,
-                ...vars('VAR_INPUT', byScope(params, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(params, 'VAR_OUTPUT')),
-                ...inOuts(params), 'END_METHOD');
+                ...parameters(params), 'END_METHOD');
         }
         for (const p of of.properties || []) {
             const key = p.name.toLowerCase();
@@ -1779,8 +1782,7 @@ function renderDeclaration(d, c) {
     if (d.kind === 'function') {
         const io = d.io || [];
         lines.push(`FUNCTION ${d.name} : ${c.typeText(d.returnType || '', 'result')}`,
-            ...vars('VAR_INPUT', byScope(io, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(io, 'VAR_OUTPUT')),
-            ...inOuts(io), 'END_FUNCTION');
+            ...parameters(io), 'END_FUNCTION');
     } else if (d.kind === 'fb') {
         const base = d.extendsType ? stripNamespaces(d.extendsType, c.ns) : '';
         // Members an ancestor already declares are not declared again, except FB_init: each block has its own.
@@ -1795,11 +1797,11 @@ function renderDeclaration(d, c) {
             for (const p of parent.properties || []) inherited.add(p.name.toLowerCase());
             cursor = parent.extendsType ? String(stripNamespaces(parent.extendsType, c.ns) || '').toLowerCase() : '';
         }
-        const io = (d.io || []).filter(m => !inherited.has(m.name.toLowerCase()));
+        // A derived block of the project may write to an in-out, so one that may be CONSTANT is not written so
+        const io = (d.io || []).filter(m => !inherited.has(m.name.toLowerCase())).map(m => ({ ...m, anyConstant: false }));
         const implemented = interfaces();
         lines.push(`FUNCTION_BLOCK ${d.name}${base ? ` EXTENDS ${base}` : ''}${implemented ? ` IMPLEMENTS ${implemented}` : ''}`,
-            ...vars('VAR_INPUT', byScope(io, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(io, 'VAR_OUTPUT')),
-            ...inOuts(io));
+            ...parameters(io));
         const taken = new Set(io.map(m => m.name.toLowerCase()));
         // The block's own variables, so a derived block of the project can use them. One whose type
         // does not resolve is left out (a use of it stays undeclared and is filtered).
