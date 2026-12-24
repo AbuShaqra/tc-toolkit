@@ -167,7 +167,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   tooling (outside this repo) from the installed type-system export: 302 types and 140 interfaces not already declared by a
   richer pack (`TcEventEntry` stays in `Tc3_EventLogger`, `GUID`/`HRESULT` in the system packs); two names (`ENUM`, `XWORD`)
   are skipped because g++ maps them in its runtime; global-list constants are left out (no values in the export). The toolkit
-  consumer is in progress: always include an index library named `Tc3_GlobalTypes_*` even with no references, apply it under
+  consumer is **done** (checked 2026-12-24 (user ruling: done): a project with no library references gets the eight packs, and a test using `MC.NCTOPLC_CHANNELSTRUCT_2` and `GLOBAL.UINT_24_56` compiles with g++ and passes (2 errors without the packs)): always include an index library named `Tc3_GlobalTypes_*` even with no references, apply it under
   the derived namespace (`GLOBAL`, `MC`, …) to the language server and test runs; the browsable namespace list and the
   Libraries view stay unchanged while `GLOBAL.`/`MC.` member completion is served by the packs (intended); a virtual
   placeholder never shadows a real `.tmc`/project type and a project type never answers under a namespace; Build
