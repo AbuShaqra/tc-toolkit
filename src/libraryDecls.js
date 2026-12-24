@@ -1783,7 +1783,7 @@ function classifyMessage(message) {
     if (m) return { kind: 'internal', name: m[1], owner: m[2] };
     m = /'([^']+)' has no (?:member|method) '([^']+)'/.exec(s);
     if (m) return { kind: 'member', name: m[2], owner: m[1] };
-    m = /^FUNCTION_BLOCK '[^']+' implements '(?<itf>[^']+)' but (?:does not provide (?:method|property) |its property )'(?<member>[^']+)'(?! is (?:PRIVATE|PROTECTED|INTERNAL)\b)/.exec(s)
+    m = /^FUNCTION_BLOCK '[^']+' implements '(?<itf>[^']+)' but (?:does not provide (?:method|property) |its property )'(?<member>[^']+)'(?!(?:: the one it inherits)? is (?:PRIVATE|PROTECTED|INTERNAL)\b)/.exec(s)
         || /^Method '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' does not match interface '(?<itf>[^']+)'/.exec(s)
         || /^Property '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' has type .+, but '(?<itf>[^']+)' declares it /.exec(s);
     if (m && m.groups) return { kind: 'implements', name: m.groups.member, owner: m.groups.itf };

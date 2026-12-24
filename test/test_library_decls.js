@@ -471,8 +471,9 @@ function inputsOf(project) {
         const f2 = ld.createLibraryFilter({ knownNames: new Set(['i_synitf', 'p']), userNames: new Set(['fb_user']), owners: new Set(), globalLists: new Set(), olderInterface: () => true });
         const kept = { severity: 'error', message: "FUNCTION_BLOCK 'FB_User' implements 'I_SynItf' but its property 'P' is PRIVATE, an interface's is PUBLIC" };
         const lacks = { severity: 'error', message: "FUNCTION_BLOCK 'FB_User' implements 'I_SynItf' but does not provide property 'P'" };
-        const gone = f2.select([kept, lacks]);
-        assert(!gone.has(kept) && gone.has(lacks), 'FILTER: a property that is there but PRIVATE stays an error, one an older interface asks for does not');
+        const inherits = { severity: 'error', message: "FUNCTION_BLOCK 'FB_User' implements 'I_SynItf' but does not provide method 'P': the one it inherits is PRIVATE, an interface's is PUBLIC" };
+        const gone = f2.select([kept, lacks, inherits]);
+        assert(!gone.has(kept) && !gone.has(inherits) && gone.has(lacks), 'FILTER: a property or method that is there but PRIVATE stays an error, one an older interface asks for does not');
     }
 
     // ── The filter's belt-and-braces split for a qualifier the stripper missed ───────────────────
