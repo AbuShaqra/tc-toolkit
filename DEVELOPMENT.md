@@ -2205,6 +2205,10 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   `HRESULT` (DINT), which no source describes, are written once as an alias when a unit or a declaration names them.
   The cached stub packs (`core/stubPackDecls.js`) come last: `applyPackDeclarations` adds what no other source has and
   never replaces, as a pack may be of another version; an error about something a pack's symbol lacks is dropped.
+  Nor is an error reported that rests on what only a pack says (`packDoubt`: a method's parameters, a missing accessor,
+  a constant), unless the project declares that member, in-out or constant itself. A type two referenced packs give
+  differently is not declared (`joinTypes`). Where a plain name means one of the project's enumeration values, a library's
+  value or variable of that name goes, or needs its type's or list's name (`besideUserValues`).
   Parameters are written in the library's order, as positional arguments go by it. A list whose name the project or
   a type has is declared under a name of its own (`withOwnListNames`). **Selection**: the library symbols
   the units name (a GVL or enum also through a member), from the `.tmc` or a dump library the
