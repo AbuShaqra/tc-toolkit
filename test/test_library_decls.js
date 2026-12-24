@@ -726,9 +726,15 @@ function inputsOf(project) {
         const set = ld.buildDeclarations(a.knowledge, { texts: ['ST_SynSetup'], userNames: new Set(['otcid']), compilerNames: new Set(), compilerTypes: ld.compilerProvidedTypeNames(BUNDLED) });
         assert(!set.files.some(f => /TYPE OTCID/.test(f.text)), 'DECL: nor when the project declares it');
 
-        const listMark = a.knowledge.decls.get('gvl_synconst');
-        assert(listMark.qualifiedOnly === true && a.knowledge.decls.get('st_synpos').qualifiedOnly === undefined, 'GATHER: a list the .tmc marks qualified_only keeps the mark through the merge');
-        assert(!a.check.extraFiles.some(f => /qualified_only/.test(f.text)), 'DECL: it is not written: the compiler ignores the pragma, with a warning');
+        const only = prepare({ tmc: withTypes('<DataType><Name Namespace="SynMotion">GVL_SynOnly</Name><SubItem><Name Static="true">nSynOnly</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>'
+            + '<SubItem><Name Static="true">cSynOnly</Name><Type>DINT</Type><BitSize>32</BitSize><Default><Value>3</Value></Default></SubItem>'
+            + '<Properties><Property><Name>qualified_only</Name></Property></Properties></DataType>'),
+            signatures: (xml) => xml.replace('<TypeSignature type="VarGlobal"><Name>GVL_SynConst</Name>', '<TypeSignature type="VarGlobal"><Name>GVL_SynOnly</Name><Constants><Constant><Name>cSynOnly</Name><DataType>DINT</DataType></Constant></Constants></TypeSignature>\n      <TypeSignature type="VarGlobal"><Name>GVL_SynConst</Name>') }, '', 'GVL_SynOnly.nSynOnly := 1;');
+        const listMark = only.knowledge.decls.get('gvl_synonly');
+        assert(listMark.qualifiedOnly === true && only.knowledge.decls.get('gvl_synconst').qualifiedOnly !== true, 'GATHER: a list the .tmc marks qualified_only keeps the mark through the merge');
+        const marked = only.check.extraFiles.filter(f => /qualified_only/.test(f.text));
+        assert(marked.length === 1 && marked[0].text === "{attribute 'qualified_only'}\nVAR_GLOBAL CONSTANT\n\tcSynOnly : DINT := 3;\nEND_VAR\n{attribute 'qualified_only'}\nVAR_GLOBAL\n\tnSynOnly : DINT;\nEND_VAR\n",
+        `DECL: the mark is written before each VAR_GLOBAL block of that list, and of no other declaration (${marked.map(f => f.text).join('|')})`);
         const twoLists = prepare({ tmc: withTypes(dataType('GVL_SynMore', '<SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type></SubItem>')) }, '', 'fDist := GVL_SynMore.cSynGain;');
         assert(twoLists.drops("'cSynGain' is declared in lists GVL_SynConst and GVL_SynMore; qualify it as GVL_SynConst.cSynGain or GVL_SynMore.cSynGain"), 'FILTER: drops a name two library lists declare');
         assert(!twoLists.drops("'cSynGain' is declared in lists GVL_SynConst and GVL_User; qualify it as GVL_SynConst.cSynGain or GVL_User.cSynGain")

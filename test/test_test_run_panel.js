@@ -21,11 +21,19 @@ function assert(cond, msg) {
 }
 
 const REPO = path.join(__dirname, '..');
-const SAMPLE = path.join(REPO, 'sample', 'TcToolkitSample');
-if (!fs.existsSync(SAMPLE) || resolveGpp({ configured: '', ...thisMachine() }).ok !== true) {
+const ORIGINAL = path.join(REPO, 'sample', 'TcToolkitSample');
+if (!fs.existsSync(ORIGINAL) || resolveGpp({ configured: '', ...thisMachine() }).ok !== true) {
     console.log('[SKIP] needs the sample project and g++');
     process.exit(0);
 }
+// A copy of the sample with a pragma the compiler does not know, so the run has a compiler warning to carry.
+const SAMPLE = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'tctk-run-panel-')), 'TcToolkitSample');
+fs.cpSync(ORIGINAL, SAMPLE, { recursive: true });
+process.on('exit', () => { try { fs.rmSync(path.dirname(SAMPLE), { recursive: true, force: true }); } catch { /* best effort */ } });
+const GVL = path.join(SAMPLE, 'TcToolkitSample_PLC', 'GVLs', 'GVL_Hmi.TcGVL');
+const gvlText = fs.readFileSync(GVL, 'utf8');
+if (!gvlText.includes("{attribute 'qualified_only'}")) throw new Error('GVL_Hmi no longer starts with the qualified_only pragma');
+fs.writeFileSync(GVL, gvlText.replace("{attribute 'qualified_only'}", "{attribute 'qualified_only'}\r\n{attribute 'tc_toolkit_unknown_pragma'}"));
 
 /** A TestItemCollection over a Map. */
 function collection() {

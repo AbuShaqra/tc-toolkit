@@ -133,7 +133,7 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     `<SubItem><Name Static="true">cSynMax</Name><Type>DINT</Type><BitSize>32</BitSize><Default><Value>15</Value></Default></SubItem>` +
     `<SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize><Default><Value>2.5</Value></Default></SubItem>` +
     `<SubItem><Name Static="true">sSynBanner</Name><Type>STRING(20)</Type><BitSize>168</BitSize><Default><String>SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK</String></Default></SubItem>` +
-    `<Properties><Property><Name>qualified_only</Name></Property></Properties></DataType>` +
+    `</DataType>` +
     `<DataType><Name Namespace="SynMotion">ST_SynLimits</Name><BitSize>128</BitSize>` +
     `<SubItem><Name>fMin</Name><Type>LREAL</Type><BitSize>64</BitSize><BitOffs>0</BitOffs></SubItem>` +
     `<SubItem><Name>fMax</Name><Type>LREAL</Type><BitSize>64</BitSize><BitOffs>64</BitOffs></SubItem></DataType>` +

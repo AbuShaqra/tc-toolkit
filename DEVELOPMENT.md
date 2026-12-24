@@ -2384,7 +2384,8 @@ profile listed 55 TwinCAT feature ids including `var_in_out_constant`, while `qu
 until the fork fixed method calls through a qualified-only GVL member (`GVL.f.M()` reported `Undeclared variable
 'GVL.f'`); no patch), and `39b9762` (2026-12-24; 63 commits after `51b76e7`, fork #575-#637, no patch: every TwinCAT
 difference from IEC now needs a feature switch, so the profile lists 84 ids - all of the fork's own TwinCAT profile
-except `qualified_only_attribute`, which waits for the library declarations to write the mark for lists; `.stlib`
+except `qualified_only_attribute`, added right after it once the library declarations wrote the mark for the lists
+the `.tmc` marks (85 ids); `.stlib`
 format 4 for a STRUCT with BIT members; an integer stored into a pointer is a warning; an error in a block no PROGRAM
 uses is a warning (`unused_declarations`); a three-part type name is read, so a local stub's unknown namespace is
 reported as "No library has the namespace").

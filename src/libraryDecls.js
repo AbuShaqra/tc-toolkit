@@ -1615,7 +1615,9 @@ function renderDeclaration(d, c) {
         const members = (d.members || []).filter(m => IDENT.test(m.name) && c.typeOk(m.type) && !(c.userNames && c.userNames.has(m.name.toLowerCase()))
             && !(c.shadowed && c.shadowed.has(m.name.toLowerCase())));
         if (members.length === 0) return '';
-        lines.push(...vars('VAR_GLOBAL CONSTANT', members.filter(m => m.constant)), ...vars('VAR_GLOBAL', members.filter(m => !m.constant)));
+        // The mark belongs to one VAR_GLOBAL block, so each block of a qualified-only list has it
+        const block = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => (rows.length > 0 && d.qualifiedOnly ? ["{attribute 'qualified_only'}"] : []).concat(vars(keyword, rows));
+        lines.push(...block('VAR_GLOBAL CONSTANT', members.filter(m => m.constant)), ...block('VAR_GLOBAL', members.filter(m => !m.constant)));
     }
     return lines.join('\n') + '\n';
 }

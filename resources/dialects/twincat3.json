@@ -86,7 +86,8 @@
     "action_override",
     "enum_as_number",
     "var_stat",
-    "strict_enumerations"
+    "strict_enumerations",
+    "qualified_only_attribute"
   ],
   "semantics": {}
 }
