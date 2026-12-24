@@ -689,6 +689,20 @@ function assert(cond, msg) {
             assert(run.result.warnings === 0, `LIB: with no warning (${run.result.warnings})`);
         }
 
+        // A constant and a literal for a library's in-out: neither the .tmc nor the dump says which ones are VAR_IN_OUT CONSTANT
+        const keyed = { tmc: addTypes('<DataType><Name Namespace="SynMotion">FB_SynKeyed</Name><BitSize>64</BitSize>' + io('nIo', 'DINT', 'InOut')
+            + '<Method><Name>AddText</Name><ReturnType>BOOL</ReturnType>' + parameter('sText', 'STRING(80)', '', 'InOut') + '</Method>'
+            + '<Properties><Property><Name>PouType</Name><Value>FunctionBlock</Value></Property></Properties></DataType>'),
+        signatures: (/** @type {string} */ xml) => before1('F_SynAdd', libFn('F_SynKeyed', [['nA', 'INT']], 'INT').replace('</TypeSignature>', '<InOuts><InOut><Name>nFio</Name><DataType>DINT</DataType></InOut></InOuts></TypeSignature>')
+            + '<TypeSignature type="FunctionBlock"><Name>FB_SynDumped</Name><Inputs/><Outputs/><InOuts><InOut><Name>nDio</Name><DataType>DINT</DataType></InOut></InOuts></TypeSignature>')(xml) };
+        const keyedDecl = '\tfbKeyed : FB_SynKeyed;\r\n\tfbDumped : FB_SynDumped;\r\n\tnKeyed : INT;\r\nEND_VAR\r\nVAR CONSTANT\r\n\tcText : STRING(80) := \'x\';\r\n\tcNum : DINT := 3;';
+        clean(await libRun(keyedDecl, 'fbKeyed.AddText(cText);\r\nfbKeyed.AddText(sText := \'y\');', keyed), 0, 'a constant and a literal for a library method\'s in-out');
+        clean(await libRun(keyedDecl, 'nKeyed := F_SynKeyed(nA := 1, nFio := cNum);\r\nnKeyed := F_SynKeyed(nA := 1, nFio := 4);', keyed), 0, 'the same for a library function\'s');
+        let kept = await libRun(keyedDecl, 'fbKeyed(nIo := cNum);\r\nfbDumped(nDio := cNum);\r\nfbDumped(nDio := 4);', keyed);
+        assert(kept.result.errors === 0, `LIB: the same for a library block's own is not reported (${kept.result.errors} error(s), ${kept.extra} filtered)`);
+        kept = await libRun('END_VAR\r\nVAR CONSTANT\r\n\tcNum : DINT := 3;', 'F_UserOwn(a := cNum);', { edit: (/** @type {string} */ name, /** @type {any} */ o) => (name === 'FB_UserOwnName' ? { decl: `${o.decl}\r\nEND_FUNCTION_BLOCK\r\nFUNCTION F_UserOwn : BOOL\r\nVAR_IN_OUT\r\n\ta : DINT;\r\nEND_VAR\r\nEND_FUNCTION\r\nFUNCTION_BLOCK FB_UserLast`, impl: '' } : name === 'MAIN' ? { decl: o.decl.replace(/\r\nEND_VAR$/, '\r\nEND_VAR\r\nVAR CONSTANT\r\n\tcNum : DINT := 3;\r\nEND_VAR'), impl: `${o.impl}\r\nF_UserOwn(a := cNum);` } : o) });
+        reports(kept, /VAR_IN_OUT 'A' must be bound to a variable, not the constant/i, 'a constant for a plain in-out of the project\'s own function');
+
         // PI in Tc2_System and in a visualization library's CommonConstants, whose reference is a system library's or not
         for (const system of [true, false]) {
             const visuList = (/** @type {string} */ title, /** @type {string} */ name) => `<Library><LibraryName>${title}</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor><TypeSignatures><TypeSignature type="VarGlobal"><Name>${name}</Name><Constants><Constant><Name>PI</Name><DataType>LREAL</DataType></Constant></Constants></TypeSignature></TypeSignatures></Library>`;

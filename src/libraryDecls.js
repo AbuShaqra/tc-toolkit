@@ -498,7 +498,7 @@ function parseTmcDeclarations(xml) {
             decls.push({
                 kind: 'fb', name, origin: 'tmc', topLevel: true, namespace, ioComplete: false,
                 io: (parsed.members || []).filter(m => m.scope).map(m => ({ name: m.name, type: m.type, scope: m.scope,
-                    value: m.scope === 'VAR_INPUT' ? values.get(m.name.toLowerCase()) || '' : '' })),
+                    value: m.scope === 'VAR_INPUT' ? values.get(m.name.toLowerCase()) || '' : '', ...(m.scope === 'VAR_IN_OUT' ? { anyConstant: true } : {}) })),
                 locals: (parsed.members || []).filter(m => !m.scope).map(m => ({ name: m.name, type: m.type, scope: '' })),
                 methods, properties: [...properties.values()], actions, extendsType,
                 implementsTypes: [...block.matchAll(/<Implements[^>]*>([^<]+)<\/Implements>/g)].map(m => m[1].trim())
@@ -1287,6 +1287,8 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, calla
         }
     };
     const copyVars = (/** @type {any[]} */ rows, /** @type {string} */ scope) => (rows || []).map(r => ({ name: r.name, type: r.type, scope,
+        // Nor does the dump say whether an in-out is a CONSTANT one
+        ...(scope === 'VAR_IN_OUT' ? { anyConstant: true } : {}),
         ...(scope === 'VAR_INPUT' ? { value: plainLiteral(r.default), optional: r.default !== undefined ? true : (lib.defaultsKnown ? false : undefined) } : {}) }));
     for (const fb of lib.functionBlocks || []) {
         add({ kind: 'fb', name: fb.name, origin: 'sig', topLevel: referenced, ioComplete: true,
@@ -2630,7 +2632,7 @@ function prepareLibraryCheck(o) {
     const declaredByFile = new Map(inputs.map(i => [i.name, declaredNamesIn(blankCommentsAndStrings(i.unit.stText))]));
     /**
      * Whether an error rests on something only a stub pack says: a pack may be of another version of the library, with
-     * other values, parameters and accessors, and does not say which in-out parameters are CONSTANT.
+     * other values, parameters and accessors. Or on a block's in-out of which no source says whether it is CONSTANT.
      */
     const packDoubt = (/** @type {string} */ message, /** @type {string} */ file) => {
         const s = String(message || '');
@@ -2644,7 +2646,7 @@ function prepareLibraryCheck(o) {
             return fromPack(owner) || libraryChain(libraryBase(owner) || '').some(d => [...(d.methods || []), ...(d.properties || [])].some(x => x.fromPack && is(x, name)));
         }
         m = /^VAR_IN_OUT '([^']+)' must be bound to a variable, not /.exec(s);
-        if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => d.origin === 'pack' && (d.io || []).some(p => p.anyConstant && is(p, m[1])));
+        if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => (d.io || []).some(p => p.anyConstant && is(p, m[1])));
         m = /^Cannot assign to CONSTANT variable '([A-Za-z_]\w*)'/.exec(s);
         if (m) return !(ofFile(declaredByFile, file) || EMPTY_NAMES).has(m[1].toLowerCase()) && declaredDecls.some(d => d.kind === 'gvl' && (d.members || []).some(x => x.constant && (d.origin === 'pack' || x.fromPack) && is(x, m[1])));
         m = /^Ambiguous enum member '([^']+)'/.exec(s) || /^'([^']+)' is a variable of .+ and a value of /.exec(s);

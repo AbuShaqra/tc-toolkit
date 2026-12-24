@@ -104,7 +104,8 @@
     "no_new_user_type_arrays",
     "fb_exit",
     "multiline_strings",
-    "empty_constructs"
+    "empty_constructs",
+    "method_under_property"
   ],
   "semantics": {}
 }
