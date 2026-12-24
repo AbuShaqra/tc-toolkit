@@ -121,7 +121,7 @@ inline DATE_t DATE_PLUS_DAYS(DATE_t d, int64_t days) noexcept {
 
 inline int64_t DATE_TO_NS(IEC_DATE d) noexcept { return DATE_AS_DAYS(d.get()) * DATE_NS_PER_DAY; }
 template<typename L_, std::enable_if_t<std::is_same<L_, int64_t>::value, int> = 0>
-inline int64_t DATE_TO_NS(const IECVar<L_>& d) noexcept { return iec_unwrap(d) * DATE_NS_PER_DAY; }
+inline int64_t DATE_TO_NS(const IECVar<L_>& d) noexcept { return iec_mul<int64_t>(iec_unwrap(d), DATE_NS_PER_DAY); }
 
 /** Nanoseconds since 1970 as an LDATE (days), floored to the day. */
 inline IEC_LDATE DATE_FROM_NS(int64_t ns) noexcept {

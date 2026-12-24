@@ -377,6 +377,18 @@ inline auto iec_ref(R&& r, const char* name, iec_site site) -> decltype(r.target
     return r.target();
 }
 
+/** ADR of a REFERENCE TO: the address of what it is bound to, null for an unbound one. */
+template<typename R>
+inline auto iec_ref_address(R&& r) -> decltype(&r.target()) {
+    return r.is_null() ? nullptr : &r.target();
+}
+
+/** ADR, in an initial value, of a REFERENCE TO nothing has bound; `r` is not read. */
+template<typename R>
+inline auto iec_unbound_address(R& r) noexcept -> decltype(&r.target()) {
+    return nullptr;
+}
+
 /**
  * iec_ref, then `f` on a pointer to the target under the lock of the shared
  * global the reference was bound into (IEC_REFERENCE_TO::with_lock).

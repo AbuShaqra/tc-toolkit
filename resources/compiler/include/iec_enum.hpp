@@ -38,7 +38,7 @@ constexpr EnumType iec_enum_first(const EnumType*) noexcept {
  * @tparam EnumType The underlying C++ enum class type
  */
 template<typename EnumType>
-class IEC_ENUM_Value {
+class STRUCPP_MAY_ALIAS IEC_ENUM_Value {
 private:
     EnumType value_;
     
@@ -213,6 +213,18 @@ inline IEC_ENUM_Var<EnumType>& iec_var_at(IEC_ENUM_Var<EnumType>& target) noexce
 template<typename EnumType>
 using IEC_ENUM = IEC_ENUM_Var<EnumType>;
 
+/**
+ * A variable of an enumeration or an integer as the variable type Var of
+ * another enumeration or integer of the same size, for a VAR_IN_OUT that
+ * refers to it. Var may alias (STRUCPP_MAY_ALIAS), so the two are not reordered.
+ */
+template<typename Var, typename V>
+inline Var& iec_same_storage(V& v) noexcept {
+    static_assert(sizeof(Var) == sizeof(V) && alignof(Var) == alignof(V),
+                  "the two variables must have the same storage");
+    return reinterpret_cast<Var&>(v);
+}
+
 namespace detail {
 /** The enumeration a value or an enumeration variable holds. */
 template<typename T, typename = void> struct iec_enum_of {};
@@ -279,6 +291,35 @@ inline E MIN(const A& a, const B& b, const C& c, const R&... rest) noexcept {
 template<typename T, typename E = detail::iec_same_enum_t<T, T>>
 inline E LIMIT(const T& mn, const T& in, const T& mx) noexcept {
     return MIN(MAX(static_cast<E>(in), static_cast<E>(mn)), static_cast<E>(mx));
+}
+
+/** EQ and NE of one enumeration's values, variables and values mixed (IEC 61131-3 Ed. 3, Table 38). */
+template<typename A, typename B,
+         typename E = typename detail::iec_all_enum<
+             typename detail::iec_enum_of<A>::type, B>::type>
+inline IEC_BOOL EQ(const A& a, const B& b) noexcept {
+    return IEC_BOOL(static_cast<E>(a) == static_cast<E>(b));
+}
+template<typename A, typename B,
+         typename E = typename detail::iec_all_enum<
+             typename detail::iec_enum_of<A>::type, B>::type>
+inline IEC_BOOL NE(const A& a, const B& b) noexcept {
+    return IEC_BOOL(static_cast<E>(a) != static_cast<E>(b));
+}
+/** Three or more: each adjacent pair, as for elementary values. */
+template<typename A, typename B, typename C, typename... R,
+         typename E = typename detail::iec_all_enum<
+             typename detail::iec_enum_of<A>::type, B, C, R...>::type>
+inline IEC_BOOL EQ(const A& a, const B& b, const C& c, const R&... rest) noexcept {
+    if (!(static_cast<E>(a) == static_cast<E>(b))) return IEC_BOOL(false);
+    return EQ(b, c, rest...);
+}
+template<typename A, typename B, typename C, typename... R,
+         typename E = typename detail::iec_all_enum<
+             typename detail::iec_enum_of<A>::type, B, C, R...>::type>
+inline IEC_BOOL NE(const A& a, const B& b, const C& c, const R&... rest) noexcept {
+    if (!(static_cast<E>(a) != static_cast<E>(b))) return IEC_BOOL(false);
+    return NE(b, c, rest...);
 }
 
 #ifndef __AVR__

@@ -87,7 +87,24 @@
     "enum_as_number",
     "var_stat",
     "strict_enumerations",
-    "qualified_only_attribute"
+    "qualified_only_attribute",
+    "sibling_field_defaults",
+    "unsigned_arithmetic",
+    "dynamic_creation_attribute",
+    "word_counters",
+    "chained_assignments",
+    "persistent_variables",
+    "address_words",
+    "standard_parameter_names",
+    "pou_header_semicolon",
+    "duration_unit_fractions",
+    "no_negated_outputs",
+    "plain_en_eno",
+    "property_over_method",
+    "no_new_user_type_arrays",
+    "fb_exit",
+    "multiline_strings",
+    "empty_constructs"
   ],
   "semantics": {}
 }

@@ -168,6 +168,15 @@ template<typename U> struct ref_target<IEC_REFERENCE_TO<U>> { using type = IEC_R
 template<typename U> struct ref_target<IEC_Ptr<U>> { using type = IEC_Ptr<U>; };
 template<typename U> struct ref_target<IEC_RAW<U>> { using type = U; };
 
+/**
+ * X is the raw value a variable of type Target holds (INT_t and IECVar<INT_t>,
+ * IECString<N> and IECStringVar<N>), as an alias TYPE's variable is held.
+ */
+template<typename X, typename Target>
+struct raw_storage_of
+    : std::integral_constant<bool, !std::is_same<X, Target>::value &&
+                                       std::is_same<typename value_target<X>::type, Target>::value> {};
+
 /** The value a REFERENCE TO or REF_TO T reads and writes: T, or U for IEC_RAW<U>. */
 template<typename T> struct ref_value { using type = T; };
 template<typename U> struct ref_value<IEC_RAW<U>> { using type = U; };
@@ -245,6 +254,12 @@ public:
                                      int>::type = 0>
     IEC_REF_TO(P p) noexcept : ptr_(p) {}
 
+    /** `ADR(a)` of a variable held raw (`TYPE AI : INT`): the variable a REF_TO points at. */
+    template<typename X,
+             typename std::enable_if<detail::raw_storage_of<X, target_type>::value,
+                                     int>::type = 0>
+    IEC_REF_TO(X* p) noexcept : ptr_(p == nullptr ? nullptr : &iec_var_at(*p)) {}
+
     /**
      * Constructor from nullptr (NULL)
      */
@@ -286,6 +301,13 @@ public:
                                      int>::type = 0>
     IEC_REF_TO& operator=(const IEC_REF_TO<U>& other) noexcept {
         ptr_ = other.get();
+        return *this;
+    }
+
+    /** The address back from a POINTER TO in-out this REF_TO was passed to. */
+    template<typename U>
+    IEC_REF_TO& operator=(const IEC_Ptr<U>& other) noexcept {
+        ptr_ = static_cast<pointer_type>(other.get_void());
         return *this;
     }
 
@@ -380,6 +402,15 @@ public:
      */
     IEC_REF_TO& operator=(pointer_type p) noexcept {
         set(p);
+        return *this;
+    }
+
+    /** `q := ADR(a)` of a variable held raw, as the constructor above. */
+    template<typename X,
+             typename std::enable_if<detail::raw_storage_of<X, target_type>::value,
+                                     int>::type = 0>
+    IEC_REF_TO& operator=(X* p) noexcept {
+        set(p == nullptr ? nullptr : &iec_var_at(*p));
         return *this;
     }
 
@@ -831,6 +862,19 @@ inline void rebind_own_member(IEC_REFERENCE_TO<T>& ref,
         reinterpret_cast<char*>(self) + (bound - from)));
 }
 
+/** The same for a REF_TO. */
+template<typename T, typename Owner>
+inline void rebind_own_member(IEC_REF_TO<T>& ref, const IEC_REF_TO<T>& src,
+                              Owner* self, const Owner* other) noexcept {
+    using pointer_type = typename IEC_REF_TO<T>::pointer_type;
+    if (src.is_null()) return;
+    const char* bound = reinterpret_cast<const char*>(src.get());
+    const char* from = reinterpret_cast<const char*>(other);
+    if (bound < from || bound >= from + sizeof(Owner)) return;
+    ref = IEC_REF_TO<T>(reinterpret_cast<pointer_type>(
+        reinterpret_cast<char*>(self) + (bound - from)));
+}
+
 /**
  * A function-block VAR_IN_OUT member: a non-owning reference to the caller's
  * variable, bound by every call that maps the parameter (IEC 61131-3 Ed. 3
@@ -1276,16 +1320,20 @@ inline std::uintptr_t mem_address(std::nullptr_t, int) noexcept {
 
 /**
  * MEMCPY(dest, src, n) with a POINTER TO, REF_TO or address argument (`q`,
- * `ADR(x)`): each is taken as the address it holds. Two ULINTs take the
- * overload in iec_std_lib.hpp.
+ * `ADR(x)`): each is taken as the address it holds. Returns the destination
+ * address; a null address copies nothing and gives 0, as in MEMMOVE. Two
+ * ULINTs take the overload in iec_std_lib.hpp.
  */
 template<typename D, typename S,
          typename std::enable_if<!(std::is_same<D, IEC_ULINT>::value &&
                                    std::is_same<S, IEC_ULINT>::value), int>::type = 0>
 inline IEC_ULINT MEMCPY(const D& dest, const S& src, std::size_t n) {
     const std::uintptr_t d = detail::mem_address(dest, 0);
-    std::memcpy(reinterpret_cast<void*>(d),
-                reinterpret_cast<const void*>(detail::mem_address(src, 0)), n);
+    const std::uintptr_t s = detail::mem_address(src, 0);
+    if (d == 0 || s == 0) return IEC_ULINT(0);
+    if (n != 0) {
+        std::memcpy(reinterpret_cast<void*>(d), reinterpret_cast<const void*>(s), n);
+    }
     return IEC_ULINT(static_cast<ULINT_t>(d));
 }
 
@@ -1382,6 +1430,26 @@ inline IEC_REF_TO<IECWString<N>> REF(IECWString<N>& var) noexcept {
 template<typename E>
 inline IEC_REF_TO<E> REF(IEC_ENUM_Var<E>& var) noexcept {
     return IEC_REF_TO<E>(&var);
+}
+
+/** REF of a REFERENCE TO: a reference to what it is bound to, NULL for an unbound one. */
+template<typename R>
+inline auto iec_ref_of(R&& r) -> decltype(REF(r.target())) {
+    if (r.is_null()) return decltype(REF(r.target())){};
+    return REF(r.target());
+}
+
+/** iec_ref_of of a target held as its raw value (see iec_var_at). */
+template<typename R>
+inline auto iec_ref_of_var(R&& r) -> decltype(REF(iec_var_at(r.target()))) {
+    if (r.is_null()) return decltype(REF(iec_var_at(r.target()))){};
+    return REF(iec_var_at(r.target()));
+}
+
+/** iec_ref_of, in an initial value, of a REFERENCE TO nothing has bound; `r` is not read. */
+template<typename R>
+inline auto iec_unbound_ref(R& r) noexcept -> decltype(REF(r.target())) {
+    return decltype(REF(r.target())){};
 }
 
 // Note: REF() for array elements and struct fields works automatically
@@ -1565,6 +1633,44 @@ public:
 };
 
 namespace detail {
+/** The pointer an assignment attempt casts to its target's, for each kind of source. */
+template<typename I>
+inline I* attempt_pointer(const IEC_ITF<I>& source) noexcept { return source.get(); }
+template<typename T>
+inline typename IEC_REF_TO<T>::pointer_type attempt_pointer(const IEC_REF_TO<T>& source) noexcept {
+    return source.get();
+}
+template<typename T>
+inline T* attempt_pointer(T* source) noexcept { return source; }
+template<typename T>
+inline auto attempt_pointer(const IEC_REFERENCE_TO<T>& source) { return attempt_pointer(source.target()); }
+
+template<typename Target> struct attempt_class;
+template<typename I> struct attempt_class<IEC_ITF<I>> {
+    using type = I;
+    static IEC_ITF<I> refer(I* p) noexcept { return IEC_ITF<I>(*p); }
+};
+template<typename T> struct attempt_class<IEC_REF_TO<T>> {
+    using type = T;
+    static IEC_REF_TO<T> refer(T* p) noexcept { return IEC_REF_TO<T>(p); }
+};
+}  // namespace detail
+
+/**
+ * `target ?= source` (Ed. 3 6.6.6.7): the source's instance as `Target`, an
+ * IEC_ITF or IEC_REF_TO, or NULL when it is NULL or does not fit.
+ */
+template<typename Target, typename Source>
+inline Target assignment_attempt(const Source& source) {
+    using target = detail::attempt_class<Target>;
+    auto* from = detail::attempt_pointer(source);
+    auto* to = from == nullptr ? nullptr : dynamic_cast<typename target::type*>(from);
+    return to == nullptr ? Target() : target::refer(to);
+}
+template<typename Target>
+inline Target assignment_attempt(std::nullptr_t) noexcept { return Target(); }
+
+namespace detail {
 /** Address of the whole instance behind an interface pointer, for equality. */
 template<typename I>
 inline const void* itf_identity(const I* p) noexcept {
@@ -1644,6 +1750,9 @@ inline typename detail::value_target<T>::type& iec_pointee_var(T& raw) noexcept 
 template<typename T,
          typename std::enable_if<detail::stored_directly<T>::value, int>::type = 0>
 inline T& iec_pointee_var(T& obj) noexcept { return obj; }
+/** A BOOL a pointer reaches is its variable already. */
+template<typename T>
+inline IECVar<T>& iec_pointee_var(IECVar<T>& var) noexcept { return var; }
 
 /** A VAR_IN_OUT of interface type given that interface's variable: bound to it. */
 template<typename Itf>
@@ -1885,6 +1994,55 @@ inline auto iec_ref_member(const R& r, const char* name, iec_site site, F&& f)
     if (r.shared_lock() != nullptr) out.bind_shared(out.target(), *r.shared_lock());
 #endif
     return out;
+}
+
+/**
+ * The bindings one statement reads of the references `f(i...)` names, by
+ * their indices as each use evaluates them (`gs.arr[F()].r`): the first use
+ * of an element reads its binding, a later one gets that same binding, so a
+ * rebind by another task cannot mix targets. `Uses` is how many it can hold.
+ */
+template<size_t Uses, size_t Dims, typename F>
+class iec_binding_memo {
+    template<size_t... D>
+    static auto read(const F& f, const int64_t (&key)[Dims], std::index_sequence<D...>) {
+        return f(key[D]...);
+    }
+    static auto read(const F& f, const int64_t (&key)[Dims]) {
+        return read(f, key, std::make_index_sequence<Dims>());
+    }
+    using binding = decltype(read(std::declval<const F&>(), std::declval<const int64_t (&)[Dims]>()));
+
+    F f_;
+    size_t count_ = 0;
+    int64_t keys_[Uses][Dims] = {};
+    binding bindings_[Uses];
+
+public:
+    explicit iec_binding_memo(F f) : f_(std::move(f)) {}
+
+    template<typename... I>
+    binding operator()(I... idx) {
+        static_assert(sizeof...(I) == Dims, "one index per dimension");
+        const int64_t key[Dims] = {static_cast<int64_t>(idx)...};
+        for (size_t n = 0; n < count_; ++n) {
+            size_t same = 0;
+            while (same < Dims && key[same] == keys_[n][same]) ++same;
+            if (same == Dims) return bindings_[n];
+        }
+        binding b = read(f_, key);
+        if (count_ < Uses) {
+            for (size_t d = 0; d < Dims; ++d) keys_[count_][d] = key[d];
+            bindings_[count_++] = b;
+        }
+        return b;
+    }
+};
+
+/** An iec_binding_memo of `f`, whose type only the call can name. */
+template<size_t Uses, size_t Dims, typename F>
+inline iec_binding_memo<Uses, Dims, F> iec_bindings(F f) {
+    return iec_binding_memo<Uses, Dims, F>(std::move(f));
 }
 
 }  // namespace strucpp

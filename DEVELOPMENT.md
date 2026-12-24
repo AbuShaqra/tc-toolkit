@@ -2415,7 +2415,10 @@ except `qualified_only_attribute`, added right after it once the library declara
 the `.tmc` marks (85 ids); `.stlib`
 format 4 for a STRUCT with BIT members; an integer stored into a pointer is a warning; an error in a block no PROGRAM
 uses is a warning (`unused_declarations`); a three-part type name is read, so a local stub's unknown namespace is
-reported as "No library has the namespace").
+reported as "No library has the namespace"), and `a3c928f7` (2026-12-24; one commit after it, fork #638, no patch: 17 more
+TwinCAT switches, so the profile lists all 102 ids of the fork's own TwinCAT profile; `.stlib` format 5, C++ names a pack
+renamed; a UNION with a STRUCT of another library builds with packs compiled as a group; a library's own name qualifies its
+types; mixed signed and unsigned arithmetic follows TwinCAT's machine code).
 
 ### C++ generation and the g++ build (roadmap R13)
 
