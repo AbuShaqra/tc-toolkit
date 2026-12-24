@@ -385,6 +385,7 @@ const LIB_DUT_CODESYS = '40989022-e4d2-4dc7-89d2-9a412930b20e'; // the same, in 
 const LIB_GVL = 'ffbfa93a-b94d-45fc-a329-229860183b1d'; // global variable list object
 const LIB_METHOD = 'f8a58466-d7f6-439f-bbb8-d4600e41d099'; // a block's method
 const LIB_INTERFACE_METHOD = 'f89f7675-27f1-46b3-8abb-b7da8e774ffd'; // an interface's method
+const LIB_ACTION = '8ac092e5-3128-4e26-9e7e-11016c6684f2'; // a block's action
 const LIB_PROPERTY = '5a3b8626-d3e9-4f37-98b5-66420063d91e'; // a property
 const LIB_ACCESSOR = new Set(['792f2eb6-721e-4e64-ba20-bc98351056db', '28747452-a93d-4b34-8d05-d2c6018edd7d']); // Get/Set accessors
 const LIB_FOLDER_ALT = '55fce3f2-a3ee-4e8d-9ae0-7ce1efc6092b'; // a folder variant (CODESYS-written archives)
@@ -1065,7 +1066,7 @@ class StDeclarationParser {
 
 /** The next implicit enum value after `text`. */
 function stEnumNext(text, next) {
-    const t = String(text || '').trim();
+    const t = String(text || '').trim().replace(/_/g, '');
     const based = /^(-?)(2|8|16)#([0-9a-f]+)$/i.exec(t);
     if (based) {
         const radix = BigInt(based[2]);
@@ -1091,7 +1092,7 @@ function stEnumNext(text, next) {
  * `options.derivable` a block also keeps what a project can use of it beyond the public signature: an
  * `FB_init` with only the compiler flags, its protected methods and properties (`visibility`), its `VAR` rows
  * (`locals`, which a block that extends it reads), its `VAR CONSTANT` rows (`constants`, which its array bounds
- * name) and what `hide` keeps out of completion lists only. A list's record has its `qualified_only` mark.
+ * name), its actions' names and what `hide` keeps out of completion lists only. A list's record has its `qualified_only` mark.
  */
 function recordsLibrary(lib, options = {}) {
     const docs = Boolean(options && options.docs);
@@ -1105,7 +1106,17 @@ function recordsLibrary(lib, options = {}) {
         const type = String(n.meta && n.meta.TypeGuid || '').toLowerCase();
         const text = interfaceText(n.object);
         let decl = null;
-        if (text) { try { decl = new StDeclarationParser(text).parseDeclaration(); } catch { decl = null; } }
+        if (text) {
+            try {
+                const parser = new StDeclarationParser(text);
+                decl = parser.parseDeclaration();
+                // A list may have several VAR_GLOBAL blocks
+                for (let more = decl; more && more.kind === 'GLOBAL';) {
+                    more = parser.parseDeclaration();
+                    if (more && more.kind === 'GLOBAL') decl.vars.push(...more.vars);
+                }
+            } catch { decl = null; }
+        }
         parsed.set(n, { type, decl });
     }
     const byOwner = new Map();
@@ -1216,6 +1227,7 @@ function recordsLibrary(lib, options = {}) {
             if (derivable && decl.kind === 'FUNCTION_BLOCK') {
                 record.locals = rowsOut(decl.sections.locals);
                 record.constants = rowsOut(decl.sections.constants);
+                record.actions = (byOwner.get(keyOf(n)) || []).filter((a) => String(a.meta.TypeGuid || '').toLowerCase() === LIB_ACTION && IDENT.test(a.meta.Name)).map((a) => a.meta.Name);
             }
             if (docs) record.doc = decl.doc || '';
             entries.set(upper(decl.name), { name: decl.name, category: 'pou', ...flags, record });
@@ -1237,7 +1249,8 @@ function recordsLibrary(lib, options = {}) {
                 record = { name: decl.name, kind: 'alias', base: decl.base, extends: null, fields: [], values: [] };
             }
             if (docs) record.doc = decl.doc || '';
-            entries.set(upper(decl.name), { name: decl.name, category: 'type', ...flags, record });
+            const marked = decl.shape === 'enum' && stPragmaAttrs(decl.pragmas).has('qualified_only');
+            entries.set(upper(decl.name), { name: decl.name, category: 'type', ...flags, ...(marked ? { qualified_only: true } : {}), record });
         } else if (type === LIB_GVL) {
             if (decl.kind !== 'GLOBAL') continue;
             const name = meta.Name;

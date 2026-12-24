@@ -320,8 +320,11 @@ function buildSynthLibProject(options = {}) {
         [path.join(projectDir, 'POUs', 'P_Opaque.TcPOU'), pouXml('P_Opaque', opaque.decl, opaque.impl)],
         [path.join(projectDir, 'GVLs', 'GVL_User.TcGVL'), gvlXml('GVL_User', GVL_DECL)]
     ];
+    for (const [name, decl] of Object.entries(options.interfaces || {})) {
+        files.push([path.join(projectDir, 'POUs', `${name}.TcIO`), `<?xml version="1.0" encoding="utf-8"?>\r\n<TcPlcObject Version="1.1.0.1">\r\n  <Itf Name="${name}" Id="{00000000-0000-0000-0000-0000000000c1}">\r\n    <Declaration>${cdata(decl)}</Declaration>\r\n  </Itf>\r\n</TcPlcObject>`]);
+    }
     for (const [file, text] of files) fs.writeFileSync(file, text);
-    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL'], options.references));
+    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL', ...Object.keys(options.interfaces || {}).map(n => `POUs/${n}.TcIO`)], options.references));
     fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), options.tmc ? options.tmc(TMC) : TMC);
     if (options.withDump !== false) {
         fs.writeFileSync(path.join(ws, 'library-signatures.xml'), options.signatures ? options.signatures(SIGNATURES) : SIGNATURES);
@@ -332,4 +335,53 @@ function buildSynthLibProject(options = {}) {
     return { ws, projectDir, files: files.map(f => f[0]), cleanup: () => fs.rmSync(ws, { recursive: true, force: true }) };
 }
 
-module.exports = { buildSynthLibProject, withFbInit, SIGNATURES, TMC, ARCHIVE_NAMES, MAIN_DECL, MAIN_IMPL, pouXml, gvlXml, LEAK_MARKER: 'SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK' };
+/**
+ * What core/libraryFormat.recordsLibrary (derivable) reads from an installed `.library` archive of the synthetic
+ * library: blocks with their own variables, constants, protected members, bases and interfaces, which neither the
+ * dump nor the `.tmc` of the fixture has. Every name is invented.
+ */
+function archiveRecords() {
+    const row = (/** @type {string} */ name, /** @type {string} */ type, def = '') => ({ name, type, default: def, constant: false });
+    const block = (/** @type {string} */ name, /** @type {any} */ rest) => ({ name, kind: 'FUNCTION_BLOCK', extends: null, implements: [], inputs: [], outputs: [], in_out: [], returns: '',
+        methods: [], properties: [], locals: [], constants: [], ...rest });
+    const method = (/** @type {string} */ name, /** @type {string} */ returns, inputs = [], rest = {}) => ({ name, inputs, outputs: [], in_out: [], returns, ...rest });
+    const pou = (/** @type {any} */ record, flags = {}) => [record.name.toUpperCase(), { name: record.name, category: 'pou', hidden: false, internal: false, conditional: false, ...flags, record }];
+    const type = (/** @type {any} */ record, flags = {}) => [record.name.toUpperCase(), { name: record.name, category: 'type', hidden: false, internal: false, conditional: false, ...flags, record: { base: '', extends: null, fields: [], values: [], ...record } }];
+    const itf = (/** @type {string} */ name, /** @type {string|null} */ ext, /** @type {any[]} */ methods, properties = []) => pou({ ...block(name, { extends: ext, methods, properties }), kind: 'INTERFACE' });
+    return {
+        entries: new Map([
+            itf('I_SynNamed', null, [], [{ name: 'SynName', type: 'STRING', get: true, set: false }]),
+            itf('I_SynLimits', 'I_SynNowhere', [method('SynPlain', 'DINT'), method('SynRange', 'INT (0..5)'), method('SynPoint', 'BOOL', [row('p', 'POINTER TO INT (0..5)')])], [{ name: 'SynPart', type: 'INT (0..5)', get: true, set: false }]),
+            itf('I_SynStep', 'I_SynNamed, __System.IQueryInterface', [method('SynStep', 'BOOL', [row('nBy', 'DINT')])]),
+            pou(block('FB_SynRoot', { implements: ['I_SynNamed'], locals: [row('_synParent', 'I_SynStep')], properties: [{ name: 'SynName', type: 'STRING', get: true, set: false }] })),
+            pou(block('FB_SynModule', { extends: 'FB_SynRoot', implements: ['SynMotion.I_SynStep'],
+                inputs: [row('bSynGo', 'BOOL')], constants: [{ ...row('cSynSlots', 'INT', '3'), constant: true }],
+                locals: [row('_synState', 'E_SynPhase'), row('_synSlots', 'ARRAY[0..cSynSlots] OF DINT'), row('_synChild', 'FB_SynSizedPart(nSize := 8)'), row('_synForeign', 'FB_SynNowhere'), row('_synQualified', 'ARRAY[0..GVL_SynOther.cSynSlots] OF DINT')],
+                methods: [method('SynStep', 'BOOL', [row('nBy', 'DINT', '1')]), method('SynLost', '', [row('stLost', 'ST_SynNowhere')]), method('SynText', 'STRING(cSynSlots)'), method('SynInner', '', [], { visibility: 'PROTECTED' })], actions: ['SynAct'] })),
+            pou(block('FB_SynSizedPart', { methods: [method('FB_init', 'BOOL', [row('bInitRetains', 'BOOL'), row('bInCopyCode', 'BOOL'), row('nSize', 'DINT')])], outputs: [row('nSynPart', 'DINT')] })),
+            pou(block('FB_SynSecret', {}), { internal: true }),
+            pou({ ...block('F_SynTwice', { inputs: [row('nIn', 'DINT')], returns: 'DINT' }), kind: 'FUNCTION' }),
+            type({ name: 'E_SynPhase', kind: 'enum', base: 'INT', values: [{ name: 'eSynOff', value: '0' }, { name: 'eSynOn', value: '1' }] }, { qualified_only: true }),
+            type({ name: 'E_SynBased', kind: 'enum', base: 'INT', values: [{ name: 'eSynLow', value: '1' }, { name: 'eSynMask', value: '16#1_F' }] }),
+            type({ name: 'E_SynSums', kind: 'enum', base: 'INT', values: [{ name: 'eSynSum', value: 'cSynLimit + 1' }, { name: 'eSynAfter', value: '1' }] }),
+            type({ name: 'U_SynRaw', kind: 'union', fields: [row('nRaw', 'DWORD'), row('aRaw', 'ARRAY[0..3] OF BYTE')] }),
+            type({ name: 'T_SynTag', kind: 'alias', base: 'STRING(12)' }),
+            type({ name: 'ST_SynLostBase', kind: 'struct', fields: [row('stLost', 'ST_SynNowhere')] }),
+            type({ name: 'ST_SynLostChild', kind: 'struct', extends: 'ST_SynLostBase', fields: [row('nKept', 'DINT')] })
+        ]),
+        globals: [
+            { name: 'cSynLimit', type: 'DINT', value: '7', constant: true, list: 'GVL_SynArchive' },
+            { name: 'nSynSpare', type: 'DINT', value: '', constant: false, list: 'GVL_SynArchive' }
+        ],
+        lists: new Map([['GVL_SYNARCHIVE', { name: 'GVL_SynArchive', hidden: false, internal: false, conditional: false, qualified_only: true }]])
+    };
+}
+
+/** The installed store's entry of that archive, and a reader that gives its records. */
+const archiveStore = (records = archiveRecords()) => ({
+    installedLibraries: { namespaces: ['SynMotion'], titles: ['Synthetic Motion Library'], unknown: false, partial: false,
+        libraries: [{ title: 'Synthetic Motion Library', namespace: 'SynMotion', placeholder: '', company: 'Synthetic Co', version: '9.9.9.9', file: 'Z:\\syn\\synthetic.library', opaque: false }] },
+    readArchiveRecords: () => records
+});
+
+module.exports = { archiveRecords, archiveStore, buildSynthLibProject, withFbInit, SIGNATURES, TMC, ARCHIVE_NAMES, MAIN_DECL, MAIN_IMPL, pouXml, gvlXml, LEAK_MARKER: 'SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK' };

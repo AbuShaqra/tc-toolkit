@@ -9,6 +9,8 @@
  *        - the `library-signatures.xml` dump that "Update Library Definitions" writes (function
  *          signatures, function-block inputs/outputs and — from `.library` archives — a block's
  *          FB_init inputs, global lists and their constants);
+ *        - the declarations in the installed `.library` archives of the referenced libraries, read directly
+ *          (core/libraryArchiveDecls.js); for such a library they take the place of the other sources;
  *        - the project's `.tmc` (structs, enums, aliases, function blocks with their methods and
  *          properties, global lists with numeric initial values — for the library types the project uses);
  *        - the symbol NAMES in the `.compiled-library` / `.library` archives;
@@ -46,13 +48,21 @@ const { indexLibraryNamespaces, getLibraryNamespaces, VIRTUAL_NAMESPACES, global
 const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
 const { defaultCacheDir, packFolder } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
-const { plainLiteral, literalFits } = require('./core/stLiterals');
+const { projectArchiveDeclarations } = require('./core/libraryArchiveDecls');
+const { plainLiteral, literalFits, integerText } = require('./core/stLiterals');
 const { collectPlcProjFiles, readLibraryReferences } = require('./lsp/plcprojRefs');
 const { blockCommentEnd } = require('./stComments');
 const { parseEventClasses, systemProjectsOf, eventDeclarations } = require('./projectEvents');
 
 /** An IEC identifier. */
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The compiler's keywords that TwinCAT libraries may use as a name: a declaration with one does not parse. */
+const REFUSED_NAMES = new Set(('ABSTRACT ARRAY AT BY CASE CONSTANT DO ELSE EXIT EXTENDS FALSE FINAL FOR FUNCTION FUNCTION_BLOCK IF IMPLEMENTS OF PERSISTENT POINTER '
+    + 'PRIVATE PROTECTED PUBLIC REF_TO REPEAT RETAIN RETURN STRUCT SUPER THEN THIS TO TRUE UNTIL VAR VAR_INPUT WHILE').split(' '));
+/** TwinCAT's `__SYSTEM.IQueryInterface`, whose members the compiler does not know. No source describes it. */
+const QUERY_INTERFACE = /** @type {any} */ ({ kind: 'interface', name: 'IQueryInterface', origin: 'archive', methods: ['TcAddRef', 'TcRelease', 'TcQueryInterface'].map(name => ({ name, returnType: '', params: [] })) });
+/** Whether a declaration can have this name. */
+const writable = (/** @type {string} */ name) => IDENT.test(name) && !REFUSED_NAMES.has(name.toUpperCase());
 
 /**
  * Elementary types the bundled compiler accepts under the twincat3 profile (probed one by one).
@@ -318,24 +328,28 @@ function stripNamespaces(text, namespaces) {
 
 /**
  * @typedef {Object} RawDecl One library symbol the sources describe, before it is resolved.
- * @property {'fb'|'function'|'struct'|'enum'|'alias'|'gvl'} kind
+ * @property {'fb'|'function'|'interface'|'struct'|'enum'|'alias'|'gvl'} kind `interface`: from an archive, or a `.tmc` type whose base is `PVOID`.
  * @property {string} name
  * @property {boolean} [yields] A global list that leaves a name to another list that has it too (markListAccess).
+ * @property {boolean} [shared] A global list with the variables of like-named lists of several libraries.
  * @property {boolean} [qualifiedOnly] An enumeration whose values, or a global list whose variables, are
  *   written with its name only.
- * @property {string} origin `tmc`, `sig`, or `tsproj` for the Event Logger's generated globals.
+ * @property {string} origin `tmc`, `sig`, `archive` (an installed `.library`), or `tsproj` for the Event Logger's generated globals.
  * @property {boolean} topLevel May be declared because the project references it (a `.tmc` type,
  *   or a dump symbol of a library the project's `.plcproj` references). False for a dump symbol of
  *   another library: it is declared only when a declaration that IS declared needs it.
  * @property {RawMember[]} [io] Function block / function parameters.
- * @property {RawMember[]} [locals] A function block's own variables (`VAR`), from the `.tmc`: a
+ * @property {RawMember[]} [locals] A function block's own variables (`VAR`, from an archive also `VAR CONSTANT`): a
  *   derived block of the project may use them.
  * @property {boolean} [ioComplete] The parameter list is known to be complete (the dump's is; a
  *   `.tmc`'s may not be — a call naming a parameter it lacks is then filtered like a missing member).
- * @property {Array<{name: string, returnType: string, params: RawMember[]}>} [methods]
- * @property {Array<{name: string, type: string, get: boolean, set: boolean}>} [properties]
+ * @property {Array<{name: string, returnType: string, params: RawMember[], visibility?: string}>} [methods]
+ * @property {Array<{name: string, type: string, get: boolean, set: boolean, visibility?: string}>} [properties]
  * @property {string[]} [actions]
  * @property {string} [extendsType]
+ * @property {string[]} [implementsTypes] The interfaces a block implements, or an interface extends; one that is
+ *   not declared is left out.
+ * @property {boolean} [union] A struct that is a UNION.
  * @property {string} [returnType]
  * @property {RawMember[]} [members] Struct fields / global-list variables.
  * @property {Array<{name: string, value: string}>} [values] Enumeration values.
@@ -361,8 +375,8 @@ function withoutPrefix(name, prefix) {
  * false positive waiting to happen. A declaration is built for a type that carries structure; an
  * unnamespaced one is a candidate like any other, and the project's own `userNames` (see
  * buildDeclarations) is what stops it from redeclaring a type the sources own — a stale `.tmc` never
- * overrides the sources. Interfaces (`TcPlcInterfaceType`) are skipped: their member lists are not
- * complete enough to check an IMPLEMENTS against. `<Comment>` is never read.
+ * overrides the sources. A type whose base is `PVOID` is an interface, and so is one that extends it; one an older
+ * `.tmc` marks `TcPlcInterfaceType` is skipped. `<Comment>` is never read.
  *
  * An **unnamespaced** block contributes only its top-level type name: its members are the project's
  * own (or a type-system-only type's), not library symbols, so adding a struct field like `nValue` to
@@ -475,12 +489,25 @@ function parseTmcDeclarations(xml) {
                 io: (parsed.members || []).filter(m => m.scope).map(m => ({ name: m.name, type: m.type, scope: m.scope,
                     value: m.scope === 'VAR_INPUT' ? values.get(m.name.toLowerCase()) || '' : '' })),
                 locals: (parsed.members || []).filter(m => !m.scope).map(m => ({ name: m.name, type: m.type, scope: '' })),
-                methods, properties: [...properties.values()], actions, extendsType
+                methods, properties: [...properties.values()], actions, extendsType,
+                implementsTypes: [...block.matchAll(/<Implements[^>]*>([^<]+)<\/Implements>/g)].map(m => m[1].trim())
             });
         } else if (plain.length > 0) {
             decls.push({ kind: 'struct', name, origin: 'tmc', topLevel: true, namespace, members: plain, extendsType });
         } else if (baseType) {
             decls.push({ kind: 'alias', name, origin: 'tmc', topLevel: true, namespace, baseType });
+        }
+    }
+    // Only an interface extends PVOID, and only an interface extends an interface
+    const interfaces = new Set(['pvoid']);
+    for (let found = true; found;) {
+        found = false;
+        for (const d of decls) {
+            const base = String(d.extendsType || '').split('.').pop().toLowerCase();
+            if (d.kind !== 'fb' || !interfaces.has(base)) continue;
+            Object.assign(d, { kind: 'interface', extendsType: '', implementsTypes: base === 'pvoid' ? [] : [d.extendsType] });
+            interfaces.add(d.name.toLowerCase());
+            found = true;
         }
     }
     return { decls, names, namespaces };
@@ -650,7 +677,7 @@ function readStubPack(file) {
  * A fresh symbol index is used so the language server's registries are not touched; the archive
  * and dump parses are shared through the existing content-guarded caches.
  * @param {{projectDir: string, roots?: string[], installedLibraries?: {namespaces?: string[], titles?: string[],
- *   unknown?: boolean, partial?: boolean}|null}} o `roots`: the workspace folders — the dump is
+ *   unknown?: boolean, partial?: boolean, libraries?: any[]}|null, readArchiveRecords?: (file: string) => any}} o `roots`: the workspace folders — the dump is
  *   written at a workspace root, above the project directory (see server.js indexLibraries).
  *   `installedLibraries`: the installed stores' namespace/title list, pre-gathered by the async
  *   caller (R25 discovery; roadmap R30 B4); null/undefined skips it.
@@ -762,12 +789,13 @@ function gatherLibraryKnowledge(o) {
         if (/^\d+(?:\.\d+)*$/.test(entry.version || '')) pinnedVersions.set(String(entry.namespace || '').toLowerCase(), entry.version);
     }
     applyDumpFacts(decls, facts);
-    markListAccess(decls, projectDir);
     for (const [key, entries] of fbInits) {
         const d = decls.get(key);
         const init = d && d.kind === 'fb' ? knownFbInit(entries, tmcNamespaces.get(key), pinnedVersions) : null;
         if (d && init) d.methods = [...(d.methods || []).filter(m => !isFbInit(m)), { name: 'FB_init', returnType: 'BOOL', params: init }];
     }
+    applyArchiveDeclarations(projectArchiveDeclarations(projectDir, (o.installedLibraries && o.installedLibraries.libraries) || [], o.readArchiveRecords), decls, knownNames, callables);
+    markListAccess(decls, projectDir);
 
     // The vendored archives' titles: a `Tc3_GlobalTypes_MC.compiled-library` under `_Libraries`
     // names its namespace even when the `.plcproj` never references it. The walk is the one
@@ -856,6 +884,42 @@ function libraryAttribution(index, decls) {
         return '';
     };
     return { libraryOf, spellingOf };
+}
+
+/**
+ * Puts the declarations of the libraries installed as `.library` archives in place of what the `.tmc` and the
+ * dump say of the same symbols: the archive is the library's own source, of the version the project resolves. The
+ * `.tmc` may be of an older version, but gives a block's actions, which the archive's reading does not. A symbol
+ * that another referenced library or the project's `.tmc` itself declares stays that one's.
+ * @param {ReturnType<typeof projectArchiveDeclarations>} libraries
+ * @param {Map<string, RawDecl>} decls
+ * @param {Set<string>} knownNames
+ * @param {Map<string, RawDecl[]>} callables
+ */
+function applyArchiveDeclarations(libraries, decls, knownNames, callables) {
+    const same = (/** @type {string|undefined} */ a, /** @type {string} */ b) => !!a && a.toLowerCase() === b.toLowerCase();
+    for (const lib of libraries) {
+        const own = (/** @type {RawDecl} */ d) => same(d.library, lib.library) || same(d.namespace, lib.namespace);
+        for (const n of lib.names) knownNames.add(n.toLowerCase());
+        for (const d of lib.decls) {
+            const key = d.name.toLowerCase();
+            if ((d.kind === 'fb' || d.kind === 'function') && d.topLevel) callables.set(key, [...(callables.get(key) || []).filter(c => !own(c)), d]);
+            const had = decls.get(key);
+            if (had && had.kind === 'gvl' && d.kind === 'gvl' && (had.shared || !own(had))) { mergeLists(had, d, true); continue; }
+            if (had && !own(had) && (had.namespace || had.origin !== 'sig')) continue;
+            if (had && d.kind === 'fb') d.actions = [...new Set([...(d.actions || []), ...(had.actions || [])])];
+            // The .tmc has a constant's effective value: of an expression, or as the project sets a library parameter
+            if (had && had.kind === 'gvl' && d.kind === 'gvl') {
+                const before = new Map((had.members || []).map(m => [m.name.toLowerCase(), m]));
+                for (const m of d.members || []) {
+                    const prior = before.get(m.name.toLowerCase());
+                    if (prior && prior.value && (!m.value || had.origin === 'tmc')) m.value = prior.value;
+                }
+                mergeLists(d, had, false);
+            }
+            decls.set(key, d);
+        }
+    }
 }
 
 /** Whether a method is the block's FB_init, whose inputs a declaration `fb : FB_X(nSize := 8)` passes. */
@@ -982,6 +1046,23 @@ function knownFbInit(entries, tmcNamespace, pinnedVersions) {
 }
 
 /**
+ * Adds a like-named list's variables to a list. With `ofOther` it is another library's (`GVL` is a common name): the list
+ * is then `shared` when it gains variables, and has no qualified_only mark, which is not known to hold for all of them.
+ * @param {RawDecl} into
+ * @param {RawDecl} from
+ * @param {boolean} ofOther
+ */
+function mergeLists(into, from, ofOther) {
+    const byName = new Map((into.members || []).map(m => [m.name.toLowerCase(), m]));
+    for (const m of from.members || []) {
+        const had = byName.get(m.name.toLowerCase());
+        if (had) { had.constant = had.constant || m.constant; continue; }
+        (into.members || (into.members = [])).push(m);
+        if (ofOther) Object.assign(into, { shared: true, qualifiedOnly: false });
+    }
+}
+
+/**
  * Merges one library of the dump. The dump's parameter lists are authoritative (complete), so they
  * replace a `.tmc` function block's inputs/outputs; the `.tmc` keeps its methods, properties,
  * actions and base. A global list merges both: the dump says which variables are constants, the
@@ -1011,6 +1092,8 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, calla
         const same = !!existing && existing.origin === 'sig' && String(existing.library).toLowerCase() === String(d.library).toLowerCase();
         if (!existing || (callable && referenced && existing.origin === 'sig' && !same && !existing.namespace)) { decls.set(key, d); return; }
         if (callable && !referenced && !same) return;
+        const sameName = (/** @type {string|undefined} */ n) => !!n && [namespace, d.library].some(x => String(x || '').toLowerCase() === n.toLowerCase());
+        const ofOther = !sameName(existing.namespace) && !sameName(existing.library);
         if (!existing.library) existing.library = d.library;
         if (!existing.namespace) existing.namespace = namespace;
         if (referenced && existing.origin === 'sig') existing.topLevel = true;
@@ -1028,12 +1111,7 @@ function mergeSignatureLibrary(lib, decls, knownNames, namespace, fbInits, calla
         }
         if (existing.kind === 'fb' && d.kind === 'fb') { existing.io = d.io; existing.ioComplete = true; }
         if (existing.kind === 'gvl' && d.kind === 'gvl') {
-            const byName = new Map((existing.members || []).map(m => [m.name.toLowerCase(), m]));
-            for (const m of d.members || []) {
-                const had = byName.get(m.name.toLowerCase());
-                if (had) had.constant = had.constant || m.constant;
-                else (existing.members || (existing.members = [])).push(m);
-            }
+            mergeLists(existing, d, ofOther);
         }
     };
     const copyVars = (/** @type {any[]} */ rows, /** @type {string} */ scope) => (rows || []).map(r => ({ name: r.name, type: r.type, scope,
@@ -1174,6 +1252,22 @@ function collectUserBlocks(inputs) {
         }));
     }
     return blocks;
+}
+
+/**
+ * The interfaces the project itself declares, each with its bases without qualifiers.
+ * @param {Array<{unit: {stText: string}}>} inputs
+ * @returns {Map<string, string[]>} Lower-cased.
+ */
+function collectUserInterfaces(inputs) {
+    const interfaces = new Map();
+    for (const input of inputs || []) {
+        const code = blankCommentsAndStrings(input.unit.stText);
+        for (const m of code.matchAll(/\bINTERFACE\s+(?:(?:PUBLIC|INTERNAL)\s+)*([A-Za-z_]\w*)(?:\s+EXTENDS\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*))?/gi)) {
+            interfaces.set(m[1].toLowerCase(), String(m[2] || '').split(',').map(b => b.trim().split('.').pop().toLowerCase()).filter(Boolean));
+        }
+    }
+    return interfaces;
 }
 
 /**
@@ -1364,10 +1458,11 @@ function libraryConstants(knowledge, userNames) {
         if (d.kind !== 'gvl') continue;
         for (const m of d.members || []) {
             const key = m.name.toLowerCase();
-            if (!m.constant || !m.value || !/^[+-]?\d+$/.test(m.value) || userNames.has(key) || !IDENT.test(m.name)) continue;
-            out.set(`${d.name.toLowerCase()}.${key}`, m.value);
-            if (out.has(key) && out.get(key) !== m.value) conflicting.add(key);
-            out.set(key, m.value);
+            const value = m.constant ? integerText(m.value || '') : '';
+            if (!value || userNames.has(key) || !IDENT.test(m.name)) continue;
+            out.set(`${d.name.toLowerCase()}.${key}`, value);
+            if (out.has(key) && out.get(key) !== value) conflicting.add(key);
+            out.set(key, value);
         }
     }
     for (const key of conflicting) out.delete(key);
@@ -1410,7 +1505,7 @@ function buildDeclarations(knowledge, o) {
         const deps = [];
         const need = (/** @type {string} */ t, result = false) => { const r = rt(t); if (!r || (result && r.result === null)) return false; deps.push(...r.deps); return true; };
         if (d.kind === 'fb' || d.kind === 'function') {
-            for (const p of d.io || []) if (!need(p.type)) return null;
+            for (const p of d.io || []) if (!need(p.type) || !writable(p.name)) return null;
         }
         if (d.kind === 'function' && !need(d.returnType || '', true)) return null;
         if (d.kind === 'alias' && !need(d.baseType || '')) return null;
@@ -1429,6 +1524,9 @@ function buildDeclarations(knowledge, o) {
         for (const m of d.members || []) add(m.type);
         for (const m of d.methods || []) { if (m.returnType) add(m.returnType); for (const p of m.params) add(p.type); }
         for (const p of d.properties || []) add(p.type);
+        // Only an archive's own variables: a `.tmc` lists the instances inside them too
+        if (d.origin === 'archive') for (const m of d.locals || []) add(m.type);
+        for (const i of d.implementsTypes || []) add(i);
         return deps;
     };
 
@@ -1464,13 +1562,15 @@ function buildDeclarations(knowledge, o) {
     }
     // Prune what cannot be resolved, until nothing changes.
     const resolves = (/** @type {string} */ dep) => compilerTypes.has(dep.toUpperCase()) || isConversionName(dep.toUpperCase()) || included.has(dep);
+    const typeOk = (/** @type {string} */ t, /** @type {'text'|'base'|'result'|'property'} */ at = 'text') => { const r = rt(t); return !!r && r[at] !== null && r.deps.every(resolves); };
     let changed = true;
     while (changed) {
         changed = false;
         for (const key of [...included]) {
             const d = /** @type {RawDecl} */ (declOf(key));
             const deps = requiredDeps(d);
-            const empty = (d.kind === 'struct' && (d.members || []).length === 0 && !d.extendsType) ||
+            // As renderDeclaration: a structure with no member it can write is not written, so nothing may need it
+            const empty = (d.kind === 'struct' && !(d.members || []).some(m => writable(m.name) && typeOk(m.type))) ||
                 (d.kind === 'enum' && (d.values || []).length === 0);
             if (!deps || empty || !deps.every(resolves)) {
                 included.delete(key);
@@ -1480,7 +1580,6 @@ function buildDeclarations(knowledge, o) {
         }
     }
 
-    const typeOk = (/** @type {string} */ t, /** @type {'text'|'base'|'result'|'property'} */ at = 'text') => { const r = rt(t); return !!r && r[at] !== null && r.deps.every(resolves); };
     const typeText = (/** @type {string} */ t, /** @type {'text'|'base'|'result'|'property'} */ at = 'text') => String(/** @type {TypeRef} */ (rt(t))[at]);
     /** A variable's initial value when the compiler takes it for the type, else ''. A named type counts as what it stands for. */
     const initialValue = (/** @type {RawMember} */ m, /** @type {boolean} */ structMember) => {
@@ -1507,7 +1606,7 @@ function buildDeclarations(knowledge, o) {
         if (!text) { included.delete(key); counts.unresolved++; continue; }
         if (d.kind === 'gvl') files.push({ name: `lib-${files.length + 1}.st`, text, globalListName: d.name });
         else texts.push(text);
-        if (d.kind === 'fb' || d.kind === 'struct') owners.add(key);
+        if (d.kind === 'fb' || d.kind === 'struct' || d.kind === 'interface') owners.add(key);
         if (d.kind === 'fb' && !d.ioComplete) partialIo.add(key);
         if (d.kind === 'gvl') globalLists.add(key);
     }
@@ -1537,8 +1636,51 @@ function renderDeclaration(d, c) {
         return `\t${r.name} : ${c.typeText(r.type, r.scope === 'VAR_IN_OUT' ? 'base' : 'text')}${value ? ` := ${value}` : ''};`;
     };
     const vars = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => (rows.length === 0 ? [] : [keyword, ...rows.map(row), 'END_VAR']);
-    const byScope = (/** @type {RawMember[]} */ rows, /** @type {string} */ scope) => rows.filter(r => r.scope === scope && IDENT.test(r.name));
+    const byScope = (/** @type {RawMember[]} */ rows, /** @type {string} */ scope) => rows.filter(r => r.scope === scope && writable(r.name));
     const lines = [];
+    /** The known ones of the interfaces a block implements or an interface extends, without qualifiers. */
+    const interfaces = () => [...new Set((d.implementsTypes || []).map(i => String(stripNamespaces(i, c.ns) || '')).filter(i => {
+        const known = c.decls.get(i.toLowerCase());
+        return !!known && known.kind === 'interface' && c.included.has(i.toLowerCase());
+    }))].join(', ');
+    /** The interfaces a block implements, with their bases. */
+    const allInterfaces = () => {
+        const all = new Set();
+        for (const queue = [d]; queue.length > 0;) for (const i of /** @type {RawDecl} */ (queue.pop()).implementsTypes || []) {
+            const known = c.decls.get(String(stripNamespaces(i, c.ns) || '').toLowerCase());
+            if (known && known.kind === 'interface' && !all.has(known)) { all.add(known); queue.push(known); }
+        }
+        return /** @type {RawDecl[]} */ ([...all]);
+    };
+    /** The methods and properties of `of` whose types resolve, except the names in `taken`, which it adds to. */
+    const memberLines = (/** @type {Set<string>} */ taken, of = d) => {
+        const out = [];
+        // A subrange is written as its base type in some places. In an interface that would refuse a block that
+        // implements it as it is, so such a member is left out there.
+        const changed = (/** @type {string[]} */ ...types) => of.kind === 'interface' && types.some(t => /\([^()]*\.\./.test(t));
+        for (const m of of.methods || []) {
+            const key = m.name.toLowerCase();
+            if (!writable(m.name) || taken.has(key) || changed(m.returnType || '', ...m.params.map(p => p.type))) continue;
+            // FB_init is written with the inputs whose types resolve: its arguments are named, so one left
+            // out shifts nothing, and the filter drops the error on it (libraryFbInit).
+            const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
+            if ((m.returnType && !c.typeOk(m.returnType, 'result')) || !params.every(p => writable(p.name) && c.typeOk(p.type))) continue;
+            taken.add(key);
+            out.push(`METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returnType ? ` : ${c.typeText(m.returnType, 'result')}` : ''}`,
+                ...vars('VAR_INPUT', byScope(params, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(params, 'VAR_OUTPUT')),
+                ...vars('VAR_IN_OUT', byScope(params, 'VAR_IN_OUT')), 'END_METHOD');
+        }
+        for (const p of of.properties || []) {
+            const key = p.name.toLowerCase();
+            if (!writable(p.name) || taken.has(key) || !p.type || changed(p.type) || !c.typeOk(p.type, 'property')) continue;
+            taken.add(key);
+            out.push(`PROPERTY ${p.visibility ? `${p.visibility} ` : ''}${p.name} : ${c.typeText(p.type, 'property')}`);
+            if (p.get) out.push('GET', 'END_GET');
+            if (p.set) out.push('SET', 'END_SET');
+            out.push('END_PROPERTY');
+        }
+        return out;
+    };
     if (d.kind === 'function') {
         const io = d.io || [];
         lines.push(`FUNCTION ${d.name} : ${c.typeText(d.returnType || '', 'result')}`,
@@ -1559,60 +1701,53 @@ function renderDeclaration(d, c) {
             cursor = parent.extendsType ? String(stripNamespaces(parent.extendsType, c.ns) || '').toLowerCase() : '';
         }
         const io = (d.io || []).filter(m => !inherited.has(m.name.toLowerCase()));
-        lines.push(`FUNCTION_BLOCK ${d.name}${base ? ` EXTENDS ${base}` : ''}`,
+        const implemented = interfaces();
+        lines.push(`FUNCTION_BLOCK ${d.name}${base ? ` EXTENDS ${base}` : ''}${implemented ? ` IMPLEMENTS ${implemented}` : ''}`,
             ...vars('VAR_INPUT', byScope(io, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(io, 'VAR_OUTPUT')),
             ...vars('VAR_IN_OUT', byScope(io, 'VAR_IN_OUT')));
         const taken = new Set(io.map(m => m.name.toLowerCase()));
         // The block's own variables, so a derived block of the project can use them. One whose type
         // does not resolve is left out (a use of it stays undeclared and is filtered).
-        const locals = (d.locals || []).filter(m => IDENT.test(m.name) && !inherited.has(m.name.toLowerCase())
+        const locals = (d.locals || []).filter(m => writable(m.name) && !inherited.has(m.name.toLowerCase())
             && !taken.has(m.name.toLowerCase()) && c.typeOk(m.type));
         for (const m of locals) taken.add(m.name.toLowerCase());
-        lines.push(...vars('VAR', locals));
-        for (const m of d.methods || []) {
-            const key = m.name.toLowerCase();
-            if (!IDENT.test(m.name) || taken.has(key)) continue;
-            // FB_init is written with the inputs whose types resolve: its arguments are named, so one left
-            // out shifts nothing, and the filter drops the error on it (libraryFbInit).
-            const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
-            if ((m.returnType && !c.typeOk(m.returnType, 'result')) || !params.every(p => IDENT.test(p.name) && c.typeOk(p.type))) continue;
-            taken.add(key);
-            lines.push(`METHOD ${m.name}${m.returnType ? ` : ${c.typeText(m.returnType, 'result')}` : ''}`,
-                ...vars('VAR_INPUT', byScope(params, 'VAR_INPUT')), ...vars('VAR_OUTPUT', byScope(params, 'VAR_OUTPUT')),
-                ...vars('VAR_IN_OUT', byScope(params, 'VAR_IN_OUT')), 'END_METHOD');
-        }
-        for (const p of d.properties || []) {
-            const key = p.name.toLowerCase();
-            if (taken.has(key) || !p.type || !c.typeOk(p.type, 'property')) continue;
-            taken.add(key);
-            lines.push(`PROPERTY ${p.name} : ${c.typeText(p.type, 'property')}`);
-            if (p.get) lines.push('GET', 'END_GET');
-            if (p.set) lines.push('SET', 'END_SET');
-            lines.push('END_PROPERTY');
-        }
+        // A block has every member of its interfaces: an accessor or a member its own entry leaves out is taken from
+        // there, since the compiler refuses a block that lacks one.
+        const required = implemented ? allInterfaces() : [];
+        const properties = (d.properties || []).map(p => {
+            const same = required.flatMap(i => i.properties || []).filter(q => q.name.toLowerCase() === p.name.toLowerCase());
+            return { ...p, get: p.get || same.some(q => q.get), set: p.set || same.some(q => q.set) };
+        });
+        lines.push(...vars('VAR CONSTANT', locals.filter(m => m.constant)), ...vars('VAR', locals.filter(m => !m.constant)), ...memberLines(taken, { ...d, properties }));
+        for (const name of inherited) taken.add(name);
+        for (const i of required) lines.push(...memberLines(taken, i));
         for (const a of d.actions || []) {
             const key = a.toLowerCase();
-            if (taken.has(key)) continue;
+            if (!writable(a) || taken.has(key)) continue;
             taken.add(key);
             lines.push(`ACTION ${a}`, 'END_ACTION');
         }
         lines.push('END_FUNCTION_BLOCK');
+    } else if (d.kind === 'interface') {
+        const bases = interfaces();
+        lines.push(`INTERFACE ${d.name}${bases ? ` EXTENDS ${bases}` : ''}`, ...memberLines(new Set()), 'END_INTERFACE');
     } else if (d.kind === 'struct') {
         const base = d.extendsType ? stripNamespaces(d.extendsType, c.ns) : '';
-        const members = (d.members || []).filter(m => IDENT.test(m.name) && c.typeOk(m.type));
+        const members = (d.members || []).filter(m => writable(m.name) && c.typeOk(m.type));
         if (members.length === 0) return '';
-        lines.push(`TYPE ${d.name}${base ? ` EXTENDS ${base}` : ''} :`, 'STRUCT',
-            ...members.map(row), 'END_STRUCT', 'END_TYPE');
+        const word = d.union ? 'UNION' : 'STRUCT';
+        lines.push(`TYPE ${d.name}${base ? ` EXTENDS ${base}` : ''} :`, word,
+            ...members.map(m => row(d.union ? { ...m, value: '' } : m)), `END_${word}`, 'END_TYPE');
     } else if (d.kind === 'enum') {
         const base = String(d.baseType || '').trim().toUpperCase();
-        const values = (d.values || []).filter(v => IDENT.test(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${v.value}` : v.name));
+        const values = (d.values || []).filter(v => writable(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${v.value}` : v.name));
         if (values.length === 0) return '';
         if (d.qualifiedOnly) lines.push("{attribute 'qualified_only'}");
         lines.push(`TYPE ${d.name} :`, `(${values.join(', ')})${ENUM_BASES.has(base) ? ` ${base}` : ''};`, 'END_TYPE');
     } else if (d.kind === 'alias') {
         lines.push(`TYPE ${d.name} : ${c.typeText(d.baseType || '')};`, 'END_TYPE');
     } else if (d.kind === 'gvl') {
-        const members = (d.members || []).filter(m => IDENT.test(m.name) && c.typeOk(m.type) && !(c.userNames && c.userNames.has(m.name.toLowerCase()))
+        const members = (d.members || []).filter(m => writable(m.name) && c.typeOk(m.type) && !(c.userNames && c.userNames.has(m.name.toLowerCase()))
             && !(c.shadowed && c.shadowed.has(m.name.toLowerCase())));
         if (members.length === 0) return '';
         // The mark belongs to one VAR_GLOBAL block, so each block of a qualified-only list has it
@@ -1632,7 +1767,7 @@ function renderDeclaration(d, c) {
  * decided here), a missing global of a library list, a name several lists declare (`owners`), init
  * arguments for a block with no FB_init or no such input of it (`input`).
  * @param {string} message
- * @returns {{kind: 'undeclared'|'undefined-type'|'member'|'internal'|'io'|'global'|'init'|'lists'|'cascade', name: string, owner?: string, input?: string, owners?: string[]}|null}
+ * @returns {{kind: 'undeclared'|'undefined-type'|'member'|'internal'|'io'|'global'|'init'|'lists'|'implements'|'implementer'|'cascade', name: string, owner?: string, input?: string, owners?: string[]}|null}
  */
 function classifyMessage(message) {
     const s = String(message || '');
@@ -1648,6 +1783,12 @@ function classifyMessage(message) {
     if (m) return { kind: 'internal', name: m[1], owner: m[2] };
     m = /'([^']+)' has no (?:member|method) '([^']+)'/.exec(s);
     if (m) return { kind: 'member', name: m[2], owner: m[1] };
+    m = /^FUNCTION_BLOCK '[^']+' implements '(?<itf>[^']+)' but (?:does not provide (?:method|property) |its property )'(?<member>[^']+)'/.exec(s)
+        || /^Method '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' does not match interface '(?<itf>[^']+)'/.exec(s)
+        || /^Property '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' has type .+, but '(?<itf>[^']+)' declares it /.exec(s);
+    if (m && m.groups) return { kind: 'implements', name: m.groups.member, owner: m.groups.itf };
+    m = /: ([A-Za-z_]\w*) does not (?:implement|extend) ([A-Za-z_]\w*)$/.exec(s);
+    if (m) return { kind: 'implementer', name: m[2], owner: m[1] };
     m = /^([A-Za-z_]\w*) has no input or output named ([A-Za-z_]\w*)$/.exec(s);
     if (m) return { kind: 'io', name: m[2], owner: m[1] };
     m = /^'([^']+)' has no FB_init (?:method to take init arguments|input '([^']+)')$/.exec(s);
@@ -1882,11 +2023,15 @@ function qualifiedOnlyVariables(knowledge, globalLists) {
  * Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>, qualifiedOnly?: Map<string, {list: string, name: string}>,
  *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>,
- *   callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
+ *   lacksMember?: (owner: string, name: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string, member: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
  *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
  *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
  *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
  *   `qualifiedOnly`: see qualifiedOnlyVariables.
+ *   `olderInterface`: whether an interface has the member from the `.tmc`'s, which may be older than the installed library: its members
+ *   are then not asked of a project block.
+ *   `lacksMember`: whether the type may have the member although its declaration, or its library base's, lacks it.
+ *   `openAncestry`: whether the type may implement or extend an interface that its declaration does not name.
  * @returns {LibraryFilter}
  */
 function createLibraryFilter(o) {
@@ -1924,7 +2069,11 @@ function createLibraryFilter(o) {
                     drop = !needsList && (bare !== c.name || library(c.name) || isInherited);
                     if (drop && c.kind === 'undefined-type') droppedTypes.add(bare.toLowerCase());
                 }
-                else if (c.kind === 'member' || c.kind === 'internal') drop = o.owners.has(String(c.owner).toLowerCase()) && library(c.name);
+                else if (c.kind === 'implements') drop = !!o.olderInterface && o.olderInterface(String(c.owner), c.name);
+                else if (c.kind === 'implementer') drop = !!o.openAncestry && !o.userNames.has(c.name.toLowerCase()) && o.openAncestry(String(c.owner));
+                else if (c.kind === 'member' || c.kind === 'internal') {
+                    drop = (o.owners.has(String(c.owner).toLowerCase()) && (c.kind === 'internal' || library(c.name))) || (!!o.lacksMember && o.lacksMember(String(c.owner), c.name));
+                }
                 else if (c.kind === 'io') drop = !!o.partialIo && o.partialIo.has(String(c.owner).toLowerCase()) && library(c.name);
                 else if (c.kind === 'init') {
                     const init = o.fbInitOf ? o.fbInitOf(String(c.owner)) : null;
@@ -2022,7 +2171,7 @@ function ofFile(byName, file) {
 /**
  * Prepares the library side of one check. Reads the local sources, writes nothing.
  * @param {{projectDir: string, roots?: string[], inputs: any[], compilerPath: string, knowledge?: LibraryKnowledge,
- *   installedLibraries?: {namespaces?: string[], titles?: string[], unknown?: boolean, partial?: boolean}|null,
+ *   installedLibraries?: {namespaces?: string[], titles?: string[], unknown?: boolean, partial?: boolean, libraries?: any[]}|null, readArchiveRecords?: (file: string) => any,
  *   strictLibraryTypes?: boolean}} o `knowledge` replaces the gathering (tests); `installedLibraries`
  *   is the pre-gathered installed-store list (R30 B4); `strictLibraryTypes` keeps an unverified name
  *   an error (R30 D).
@@ -2030,7 +2179,7 @@ function ofFile(byName, file) {
  */
 function prepareLibraryCheck(o) {
     const started = Date.now();
-    const knowledge = o.knowledge || gatherLibraryKnowledge({ projectDir: o.projectDir, roots: o.roots, installedLibraries: o.installedLibraries });
+    const knowledge = o.knowledge || gatherLibraryKnowledge({ projectDir: o.projectDir, roots: o.roots, installedLibraries: o.installedLibraries, readArchiveRecords: o.readArchiveRecords });
     const userNames = collectUserNames(o.inputs);
     let qualifiers = 0;
     /** @type {Array<{namespace: string, name: string}>} */
@@ -2063,6 +2212,7 @@ function prepareLibraryCheck(o) {
         if (!substitutes.has(upper)) substitutes.set(upper, { name: q.name, library: libraryOf(q.namespace) });
     }
     const userBlocks = collectUserBlocks(inputs);
+    const userInterfaces = collectUserInterfaces(inputs);
     const fbInitOf = (/** @type {string} */ owner) => libraryFbInit(owner, { decls: knowledge.decls, knownNames: knowledge.knownNames, userNames, userBlocks, ambiguous });
     const compilerFunctions = readCompilerManifests(o.compilerPath).functions;
     const unitTexts = new Map(inputs.map(i => [i.name, i.unit.stText]));
@@ -2080,6 +2230,21 @@ function prepareLibraryCheck(o) {
         const text = ofFile(unitTexts, String(at.file || ''));
         return libraryAllowsCall(call, variants, compiler, text === undefined ? null : writtenCall(text, at, call));
     };
+    /** A library block or structure and its bases, as far as they are known. */
+    const libraryChain = (/** @type {string} */ name) => {
+        const chain = new Set();
+        for (let d = knowledge.decls.get(name.toLowerCase()); d && !chain.has(d);) {
+            chain.add(d);
+            d = knowledge.decls.get(String(d.extendsType || '').split('.').pop().toLowerCase());
+        }
+        return /** @type {RawDecl[]} */ ([...chain]);
+    };
+    /** The first type of a project block's bases that the project does not declare as a block; the name itself for another type. */
+    const libraryBase = (/** @type {string} */ name) => {
+        let key = name.toLowerCase();
+        for (let guard = 0; guard < 32 && userBlocks.has(key); guard++) key = /** @type {{base: string}} */ (userBlocks.get(key)).base;
+        return userNames.has(key) ? '' : key;
+    };
     /** @type {Map<string, Set<string>>} the compiler's file name → what its blocks inherit from library blocks two libraries declare */
     const inheritedNames = new Map();
     for (const input of inputs) {
@@ -2087,7 +2252,10 @@ function prepareLibraryCheck(o) {
         for (const block of collectUserBlocks([input]).values()) {
             let base = block.base;
             for (let guard = 0; guard < 32 && userBlocks.has(base); guard++) base = /** @type {{base: string}} */ (userBlocks.get(base)).base;
-            if (!ambiguous.has(base) || userNames.has(base) || compilerNames.has(base.toUpperCase())) continue;
+            if (userNames.has(base) || compilerNames.has(base.toUpperCase())) continue;
+            // An archive's block: its own variables, also those no declaration can have
+            for (const d of libraryChain(base)) if (d.origin === 'archive') for (const m of d.locals || []) names.add(m.name.toLowerCase());
+            if (!ambiguous.has(base)) continue;
             const d = knowledge.decls.get(base);
             const lists = [...((knowledge.callables || new Map()).get(base) || []).map((/** @type {RawDecl} */ x) => x.io), ...(d ? [d.locals, d.properties] : [])];
             for (const m of lists.flatMap(l => l || [])) names.add(m.name.toLowerCase());
@@ -2095,9 +2263,60 @@ function prepareLibraryCheck(o) {
         if (names.size > 0) inheritedNames.set(input.name, names);
     }
     const inherited = (/** @type {string} */ file, /** @type {string} */ name) => (ofFile(inheritedNames, file) || EMPTY_NAMES).has(name.toLowerCase());
+    const filterNamespaces = new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]);
+    const interfaceKey = (/** @type {string} */ i) => (/^__SYSTEM\.IQueryInterface$/i.test(i) ? 'iqueryinterface' : String(stripNamespaces(i, filterNamespaces) || '').toLowerCase());
+    const hasMember = (/** @type {RawDecl} */ d, /** @type {string} */ name) => [d.io, d.locals, d.members, d.methods, d.properties]
+        .some(l => (l || []).some((/** @type {{name: string}} */ m) => m.name.toLowerCase() === name.toLowerCase()));
+    /** The library interfaces an interface of the project or of a library is or extends; `open` when a base is not declared. */
+    const libraryInterfaces = (/** @type {string} */ name) => {
+        const found = new Set();
+        const seen = new Set();
+        let open = false;
+        for (const queue = [name.toLowerCase()]; queue.length > 0;) {
+            const key = /** @type {string} */ (queue.pop());
+            if (seen.has(key)) continue;
+            seen.add(key);
+            if (userInterfaces.has(key)) { queue.push(.../** @type {string[]} */ (userInterfaces.get(key))); continue; }
+            if (key === 'iqueryinterface') { found.add(QUERY_INTERFACE); continue; }
+            const d = userNames.has(key) || !set.declared.has(key) ? undefined : knowledge.decls.get(key);
+            if (!d || d.kind !== 'interface') { open = true; continue; }
+            found.add(d);
+            for (const i of d.implementsTypes || []) queue.push(interfaceKey(i));
+        }
+        return { found: /** @type {RawDecl[]} */ ([...found]), open };
+    };
+    /** Whether an interface that a library type implements or extends is not declared, or has a base that is not. */
+    const openInterface = (/** @type {RawDecl} */ d) => (d.implementsTypes || []).some(i => libraryInterfaces(interfaceKey(i)).open);
+    /**
+     * Whether a type may have a member its declaration lacks: a library block or base that no archive gives (the `.tmc`
+     * and the dump may leave members out), an archive's that has the member but could not have it declared, or an
+     * interface with an undeclared base.
+     */
+    const lacksMember = (/** @type {string} */ owner, /** @type {string} */ name) => {
+        const known = knowledge.knownNames.has(name.toLowerCase()) && !userNames.has(name.toLowerCase());
+        if (userInterfaces.has(owner.toLowerCase()) || (knowledge.decls.get(owner.toLowerCase()) || { kind: '' }).kind === 'interface') {
+            const { found, open } = libraryInterfaces(owner);
+            return open || found.some(d => (d.origin !== 'archive' && known) || hasMember(d, name));
+        }
+        const base = libraryBase(owner);
+        const chain = libraryChain(base);
+        if (chain.length === 0) return known && !!base && knowledge.knownNames.has(base);
+        const last = String(chain[chain.length - 1].extendsType || '');
+        return chain.some(d => (d.origin !== 'archive' && known)
+            || hasMember(d, name))
+            || (!!last && known);
+    };
+    /** Whether a type may implement or extend an interface its declaration does not name: only an archive names all. */
+    const openAncestry = (/** @type {string} */ name) => {
+        const base = libraryBase(name);
+        const chain = libraryChain(base);
+        if (chain.length === 0) return !!base && knowledge.knownNames.has(base);
+        return !!chain[chain.length - 1].extendsType || chain.some(d => d.origin !== 'archive' || openInterface(d));
+    };
+    const olderInterface = (/** @type {string} */ name, /** @type {string} */ member) => libraryInterfaces(name).found.some(d => d.origin !== 'archive' && hasMember(d, member));
     const qualifiedOnly = qualifiedOnlyVariables(knowledge, set.globalLists);
-    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited, qualifiedOnly,
-        namespaces: new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]) };
+    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited, qualifiedOnly, lacksMember, olderInterface, openAncestry,
+        namespaces: filterNamespaces };
     const filter = createLibraryFilter(filters);
     // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
     // in a unit that is neither a local, a project name, a known library name, nor a known namespace.

@@ -452,7 +452,8 @@ nodejs.org, or set `tcToolkit.compiler.nodePath` to a Node.js 22+ executable.
 
 The IEC standard function blocks and functions (`TON`, `R_TRIG`, `CTU`, `LIMIT` …) are known to it.
 **Library calls** (Tc2_System, Tc2_Utilities, Tc3_… and third-party libraries) are checked from what your
-own machine already has: the signatures written by *TC Toolkit: Update Library Definitions*, the project's
+own machine already has: for a library installed as a `.library` file, the declarations in that file, read
+directly; for other libraries, the signatures written by *TC Toolkit: Update Library Definitions*, the project's
 `.tmc`, and the library archives the project references. For each run the extension writes declarations
 of the library functions, function blocks, types and constants the project uses — their interfaces only:
 no library code and no library documentation — into the run's temporary folder, and deletes them with it;

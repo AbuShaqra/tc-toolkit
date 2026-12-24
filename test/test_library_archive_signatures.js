@@ -181,6 +181,11 @@ try {
     assert(covered.length === 2 && covered[0].archive.file === 'a-1.0.library'
         && covered[1].archive.file === 'e.library', 'matches pinned and unpinned references to installed .library archives only');
     assert(missing.map((r) => r.title).join() === 'LibB,LibC', 'compiled archives and uninstalled references stay for XAE');
+    const twins = [{ title: 'Syn Extras', namespace: 'Syn', company: 'Acme', version: '2.0', file: 'extras.library' }, { title: 'Syn', namespace: 'Syn', company: 'Acme', version: '1.0', file: 'syn.library' }];
+    assert(matchLibraryArchives([{ title: 'Syn', version: '*', company: 'Acme', include: 'Syn', namespace: 'Syn' }], twins).covered[0].archive.file === 'syn.library',
+        'a library with the reference\'s title comes before another one with the same namespace');
+    const other = matchLibraryArchives([{ title: 'Syn', version: '*', company: 'Acme', include: 'Syn', namespace: 'Syn' }], [twins[0], { ...twins[1], file: 'syn.compiled-library-v3' }]);
+    assert(other.covered.length === 0 && other.missing.length === 1, 'another library with the same namespace does not stand for one installed as a compiled library');
     const wrongCompany = matchLibraryArchives(
         [{ title: 'LibA', version: '1.0.0.0', company: 'Other', include: 'LibA', namespace: 'LibA' }], installed);
     assert(wrongCompany.covered.length === 0 && wrongCompany.missing.length === 1,

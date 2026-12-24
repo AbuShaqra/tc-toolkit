@@ -173,6 +173,10 @@ async function archiveTests() {
         const cachedKnowledge = await installedLibraryKnowledge({ repositoryFolders: [root], platform: 'linux' });
         assert(cachedKnowledge.namespaces.includes('AcmeNS') && cachedKnowledge.titles.includes('Acme Library'),
             'a second call reads the cached distilled list');
+        for (const [which, k] of /** @type {Array<[string, any]>} */ ([['first', installedKnowledge], ['cached', cachedKnowledge]])) {
+            assert(k.libraries.some((/** @type {any} */ l) => l.title === 'Acme Library' && /acme\.library$/.test(l.file)) && k.libraries.some((/** @type {any} */ l) => l.title === 'Opaque Library'),
+                `the ${which} list carries every installed library's metadata, whatever its format`);
+        }
         const missingKnowledge = await installedLibraryKnowledge({ managedLibrariesPath: path.join(temp, 'missing'), platform: 'linux' });
         assert(missingKnowledge.unknown === true && missingKnowledge.namespaces.length === 0,
             'an unreadable store yields an unknown list, never a guess');

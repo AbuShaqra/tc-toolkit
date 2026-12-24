@@ -65,6 +65,13 @@
   `fb : FB_LibraryBlock(arg := 1)`. For a library installed as a `.library` file, run **Update Library Definitions**
   once: the arguments are then checked by name, also where an argument's type is an alias the library declares.
   For other libraries the message is no longer shown.
+- **Build Project reads the declarations of an installed `.library` file directly**, so it no longer depends on a
+  current library export or `.tmc` for such a library. A project block that extends a library block can use the
+  block's own variables, constants, `PROTECTED` members and interfaces; these were reported as undeclared.
+- **Library interfaces are checked as interfaces.** Assigning a block to a library interface it implements
+  ("Cannot assign …") and comparing an interface with 0 were reported as errors.
+- **C++ generation no longer stops on a library declaration** of an interface, or of a structure with a field named
+  like a keyword (`Protected`).
 - **False errors from library declarations in Build Project**, on correct code:
   - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
   - a library function with defaulted inputs ("is missing required inputs");
