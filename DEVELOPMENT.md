@@ -2240,7 +2240,7 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   (`libraryFbInit`) — a wrong name on a known FB_init or on a project block's own, and a project's own block
   without one, stay errors. `'T' has no member/method 'X'` is also dropped for a project block T when its library
   base is not from an archive, when the archive's block has X but X could not be declared, and for an interface with
-  an undeclared base (`lacksMember`). "X does not implement/extend I" is dropped unless every library type X builds on
+  an undeclared base (`lacksMember`; `__SYSTEM.IQueryInterface` is known by its three members, `QUERY_INTERFACE`). "X does not implement/extend I" is dropped unless every library type X builds on
   is from an archive (`openAncestry`); what a project block lacks of an interface, unless the interface is from one
   (`olderInterface`: a `.tmc` may be older than the library). A FB_init is known (`knownFbInit`) only from archive-written dump entries of the
   library the project references for the block: the `.tmc` block's namespace, or, for a block the `.tmc` does not

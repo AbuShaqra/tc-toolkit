@@ -59,6 +59,8 @@ const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** The compiler's keywords that TwinCAT libraries may use as a name: a declaration with one does not parse. */
 const REFUSED_NAMES = new Set(('ABSTRACT ARRAY AT BY CASE CONSTANT DO ELSE EXIT EXTENDS FALSE FINAL FOR FUNCTION FUNCTION_BLOCK IF IMPLEMENTS OF PERSISTENT POINTER '
     + 'PRIVATE PROTECTED PUBLIC REF_TO REPEAT RETAIN RETURN STRUCT SUPER THEN THIS TO TRUE UNTIL VAR VAR_INPUT WHILE').split(' '));
+/** TwinCAT's `__SYSTEM.IQueryInterface`, whose members the compiler does not know. No source describes it. */
+const QUERY_INTERFACE = /** @type {any} */ ({ kind: 'interface', name: 'IQueryInterface', origin: 'archive', methods: ['TcAddRef', 'TcRelease', 'TcQueryInterface'].map(name => ({ name, returnType: '', params: [] })) });
 /** Whether a declaration can have this name. */
 const writable = (/** @type {string} */ name) => IDENT.test(name) && !REFUSED_NAMES.has(name.toUpperCase());
 
@@ -2262,6 +2264,7 @@ function prepareLibraryCheck(o) {
     }
     const inherited = (/** @type {string} */ file, /** @type {string} */ name) => (ofFile(inheritedNames, file) || EMPTY_NAMES).has(name.toLowerCase());
     const filterNamespaces = new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]);
+    const interfaceKey = (/** @type {string} */ i) => (/^__SYSTEM\.IQueryInterface$/i.test(i) ? 'iqueryinterface' : String(stripNamespaces(i, filterNamespaces) || '').toLowerCase());
     const hasMember = (/** @type {RawDecl} */ d, /** @type {string} */ name) => [d.io, d.locals, d.members, d.methods, d.properties]
         .some(l => (l || []).some((/** @type {{name: string}} */ m) => m.name.toLowerCase() === name.toLowerCase()));
     /** The library interfaces an interface of the project or of a library is or extends; `open` when a base is not declared. */
@@ -2274,15 +2277,16 @@ function prepareLibraryCheck(o) {
             if (seen.has(key)) continue;
             seen.add(key);
             if (userInterfaces.has(key)) { queue.push(.../** @type {string[]} */ (userInterfaces.get(key))); continue; }
+            if (key === 'iqueryinterface') { found.add(QUERY_INTERFACE); continue; }
             const d = userNames.has(key) || !set.declared.has(key) ? undefined : knowledge.decls.get(key);
             if (!d || d.kind !== 'interface') { open = true; continue; }
             found.add(d);
-            for (const i of d.implementsTypes || []) queue.push(String(stripNamespaces(i, filterNamespaces) || '').toLowerCase());
+            for (const i of d.implementsTypes || []) queue.push(interfaceKey(i));
         }
         return { found: /** @type {RawDecl[]} */ ([...found]), open };
     };
     /** Whether an interface that a library type implements or extends is not declared, or has a base that is not. */
-    const openInterface = (/** @type {RawDecl} */ d) => (d.implementsTypes || []).some(i => libraryInterfaces(String(stripNamespaces(i, filterNamespaces) || '')).open);
+    const openInterface = (/** @type {RawDecl} */ d) => (d.implementsTypes || []).some(i => libraryInterfaces(interfaceKey(i)).open);
     /**
      * Whether a type may have a member its declaration lacks: a library block or base that no archive gives (the `.tmc`
      * and the dump may leave members out), an archive's that has the member but could not have it declared, or an
@@ -2290,7 +2294,7 @@ function prepareLibraryCheck(o) {
      */
     const lacksMember = (/** @type {string} */ owner, /** @type {string} */ name) => {
         const known = knowledge.knownNames.has(name.toLowerCase()) && !userNames.has(name.toLowerCase());
-        if (userInterfaces.has(owner.toLowerCase())) {
+        if (userInterfaces.has(owner.toLowerCase()) || (knowledge.decls.get(owner.toLowerCase()) || { kind: '' }).kind === 'interface') {
             const { found, open } = libraryInterfaces(owner);
             return open || found.some(d => (d.origin !== 'archive' && known) || hasMember(d, name));
         }
@@ -2298,7 +2302,7 @@ function prepareLibraryCheck(o) {
         const chain = libraryChain(base);
         if (chain.length === 0) return known && !!base && knowledge.knownNames.has(base);
         const last = String(chain[chain.length - 1].extendsType || '');
-        return chain.some(d => (d.origin !== 'archive' && known) || (d.kind === 'interface' && openInterface(d))
+        return chain.some(d => (d.origin !== 'archive' && known)
             || hasMember(d, name))
             || (!!last && known);
     };

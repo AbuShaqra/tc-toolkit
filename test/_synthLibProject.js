@@ -351,7 +351,7 @@ function archiveRecords() {
     return {
         entries: new Map([
             itf('I_SynNamed', null, [], [{ name: 'SynName', type: 'STRING', get: true, set: false }]),
-            itf('I_SynLimits', null, [method('SynPlain', 'DINT'), method('SynRange', 'INT (0..5)'), method('SynPoint', 'BOOL', [row('p', 'POINTER TO INT (0..5)')])], [{ name: 'SynPart', type: 'INT (0..5)', get: true, set: false }]),
+            itf('I_SynLimits', 'I_SynNowhere', [method('SynPlain', 'DINT'), method('SynRange', 'INT (0..5)'), method('SynPoint', 'BOOL', [row('p', 'POINTER TO INT (0..5)')])], [{ name: 'SynPart', type: 'INT (0..5)', get: true, set: false }]),
             itf('I_SynStep', 'I_SynNamed, __System.IQueryInterface', [method('SynStep', 'BOOL', [row('nBy', 'DINT')])]),
             pou(block('FB_SynRoot', { implements: ['I_SynNamed'], locals: [row('_synParent', 'I_SynStep')], properties: [{ name: 'SynName', type: 'STRING', get: true, set: false }] })),
             pou(block('FB_SynModule', { extends: 'FB_SynRoot', implements: ['SynMotion.I_SynStep'],

@@ -637,11 +637,13 @@ function assert(cond, msg) {
         assert(arch.result.errors === 0, `LIB: a dump's block assigned to an archive's interface is filtered (${libErrs(arch).map(show).join(' | ')})`);
         reports2(await runSynth(callsOnMain('\tfbPart : FB_SynSizedPart(nSize := 1);\r\n\tiStep : I_SynStep;', 'iStep := fbPart;'), true, archiveStore()), /^Cannot assign FB_SynSizedPart to I_SynStep/i, 'an archive\'s block that does not implement the interface');
         // An interface whose base no declaration can have
-        arch = await runSynth(callsOnMain('\tiStep : I_SynStep;', 'iStep.TcSynBaseOnly();'), true, archiveStore());
+        arch = await runSynth(callsOnMain('\tiStep : I_SynStep;\r\n\tiLimits : I_SynLimits;', 'iStep.TcAddRef();\r\niLimits.TcSynBaseOnly();'), true, archiveStore());
         assert(arch.result.errors === 0, `LIB: a member of an interface's undeclared base is filtered (${libErrs(arch).map(show).join(' | ')})`);
         reports2(await runSynth(callsOnMain('\tiNamed : I_SynNamed;', 'iNamed.TcSynBaseOnly();'), true, archiveStore()), /has no method 'TCSYNBASEONLY'/i, 'a member an interface with known bases does not have');
 
+        reports2(await runSynth(callsOnMain('\tiStep : I_SynStep;', 'iStep.TcSynBaseOnly();'), true, archiveStore()), /has no method 'TCSYNBASEONLY'/i, 'a member neither an interface nor __SYSTEM.IQueryInterface has');
         // The project's own interfaces
+        reports2(await runSynth({ interfaces: { I_Mine: 'INTERFACE I_Mine EXTENDS __SYSTEM.IQueryInterface' }, ...callsOnMain('\tiMine : I_Mine;', 'iMine.TcAddRef();\r\niMine.SynRange();') }, true, archiveStore()), /has no method 'SYNRANGE'/i, 'a member a project interface on __SYSTEM.IQueryInterface does not have');
         const mine = { interfaces: { I_Mine: 'INTERFACE I_Mine EXTENDS I_SynStep, I_SynLimits' } };
         arch = await runSynth({ ...mine, ...callsOnMain('\tiMine : I_Mine;', 'iMine.SynStep(nBy := 1);\r\niMine.SynRange();\r\niMine.TcSynBaseOnly();') }, true, archiveStore());
         assert(arch.result.errors === 0, `LIB: a project interface has the members of its library bases, declared or not (${libErrs(arch).map(show).join(' | ')})`);
