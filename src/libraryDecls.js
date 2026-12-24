@@ -1970,8 +1970,8 @@ function renderDeclaration(d, c) {
         return out;
     };
     if (d.kind === 'function') {
-        // A pointer to another type is an error for a plain in-out only
-        const io = (d.io || []).map(r => (/^POINTER TO /i.test(r.type) ? { ...r, anyConstant: false } : r));
+        // A pointer to another type is an error for a plain in-out only, and C++ cannot pass one to a constant PVOID. A pack may be of another version: it stays
+        const io = (d.io || []).map(r => (d.origin !== 'pack' && /^(?:POINTER TO |PVOID$)/i.test(r.type) ? { ...r, anyConstant: false } : r));
         lines.push(`FUNCTION ${d.name} : ${c.typeText(d.returnType || '', 'result')}`,
             ...parameters(io), 'END_FUNCTION');
     } else if (d.kind === 'fb') {
@@ -2633,7 +2633,7 @@ function prepareLibraryCheck(o) {
     const declaredByFile = new Map(inputs.map(i => [i.name, declaredNamesIn(blankCommentsAndStrings(i.unit.stText))]));
     /**
      * Whether an error rests on something only a stub pack says: a pack may be of another version of the library, with
-     * other values, parameters and accessors. Or on a block's in-out of which no source says whether it is CONSTANT.
+     * other values, parameters and accessors. Or on an in-out, written plain, of which no source says whether it is CONSTANT.
      */
     const packDoubt = (/** @type {string} */ message, /** @type {string} */ file) => {
         const s = String(message || '');

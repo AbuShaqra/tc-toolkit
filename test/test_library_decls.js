@@ -913,6 +913,11 @@ function inputsOf(project) {
         const text2 = (/** @type {any} */ d) => ld.buildDeclarations({ ...knowledge, decls: new Map([[d.name.toLowerCase(), { origin: 'tmc', topLevel: true, ...d }]]) }, { texts: [d.name], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
         assert(WANT.test(text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })) && WANT.test(text2({ kind: 'fb', name: 'FB_SynMixed', io: [], methods: [{ name: 'M', returnType: 'BOOL', params: mixed }] })),
             `IN_OUT: parameters keep the source's order; an in-out that may be a constant one takes a literal (${text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })})`);
+        // A pointer to another type is an error for a plain in-out only; C++ cannot pass one to a constant PVOID. A pack's stays: it is of any version
+        for (const [type, origin, constant] of /** @type {Array<[string, string, boolean]>} */ ([['POINTER TO INT', 'sig', false], ['PVOID', 'sig', false], ['POINTER TO INT', 'pack', true], ['INT', 'sig', true]])) {
+            const written = text2({ kind: 'function', name: 'F_SynPtr', origin, returnType: 'BOOL', io: [q('p', 'VAR_IN_OUT', { type, anyConstant: true })] });
+            assert(/VAR_IN_OUT CONSTANT/.test(written) === constant && /VAR_IN_OUT/.test(written), `IN_OUT: a ${type} of a function from ${origin} is written ${constant ? 'CONSTANT' : 'plain'} (${written})`);
+        }
         assert(/VAR_IN_OUT\n\tmember : INT;/.test(text2({ kind: 'fb', name: 'FB_SynOwn', io: [mixed[1]], methods: [] })), 'IN_OUT: a block\'s own stays one a derived block may write to');
         const I_MIXED = /** @type {any} */ ({ kind: 'interface', name: 'I_SynMixed', methods: [{ name: 'M', returnType: 'BOOL', params: mixed }, { name: 'N', returnType: 'BOOL', params: [q('b', 'VAR_IN_OUT', { constant: true })] }] });
         assert(WANT.test(text2(I_MIXED)), 'IN_OUT: an interface the project only calls takes a literal too');

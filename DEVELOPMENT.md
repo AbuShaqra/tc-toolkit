@@ -2206,9 +2206,10 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   The cached stub packs (`core/stubPackDecls.js`) come last: `applyPackDeclarations` adds what no other source has and
   never replaces, as a pack may be of another version; an error about something a pack's symbol lacks is dropped.
   Nor is an error reported that rests on what only a pack says (`packDoubt`: a method's parameters, a missing accessor,
-  a constant), or on a block's in-out of which no source says whether it is `CONSTANT`, unless the project declares that
+  a constant), or on an in-out, written plain, of which no source says whether it is `CONSTANT`, unless the project declares that
   member, in-out or constant itself. The `.tmc` and the dump never say it: a function's or method's is then written
-  `VAR_IN_OUT CONSTANT`, which takes a variable too, except a function's POINTER (a pointer to another type stays an error). A type two referenced packs give
+  `VAR_IN_OUT CONSTANT`, which takes a variable too, except a function's POINTER or PVOID that no pack gave
+  (a pointer to another type stays an error, and C++ cannot pass one to a constant PVOID). A type two referenced packs give
   differently is not declared (`joinTypes`). Where a plain name means one of the project's enumeration values, a library's
   value or variable of that name goes, or needs its type's or list's name (`besideUserValues`).
   Parameters are written in the library's order, as positional arguments go by it. A list whose name the project or

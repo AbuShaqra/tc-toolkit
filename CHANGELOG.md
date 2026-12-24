@@ -75,7 +75,7 @@
 - **Build Project knows more library symbols, and C++ generation no longer stops on them:** `HRESULT`, symbols only a
   downloaded stub pack declares, and library constants whose value the project's `.tmc` does not give.
 - **False errors from library declarations in Build Project**, on correct code:
-  - a constant or a literal for a library's `VAR_IN_OUT CONSTANT` parameter (C++ generation still stops on one given to a block's own);
+  - a constant or a literal for a library's `VAR_IN_OUT CONSTANT` parameter (C++ generation still stops on one given to a block's own, or on an address given to a function's pointer);
   - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
   - a library function with defaulted inputs ("is missing required inputs");
   - a library function named like a built-in one, such as OSCAT's `ROUND(in, N)` ("requires 1 argument(s), got 2");
