@@ -1237,7 +1237,8 @@ function recordsLibrary(lib, options = {}) {
                 record = { name: decl.name, kind: 'alias', base: decl.base, extends: null, fields: [], values: [] };
             }
             if (docs) record.doc = decl.doc || '';
-            entries.set(upper(decl.name), { name: decl.name, category: 'type', ...flags, record });
+            const marked = decl.shape === 'enum' && stPragmaAttrs(decl.pragmas).has('qualified_only');
+            entries.set(upper(decl.name), { name: decl.name, category: 'type', ...flags, ...(marked ? { qualified_only: true } : {}), record });
         } else if (type === LIB_GVL) {
             if (decl.kind !== 'GLOBAL') continue;
             const name = meta.Name;

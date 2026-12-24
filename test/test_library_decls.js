@@ -30,7 +30,7 @@ const cc = require('../src/compileCheck');
 const { parseTwinCatXml } = require('../src/xmlParser');
 const { parseLibrarySignaturesXml } = require('../src/lsp/librarySignatures');
 const { createFakeSpawn } = require('./_fakeChild');
-const { buildSynthLibProject, withFbInit, TMC, SIGNATURES, LEAK_MARKER } = require('./_synthLibProject');
+const { archiveStore, buildSynthLibProject, withFbInit, TMC, SIGNATURES, LEAK_MARKER } = require('./_synthLibProject');
 
 let errors = 0;
 function assert(cond, msg) {
@@ -994,6 +994,74 @@ function inputsOf(project) {
             `LISTS: a list that takes a qualifier does not declare a name another library's list has (${JSON.stringify(r)})`);
         r = lists('VisuElemMeter', 'GVL_SynMeter');
         assert(has(r.other, 'PI'), 'LISTS: only the list known to take a qualifier is treated so');
+    }
+
+    // ── A library installed as a `.library` archive is declared from the archive ─────────────────────
+    {
+        const store = archiveStore();
+        const know = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...store });
+        const write = (/** @type {string} */ unitText, userNames = new Set()) => {
+            const set = ld.buildDeclarations(know, { texts: [unitText], userNames, compilerNames: new Set(), compilerTypes: new Set() });
+            return { set, text: set.files.map(f => f.text).join('\n') };
+        };
+        const w = write('FB_SynModule');
+        const module = (/FUNCTION_BLOCK FB_SynModule[\s\S]*?END_FUNCTION_BLOCK/.exec(w.text) || [''])[0];
+        assert(/^FUNCTION_BLOCK FB_SynModule EXTENDS FB_SynRoot IMPLEMENTS I_SynStep\n/.test(module), `ARCHIVE: a block has its base and its interfaces, without the qualifier (${module.split('\n')[0]})`);
+        assert(/VAR\n[\s\S]*\t_synState : E_SynPhase;/.test(module), 'ARCHIVE: a block has its own variables');
+        assert(/\t_synSlots : ARRAY \[0\.\.3\] OF DINT;/.test(module), 'ARCHIVE: an array bound that names a constant of the block has its value');
+        assert(/VAR CONSTANT\n\tcSynSlots : INT := 3;\nEND_VAR/.test(module), 'ARCHIVE: a constant of the block is a constant');
+        assert(/\t_synChild : FB_SynSizedPart;/.test(module), 'ARCHIVE: a variable with init arguments has its type');
+        assert(!/_synForeign/.test(w.text) && know.knownNames.has('_synforeign'), 'ARCHIVE: a variable of an unknown type is left out, and its name is known');
+        assert(/METHOD PROTECTED SynInner\n/.test(module) && /METHOD SynStep : BOOL\n/.test(module), 'ARCHIVE: methods, with their access');
+        assert(/INTERFACE I_SynStep EXTENDS I_SynNamed\nMETHOD SynStep : BOOL\nVAR_INPUT\n\tnBy : DINT;\nEND_VAR\nEND_METHOD\nEND_INTERFACE/.test(w.text),
+            'ARCHIVE: an interface has its members and the bases that are known');
+        assert(/INTERFACE I_SynNamed\nPROPERTY SynName : STRING\nGET\nEND_GET\nEND_PROPERTY\nEND_INTERFACE/.test(w.text), 'ARCHIVE: an interface has its properties');
+        assert(/\t_synParent : I_SynStep;/.test(w.text), 'ARCHIVE: the base block has its variables');
+        assert(/METHOD FB_init : BOOL\nVAR_INPUT\n\tbInitRetains : BOOL;\n\tbInCopyCode : BOOL;\n\tnSize : DINT;/.test(w.text), 'ARCHIVE: a block has its FB_init');
+        assert(/\{attribute 'qualified_only'\}\nTYPE E_SynPhase :\n\(eSynOff := 0, eSynOn := 1\) INT;/.test(w.text), 'ARCHIVE: an enumeration, with its qualified_only mark');
+        const other = write('F_SynTwice(nIn := 1); U_SynRaw; T_SynTag; GVL_SynArchive.cSynLimit; FB_SynSecret').text;
+        assert(/FUNCTION F_SynTwice : DINT\nVAR_INPUT\n\tnIn : DINT;/.test(other) && /TYPE U_SynRaw :\nUNION\n[\s\S]*END_UNION/.test(other) && /TYPE T_SynTag : STRING\(12\);/.test(other),
+            'ARCHIVE: a function, a union and an alias');
+        assert(/\{attribute 'qualified_only'\}\nVAR_GLOBAL CONSTANT\n\tcSynLimit : DINT := 7;\nEND_VAR/.test(other), 'ARCHIVE: a global list with its mark and its values');
+        assert(!/ST_SynLost/.test(write('st : ST_SynLostChild;').text), 'ARCHIVE: a structure whose base cannot be written is left out too');
+        assert(!/FB_SynSecret/.test(other) && know.knownNames.has('fb_synsecret'), 'ARCHIVE: an INTERNAL block is not given to the project');
+        assert(/SynMotion/i.test(know.libraryOf('FB_SynModule')) || /Synthetic Motion/.test(know.libraryOf('FB_SynModule')), 'ARCHIVE: a declaration has its library');
+
+        // The archive is used in place of the dump and the .tmc
+        const records = store.readArchiveRecords();
+        const add = { name: 'F_SynAdd', kind: 'FUNCTION', extends: null, implements: [], inputs: [{ name: 'nFirst', type: 'DINT', default: '' }], outputs: [], in_out: [], returns: 'LINT', methods: [], properties: [] };
+        records.entries.set('F_SYNADD', { name: 'F_SynAdd', category: 'pou', hidden: false, internal: false, record: add });
+        const over = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...archiveStore(records) });
+        const d = over.decls.get('f_synadd');
+        assert(d.origin === 'archive' && d.returnType === 'LINT' && d.io.length === 1 && over.callables.get('f_synadd').length === 1 && over.callables.get('f_synadd')[0].returnType === 'LINT',
+            'ARCHIVE: a symbol the dump also has is the archive\'s');
+        assert(over.decls.get('fb_synaxis').origin !== 'archive', 'ARCHIVE: a symbol the archive does not have stays as the other sources give it');
+
+        // Two libraries with a list of one name: neither list's variables are lost, and the mark of one is not the other's
+        const w2 = buildSynthLibProject({ references: [['Second Lib', 'Second']],
+            signatures: (/** @type {string} */ xml) => xml.replace('</LibrarySignatures>', '<Library><LibraryName>Second Lib</LibraryName><Version>1.0</Version><Distributor>Synthetic Co</Distributor><TypeSignatures>'
+                + '<TypeSignature type="VarGlobal"><Name>GVL_SynArchive</Name><Constants><Constant><Name>cSynForeign</Name><DataType>DINT</DataType></Constant></Constants></TypeSignature>'
+                + '<TypeSignature type="VarGlobal"><Name>GVL_SynTwin</Name><Constants><Constant><Name>cSynTwin</Name><DataType>DINT</DataType></Constant></Constants></TypeSignature>'
+                + '</TypeSignatures></Library></LibrarySignatures>'),
+            tmc: (/** @type {string} */ xml) => xml.replace('</DataTypes>', '<DataType><Name Namespace="SynMotion">GVL_SynTwin</Name><SubItem><Name Static="true">nSynOwn</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>'
+                + '<Properties><Property><Name>qualified_only</Name></Property></Properties></DataType></DataTypes>') });
+        try {
+            const two = ld.gatherLibraryKnowledge({ projectDir: w2.projectDir, roots: [w2.ws], ...archiveStore() });
+            const shared = two.decls.get('gvl_synarchive');
+            const has = (/** @type {any} */ list, /** @type {string} */ n) => list.members.some((/** @type {any} */ m) => m.name === n);
+            assert(has(shared, 'cSynForeign') && has(shared, 'cSynLimit') && !shared.qualifiedOnly, `LISTS: an archive's list keeps a like-named list's variables, and no mark (${shared.members.map((/** @type {any} */ m) => m.name)}, ${shared.qualifiedOnly})`);
+            const twin = two.decls.get('gvl_syntwin');
+            assert(has(twin, 'cSynTwin') && has(twin, 'nSynOwn') && !twin.qualifiedOnly, `LISTS: a marked .tmc list with another library's variables has no mark (${twin.qualifiedOnly})`);
+        } finally { w2.cleanup(); }
+
+        // Not another library's archive, and a store without archives changes nothing
+        const foreign = archiveStore();
+        foreign.installedLibraries.archives[0].title = 'Another Library';
+        foreign.installedLibraries.archives[0].namespace = 'Another';
+        assert(!ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...foreign }).decls.has('fb_synmodule'), 'ARCHIVE: only a library the project references is read');
+        const broken = { ...archiveStore(), readArchiveRecords: () => { throw new Error('unreadable'); } };
+        const fallback = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...broken });
+        assert(fallback.decls.get('f_synadd').origin === 'sig', 'ARCHIVE: an archive that cannot be read leaves the dump in use');
     }
 
     project.cleanup();

@@ -114,7 +114,8 @@ function assert(cond, msg) {
             : prepareLibraryCheck({ projectDir: (libraryOptions && libraryOptions.projectDir) || path.dirname(filePaths[0]),
                 roots: (libraryOptions && libraryOptions.roots) || [sampleDir], inputs: built.inputs, compilerPath: setup.compilerPath,
                 strictLibraryTypes: !!(libraryOptions && libraryOptions.strictLibraryTypes),
-                installedLibraries: (libraryOptions && libraryOptions.installedLibraries) || null });
+                installedLibraries: (libraryOptions && libraryOptions.installedLibraries) || null,
+                readArchiveRecords: libraryOptions ? libraryOptions.readArchiveRecords : undefined });
         const result = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: lib ? lib.inputs : built.inputs, extraFiles: lib ? lib.extraFiles : [], libraryFilter: lib ? lib.filter : undefined,
             libraryReclassify: lib ? lib.reclassify : undefined,
@@ -591,6 +592,32 @@ function assert(cond, msg) {
         assert(inheritedSpan.result.errors === 0 && inheritedSpan.extra === 2, `LIB: an inherited variable named like one of a qualified-only list stays filtered (${inheritedSpan.result.errors} error(s), ${inheritedSpan.extra} filtered)`);
         // A name no library has stays the compiler's own message
         reports(await libRun('', 'nSum := nSynNowhere;', only), /^Undeclared variable 'nSynNowhere'$/i, 'a name no list declares');
+
+        // A library installed as a `.library` archive: a project block that extends its block uses the block's own variables
+        const { archiveStore } = require('./_synthLibProject');
+        const extendingArchive = (/** @type {string} */ body, main = '') => ({
+            edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', 'FB_UserOwnName EXTENDS FB_SynModule'), impl: body }
+                : name === 'MAIN' ? { decl: x.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\n\tiStep : I_SynStep;\r\nEND_VAR'), impl: `${x.impl}\r\nfbMine();\r\niStep := fbMine;${main}` } : x) });
+        const own = '_synState := E_SynPhase.eSynOn;\r\n_synSlots[2] := cSynSlots;\r\nIF _synParent <> 0 THEN _synParent.SynStep(nBy := 2); END_IF\r\nSynInner();';
+        let arch = await runSynth(extendingArchive(own), true, archiveStore());
+        assert(arch.result.status === 'done' && arch.result.errors === 0, `LIB: a block that extends an archive's block uses its variables, members and interfaces (${libErrs(arch).map(show).join(' | ')})`);
+        assert(!arch.result.libraryMessages.some(m => m.severity === 'error'), `LIB: every declaration from the archive compiles (${arch.result.libraryMessages.filter(m => m.severity === 'error').map(m => m.message).join('; ')})`);
+        arch = await runSynth(extendingArchive('_synState := 1.5;'), true, archiveStore());
+        assert(arch.result.errors === 1 && /MAIN|FB_UserOwnName/.test(path.basename(libErrs(arch)[0].filePath)), `LIB: a wrong value for such a variable IS reported (${libErrs(arch).map(show).join(' | ')})`);
+        arch = await runSynth(extendingArchive('', '\r\nfbMine.SynInner();'), true, archiveStore());
+        assert(arch.result.errors === 1 && /PROTECTED/.test(libErrs(arch)[0].message), `LIB: a protected method called from outside IS reported (${libErrs(arch).map(show).join(' | ')})`);
+
+        // A project block may inherit a member that the .tmc and the dump leave out; an archive leaves none out
+        const callsOn = (/** @type {string} */ base, /** @type {string} */ call) => ({ edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', `FB_UserOwnName EXTENDS ${base}`), impl: '' }
+            : name === 'MAIN' ? { decl: x.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\nEND_VAR'), impl: `${x.impl}\r\nfbMine.${call}();` } : x) });
+        let inh = await runSynth(callsOn('FB_SynAxis', 'F_SynArchiveOnly'));
+        assert(inh.result.errors === 0, `LIB: a known library name called on a project block with a partly known library base is filtered (${libErrs(inh).map(show).join(' | ')})`);
+        inh = await runSynth(callsOn('FB_SynAxis', 'NoSuchMember'));
+        assert(inh.result.errors === 1, `LIB: an unknown name called on it IS reported (${libErrs(inh).map(show).join(' | ')})`);
+        inh = await runSynth(callsOn('FB_SynModule', 'SynLost'), true, archiveStore());
+        assert(inh.result.errors === 0, `LIB: a method the archive's block has, but no declaration can have, is filtered (${libErrs(inh).map(show).join(' | ')})`);
+        inh = await runSynth(callsOn('FB_SynModule', 'F_SynArchiveOnly'), true, archiveStore());
+        assert(inh.result.errors === 1, `LIB: with an archive's base, a member the block does not have IS reported (${libErrs(inh).map(show).join(' | ')})`);
 
         const list = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynMore</Name><SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize></SubItem></DataType>') };
         clean(await libRun('', 'fDist := GVL_SynMore.cSynGain;', list), 1, 'a name that two library lists declare is filtered');

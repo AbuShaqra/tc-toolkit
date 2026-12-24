@@ -1071,6 +1071,8 @@ src/
                         <TcToolkitValue>), .plcproj
                         reference resolution and archive matching,
                         merging with an XAE dump when compiled libraries still need XAE
+    libraryArchiveDecls  Build Project's declarations of an installed .library archive: the records of
+                        libraryFormat -> libraryDecls' declarations (cached per file, size and time)
     stLiterals          The plain literals a generated library declaration may carry as an initial value
                         (numbers, typed, durations, dates) and the types the compiler takes each for (a T# one
                         holds whole milliseconds; a BIT is a STRUCT member's only);
@@ -2168,6 +2170,14 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   `<DataType>`s (`Namespace="…"` or `TcBaseType="true"` on the name: the project's own types, which a
   stale `.tmc` still lists, are skipped), interfaces (`TcPlcInterfaceType`) skipped, `<Comment>` cut
   before anything is read; archive string-table names; `.plcproj` namespaces.
+- **Installed `.library` archives come first** (`core/libraryArchiveDecls.js`, `applyArchiveDeclarations`): for a
+  referenced library installed as a readable `.library`, the archive's own declarations replace those of the `.tmc`
+  and the dump for the same symbol. They are complete where the other two are not: a block's variables and constants
+  (`VAR CONSTANT`, also used for its array bounds), its interfaces, `PROTECTED` members, FB_init, interfaces,
+  unions. Kept from the other sources: a `.tmc` block's actions, every symbol the archive does not have, and a symbol
+  another library or the project gives. An `INTERNAL` symbol is known by name only. A global list whose name several
+  libraries use (`GVL`) keeps the variables of all of them and then has no `qualified_only` mark (`mergeLists`).
+  An archive that cannot be read leaves the other sources in use.
 - **Emitted**, one file per declaration (`lib-N.st`, before the units; a GVL gets `--global-list`):
   FUNCTION (inputs, further outputs, in-outs; the like-named output is the return type),
   FUNCTION_BLOCK (dump parameters, else the `.tmc`'s ItemType members; the `.tmc`'s other members as a
@@ -2217,7 +2227,9 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   FB_init input 'X'` when T is a library block, or a project block that extends one with no FB_init of its own
   on the way, and that library block's FB_init is not known, or X is an input of it that could not be declared
   (`libraryFbInit`) — a wrong name on a known FB_init or on a project block's own, and a project's own block
-  without one, stay errors. A FB_init is known (`knownFbInit`) only from archive-written dump entries of the
+  without one, stay errors. `'T' has no member/method 'X'` is also dropped for a project block T when its library
+  base is not from an archive, or the archive's block has X but X could not be declared (`partialBase`); with a
+  complete archive base it stays. A FB_init is known (`knownFbInit`) only from archive-written dump entries of the
   library the project references for the block: the `.tmc` block's namespace, or, for a block the `.tmc` does not
   have, a single referenced library being the only one in the dump with that block name. Of several versions the
   pinned one decides; without a pin all must give the same inputs; a `… got X` cascade, and init arguments of a type X, only with X's dropped

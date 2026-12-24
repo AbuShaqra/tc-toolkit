@@ -545,11 +545,12 @@ function rootsStamp(roots) {
  * The distilled list is cached per discovery request, guarded by the store roots' `(path, mtime)`
  * and a short TTL: a check runs on a command, never per keystroke, and a failure here must not stop
  * it (the callers turn a throw into `null`). It is names and namespaces only — no declarations —
- * so a stale entry can only make a name known, never hide a mismatch.
+ * so a stale entry can only make a name known, never hide a mismatch. `archives`: the metadata of the installed
+ * `.library` archives, whose declarations a check reads itself (core/libraryArchiveDecls.js).
  * @param {{managedLibrariesPath?: string, repositoryFolders?: string[]|string, platform?: string,
  *   env?: Object<string, string|undefined>, maxDepth?: number, maxDirs?: number,
  *   isAbsolute?: (p: string) => boolean, isDirectory?: (p: string) => boolean|Promise<boolean>}} [options]
- * @returns {Promise<{namespaces: string[], titles: string[], unknown: boolean, partial: boolean, roots: string[]}>}
+ * @returns {Promise<{namespaces: string[], titles: string[], unknown: boolean, partial: boolean, archives: LibraryMetadata[], roots: string[]}>}
  */
 async function installedLibraryKnowledge(options = {}) {
     const key = JSON.stringify({
@@ -564,7 +565,7 @@ async function installedLibraryKnowledge(options = {}) {
     });
     const cached = installedKnowledgeCache.get(key);
     if (cached && Date.now() - cached.at < INSTALLED_KNOWLEDGE_TTL_MS && rootsStamp(cached.roots) === cached.stamp) {
-        return { ...cached.value, namespaces: cached.value.namespaces.slice(), titles: cached.value.titles.slice(), roots: cached.roots.slice() };
+        return { ...cached.value, namespaces: cached.value.namespaces.slice(), titles: cached.value.titles.slice(), archives: cached.value.archives.slice(), roots: cached.roots.slice() };
     }
     const discovery = await discoverInstalledLibraries(options);
     /** @type {Set<string>} */
@@ -575,12 +576,13 @@ async function installedLibraryKnowledge(options = {}) {
         if (library.namespace) namespaces.add(library.namespace);
         if (library.title) titles.add(library.title);
     }
-    /** @type {{namespaces: string[], titles: string[], unknown: boolean, partial: boolean, roots: string[]}} */
+    /** @type {{namespaces: string[], titles: string[], unknown: boolean, partial: boolean, archives: LibraryMetadata[], roots: string[]}} */
     const value = {
         namespaces: [...namespaces].sort(),
         titles: [...titles].sort(),
         unknown: discovery.unknown === true,
         partial: discovery.partial === true,
+        archives: (discovery.libraries || []).filter((l) => !l.opaque && /\.library$/i.test(String(l.file || ''))),
         roots: (discovery.roots || []).slice()
     };
     installedKnowledgeCache.set(key, { roots: value.roots, stamp: rootsStamp(value.roots), at: Date.now(), value });
