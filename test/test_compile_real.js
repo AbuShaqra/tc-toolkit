@@ -691,9 +691,9 @@ function assert(cond, msg) {
 
         // PI in Tc2_System and in a visualization library's CommonConstants, whose reference is a system library's or not
         for (const system of [true, false]) {
-            const list = (/** @type {string} */ title, /** @type {string} */ name) => `<Library><LibraryName>${title}</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor><TypeSignatures><TypeSignature type="VarGlobal"><Name>${name}</Name><Constants><Constant><Name>PI</Name><DataType>LREAL</DataType></Constant></Constants></TypeSignature></TypeSignatures></Library>`;
+            const visuList = (/** @type {string} */ title, /** @type {string} */ name) => `<Library><LibraryName>${title}</LibraryName><Version>1.0.0.0</Version><Distributor>Synthetic Co</Distributor><TypeSignatures><TypeSignature type="VarGlobal"><Name>${name}</Name><Constants><Constant><Name>PI</Name><DataType>LREAL</DataType></Constant></Constants></TypeSignature></TypeSignatures></Library>`;
             const p = synth({ ...editMain('\tfPi : LREAL;', 'fPi := PI * 2.0;'), references: [['Tc2_System', 'Tc2_System'], ['Syn Visu', 'SynVisu']],
-                signatures: (/** @type {string} */ xml) => xml.replace('</LibrarySignatures>', list('Tc2_System', 'Global_Variables') + list('Syn Visu', 'CommonConstants') + '</LibrarySignatures>') });
+                signatures: (/** @type {string} */ xml) => xml.replace('</LibrarySignatures>', visuList('Tc2_System', 'Global_Variables') + visuList('Syn Visu', 'CommonConstants') + '</LibrarySignatures>') });
             try {
                 const plcproj = path.join(p.projectDir, 'SynProj_PLC.plcproj');
                 if (system) fs.writeFileSync(plcproj, fs.readFileSync(plcproj, 'utf8').replace('<Namespace>SynVisu</Namespace>', '$&\n      <SystemLibrary>true</SystemLibrary>'));
