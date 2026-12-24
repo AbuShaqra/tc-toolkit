@@ -1418,7 +1418,8 @@ function collectUserValues(inputs) {
         const raw = String(unit.stText || '');
         const code = blankCommentsAndStrings(raw);
         for (const m of code.matchAll(/\bTYPE\s+[A-Za-z_]\w*\s*:\s*\(/gi)) {
-            if (/\{\s*attribute\s+'qualified_only'\s*\}/i.test(raw.slice(raw.toUpperCase().lastIndexOf('END_TYPE', m.index) + 1, m.index))) continue;
+            const before = raw.slice(code.toUpperCase().lastIndexOf('END_TYPE', m.index) + 1, m.index).replace(/\/\/[^\n]*|\(\*[\s\S]*?\*\)|\/\*[\s\S]*?\*\//g, ' ');
+            if (/\{\s*attribute\s+'qualified_only'\s*\}/i.test(before)) continue;
             let depth = 1;
             let start = m.index + m[0].length;
             for (let i = start; i < code.length && depth > 0; i++) {
@@ -1433,6 +1434,65 @@ function collectUserValues(inputs) {
         }
     }
     return out;
+}
+
+/**
+ * The names the project's code uses: `plain` ones, and `qualified` ones as `head.name`. The values an enumeration's own
+ * declaration lists are no uses.
+ * @typedef {{plain: Set<string>, qualified: Set<string>}} NameUses Lower-cased.
+ * @param {string[]} texts
+ * @returns {NameUses}
+ */
+function collectNameUses(texts) {
+    const uses = { plain: new Set(), qualified: new Set() };
+    for (const text of texts) {
+        const code = blankCommentsAndStrings(text).replace(/\bTYPE\s+[A-Za-z_]\w*\s*:\s*\([\s\S]*?\bEND_TYPE\b/gi, ' ');
+        for (const m of code.matchAll(/(?<![\w.])[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*|(?<=\.\.)[A-Za-z_]\w*/g)) {
+            const parts = m[0].toLowerCase().split('.').map(p => p.trim());
+            uses.plain.add(parts[0]);
+            for (let i = 1; i < parts.length; i++) uses.qualified.add(`${parts[i - 1]}.${parts[i]}`);
+        }
+    }
+    return uses;
+}
+
+/**
+ * How a library enumeration or global list is declared when a plain name of the project's code means one of the
+ * project's own enumeration values: without its value or variable of that name, or, when the code uses that one with
+ * the type's or list's name, with the values or variables under that name only.
+ * @param {string} owner
+ * @param {string[]} names Its values or variables.
+ * @param {Set<string>|undefined} userValues The project's own values.
+ * @param {NameUses|undefined} uses
+ * @param {'always'|'last'|'never'} [leaveOut] Whether a name may go: always; only when another one is used plainly
+ *   (an enumeration keeps its values where it can); or never, as the next value of an enumeration would change.
+ * @returns {{qualified: boolean, out: Set<string>}} `out`: the names to leave out, lower-cased.
+ */
+function besideUserValues(owner, names, userValues, uses, leaveOut = 'always') {
+    const own = new Set(names.map(n => n.toLowerCase()).filter(n => userValues && userValues.has(n) && uses && uses.plain.has(n)));
+    if (own.size === 0 || !uses) return { qualified: false, out: new Set() };
+    const others = names.some(n => !own.has(n.toLowerCase()) && uses.plain.has(n.toLowerCase()));
+    const needed = [...own].some(n => uses.qualified.has(`${owner.toLowerCase()}.${n}`));
+    return needed || leaveOut === 'never' || (leaveOut === 'last' && !others) ? { qualified: true, out: new Set() } : { qualified: false, out: own };
+}
+
+/**
+ * What the project's own blocks declare: each block's methods and properties, and the in-out parameters of all blocks,
+ * methods and functions.
+ * @param {Array<{unit: {stText: string}}>} inputs
+ * @returns {{members: Map<string, Set<string>>, inOuts: Set<string>}} Lower-cased.
+ */
+function collectUserMembers(inputs) {
+    const members = new Map();
+    const inOuts = new Set();
+    for (const { unit } of inputs || []) {
+        const code = blankCommentsAndStrings(unit.stText);
+        for (const m of code.matchAll(/\bVAR_IN_OUT\b([\s\S]*?)\bEND_VAR\b/gi)) for (const n of declaredNamesIn(`VAR ${m[1]}`)) inOuts.add(n);
+        const heads = [...code.matchAll(/\bFUNCTION_BLOCK\s+(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL)\s+)*([A-Za-z_]\w*)/gi)];
+        heads.forEach((m, i) => members.set(m[1].toLowerCase(), new Set([...code.slice(m.index, (heads[i + 1] || {}).index)
+            .matchAll(/\b(?:METHOD|PROPERTY)\s+(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL|OVERRIDE)\s+)*([A-Za-z_]\w*)/gi)].map(x => x[1].toLowerCase()))));
+    }
+    return { members, inOuts };
 }
 
 /**
@@ -1677,7 +1737,7 @@ function libraryConstants(knowledge, userNames) {
  * struct field, a global variable) with such a type is dropped on its own.
  * TwinCAT's own types (SYSTEM_TYPES) are written when a unit or a declaration names them, also when no source has them.
  * @param {LibraryKnowledge} knowledge
- * @param {{texts: string[], userNames: Set<string>, compilerNames: Set<string>, compilerTypes?: Set<string>, ambiguous?: Set<string>, userValues?: Set<string>}} o
+ * @param {{texts: string[], userNames: Set<string>, compilerNames: Set<string>, compilerTypes?: Set<string>, ambiguous?: Set<string>, userValues?: Set<string>, uses?: NameUses}} o
  *   `compilerTypes`: the compiler's names a type may resolve to (compilerProvidedTypeNames); without
  *   it, `compilerNames` serves. `ambiguous`: names not to declare (see ambiguousNames).
  * @returns {DeclarationSet}
@@ -1816,7 +1876,7 @@ function buildDeclarations(knowledge, o) {
     }
     for (const key of [...included].sort()) {
         const d = /** @type {RawDecl} */ (declOf(key));
-        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames, userValues: o.userValues, shadowed: shadowed.get(key), implemented });
+        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames, userValues: o.userValues, uses: o.uses, shadowed: shadowed.get(key), implemented });
         if (!text) { included.delete(key); counts.unresolved++; continue; }
         if (d.kind === 'gvl') files.push({ name: `lib-${files.length + 1}.st`, text, globalListName: d.name });
         else texts.push(text);
@@ -1838,7 +1898,7 @@ function buildDeclarations(knowledge, o) {
  * @param {RawDecl} d
  * @param {{typeOk: (t: string, at?: 'text'|'base'|'result'|'property') => boolean, typeText: (t: string, at?: 'text'|'base'|'result'|'property') => string,
  *   initialValue: (m: RawMember, structMember: boolean) => string, ns: Set<string>, decls: Map<string, RawDecl>,
- *   included: Set<string>, userNames?: Set<string>, userValues?: Set<string>, shadowed?: Set<string>, implemented?: Set<string>}} c `userNames`: a global the project declares
+ *   included: Set<string>, userNames?: Set<string>, userValues?: Set<string>, uses?: NameUses, shadowed?: Set<string>, implemented?: Set<string>}} c `userNames`: a global the project declares
  *   itself is left out of a library list (a plain use would otherwise be ambiguous). `userValues`: the project's own
  *   enumeration values, which a plain name means before a library's. `implemented`: the library interfaces
  *   a project block has; a method with an in-out that may be CONSTANT is left out there. `shadowed`: the list's
@@ -1965,18 +2025,21 @@ function renderDeclaration(d, c) {
             ...members.map(m => row(d.union ? { ...m, value: '' } : m)), `END_${word}`, 'END_TYPE');
     } else if (d.kind === 'enum') {
         const base = String(d.baseType || '').trim().toUpperCase();
-        const values = (d.values || []).filter(v => writable(v.name)).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${integerInType(v.value, base)}` : v.name));
+        const beside = d.qualifiedOnly ? null : besideUserValues(d.name, (d.values || []).map(v => v.name), c.userValues, c.uses, (d.values || []).every(v => /^[+-]?\d+$/.test(v.value || '')) ? 'last' : 'never');
+        const values = (d.values || []).filter(v => writable(v.name) && !(beside && beside.out.has(v.name.toLowerCase()))).map(v => (v.value && /^[+-]?\d+$/.test(v.value) ? `${v.name} := ${integerInType(v.value, base)}` : v.name));
         if (values.length === 0) return '';
-        if (d.qualifiedOnly || (d.values || []).some(v => c.userValues && c.userValues.has(v.name.toLowerCase()))) lines.push("{attribute 'qualified_only'}");
+        if (!beside || beside.qualified) lines.push("{attribute 'qualified_only'}");
         lines.push(`TYPE ${d.name} :`, `(${values.join(', ')})${ENUM_BASES.has(base) ? ` ${base}` : ''};`, 'END_TYPE');
     } else if (d.kind === 'alias') {
         lines.push(`TYPE ${d.name} : ${c.typeText(d.baseType || '')};`, 'END_TYPE');
     } else if (d.kind === 'gvl') {
+        const beside = d.qualifiedOnly ? null : besideUserValues(d.called || d.name, (d.members || []).map(m => m.name), c.userValues, c.uses);
+        const qualified = !beside || beside.qualified;
         const members = (d.members || []).filter(m => writable(m.name) && c.typeOk(m.type) && !(c.userNames && c.userNames.has(m.name.toLowerCase()))
-            && !(c.shadowed && c.shadowed.has(m.name.toLowerCase())) && !m.unclear && (d.qualifiedOnly || !(c.userValues && c.userValues.has(m.name.toLowerCase()))));
+            && !(c.shadowed && c.shadowed.has(m.name.toLowerCase())) && !m.unclear && !(beside && beside.out.has(m.name.toLowerCase())));
         if (members.length === 0) return '';
         // The mark belongs to one VAR_GLOBAL block, so each block of a qualified-only list has it
-        const block = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => (rows.length > 0 && d.qualifiedOnly ? ["{attribute 'qualified_only'}"] : []).concat(vars(keyword, rows));
+        const block = (/** @type {string} */ keyword, /** @type {RawMember[]} */ rows) => (rows.length > 0 && qualified ? ["{attribute 'qualified_only'}"] : []).concat(vars(keyword, rows));
         lines.push(...block('VAR_GLOBAL CONSTANT', members.filter(m => m.constant)), ...block('VAR_GLOBAL', members.filter(m => !m.constant)));
     }
     return lines.join('\n') + '\n';
@@ -2248,7 +2311,7 @@ function qualifiedOnlyVariables(knowledge, globalLists) {
  * Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>, qualifiedOnly?: Map<string, {list: string, name: string}>,
  *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>,
- *   lacksMember?: (owner: string, name: string) => boolean, fromPack?: (owner: string) => boolean, packDoubt?: (message: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string, member: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
+ *   lacksMember?: (owner: string, name: string) => boolean, fromPack?: (owner: string) => boolean, packDoubt?: (message: string, file: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string, member: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
  *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
  *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
  *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
@@ -2285,7 +2348,7 @@ function createLibraryFilter(o) {
                     else { dropped.add(d); droppedCalls.add(key); }
                     continue;
                 }
-                if (o.packDoubt && o.packDoubt(d.message)) { dropped.add(d); continue; }
+                if (o.packDoubt && o.packDoubt(d.message, /** @type {any} */ (d).filePath || /** @type {any} */ (d).file || '')) { dropped.add(d); continue; }
                 const c = classifyMessage(d.message);
                 if (!c) continue;
                 if (c.kind === 'cascade') { later.push({ d, c }); continue; }
@@ -2425,7 +2488,7 @@ function prepareLibraryCheck(o) {
     const ambiguous = ambiguousNames(knowledge.callables);
     const userValues = collectUserValues(inputs);
     const set = buildDeclarations(knowledge, {
-        texts: inputs.map(i => i.unit.stText), userNames, userValues, compilerNames, ambiguous, compilerTypes: compilerProvidedTypeNames(o.compilerPath)
+        texts: inputs.map(i => i.unit.stText), userNames, userValues, uses: collectNameUses(inputs.map(i => i.unit.stText)), compilerNames, ambiguous, compilerTypes: compilerProvidedTypeNames(o.compilerPath)
     });
     const libraryOf = knowledge.libraryOf || (() => '');
     const spellingOf = knowledge.spellingOf || ((/** @type {string} */ n) => n);
@@ -2553,11 +2616,23 @@ function prepareLibraryCheck(o) {
     };
     const olderInterface = (/** @type {string} */ name, /** @type {string} */ member) => libraryInterfaces(name).found.some(d => d.origin !== 'archive' && hasMember(d, member));
     const declaredDecls = [...set.declared].flatMap(key => (userNames.has(key) ? [] : knowledge.decls.get(key) || []));
+    const own = collectUserMembers(inputs);
+    /** Whether a project block, or one of its project bases, declares the method or property. */
+    const ownMember = (/** @type {string} */ owner, /** @type {string} */ name) => {
+        let key = owner.toLowerCase();
+        for (let guard = 0; guard < 32 && userBlocks.has(key); guard++) {
+            if ((own.members.get(key) || EMPTY_NAMES).has(name.toLowerCase())) return true;
+            key = /** @type {{base: string}} */ (userBlocks.get(key)).base;
+        }
+        return false;
+    };
+    /** @type {Map<string, Set<string>>} the compiler's file name → the names its unit declares */
+    const declaredByFile = new Map(inputs.map(i => [i.name, declaredNamesIn(blankCommentsAndStrings(i.unit.stText))]));
     /**
      * Whether an error rests on something only a stub pack says: a pack may be of another version of the library, with
      * other values, parameters and accessors, and does not say which in-out parameters are CONSTANT.
      */
-    const packDoubt = (/** @type {string} */ message) => {
+    const packDoubt = (/** @type {string} */ message, /** @type {string} */ file) => {
         const s = String(message || '');
         const is = (/** @type {{name: string}} */ x, /** @type {string} */ name) => x.name.toLowerCase() === name.toLowerCase();
         let m = /^'[^']+' is not a value of enumeration ([A-Za-z_]\w*)/.exec(s) || /^Cannot access members of type '([^']+)' directly/.exec(s);
@@ -2565,12 +2640,13 @@ function prepareLibraryCheck(o) {
         m = /^(?:Method|Property) '([^']+)' of (?:INTERFACE )?'([^']+)' (?:takes \d|has no parameter |is read-only|has no (?:SET|GET) accessor)/.exec(s);
         if (m) {
             const [, name, owner] = m;
+            if (ownMember(owner, name)) return false;
             return fromPack(owner) || libraryChain(libraryBase(owner) || '').some(d => [...(d.methods || []), ...(d.properties || [])].some(x => x.fromPack && is(x, name)));
         }
         m = /^VAR_IN_OUT '([^']+)' must be bound to a variable, not /.exec(s);
-        if (m) return declaredDecls.some(d => d.origin === 'pack' && (d.io || []).some(p => p.anyConstant && is(p, m[1])));
+        if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => d.origin === 'pack' && (d.io || []).some(p => p.anyConstant && is(p, m[1])));
         m = /^Cannot assign to CONSTANT variable '([A-Za-z_]\w*)'/.exec(s);
-        if (m) return declaredDecls.some(d => d.kind === 'gvl' && (d.members || []).some(x => x.constant && (d.origin === 'pack' || x.fromPack) && is(x, m[1])));
+        if (m) return !(ofFile(declaredByFile, file) || EMPTY_NAMES).has(m[1].toLowerCase()) && declaredDecls.some(d => d.kind === 'gvl' && (d.members || []).some(x => x.constant && (d.origin === 'pack' || x.fromPack) && is(x, m[1])));
         m = /^Ambiguous enum member '([^']+)'/.exec(s) || /^'([^']+)' is a variable of .+ and a value of /.exec(s);
         if (m) return !userValues.has(m[1].toLowerCase()) && declaredDecls.some(d => [...(d.kind === 'enum' ? d.values || [] : []), ...(d.kind === 'gvl' ? d.members || [] : [])].some(x => (d.origin === 'pack' || x.fromPack) && is(x, m[1])));
         return false;

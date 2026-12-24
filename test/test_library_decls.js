@@ -1006,7 +1006,7 @@ function inputsOf(project) {
                 const read = Object.entries(sources).map(([library, source]) => ({ library, namespace: library, referenced: !library.startsWith('Dep'), records: packRecords(source, library + '_Globals') }));
                 ld.applyPackDeclarations(read, /** @type {any} */ (decls), names, callables);
                 for (const d of decls.values()) for (const n of [d.name, ...(d.members || []), ...(d.values || []), ...(d.methods || []), ...(d.properties || [])]) names.add((n.name || n).toLowerCase());
-                const units = [unit].flat().map((stText, i) => ({ name: `u${i}.st`, filePath: `u${i}.st`, unit: { stText, lines: stText.split('\n') } }));
+                const units = /** @type {any[]} */ ([unit].flat()).map((stText, i) => ({ name: `u${i}.st`, filePath: `u${i}.st`, unit: { stText, lines: stText.split('\n') } }));
                 if (gvl) units.push(/** @type {any} */ ({ name: 'g.st', filePath: 'g.st', unit: { stText: gvl.text, lines: [], rootType: 'GVL', rootName: gvl.name, globalListName: gvl.name } }));
                 const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, inputs: units, compilerPath: BUNDLED, knowledge: { ...knowledge, decls, knownNames: names, callables } });
                 const written = c.extraFiles.map((/** @type {any} */ x) => `[${x.globalListName || ''}] ${x.text}`).join('');
@@ -1047,6 +1047,26 @@ function inputsOf(project) {
             c = checkOf({ SynA: enumOf('E_L', 'eSame := 0'), SynB: enumOf('E_K', 'eSame := 0') }, 'eSame');
             assert(c.drops("Ambiguous enum member 'eSame' \u2014 qualify as 'E_K.eSame or E_L.eSame'") && !c.drops("Ambiguous enum member 'eMine' \u2014 qualify as 'E_A.eMine or E_B.eMine'"), 'PACK: a value two packs have is not reported as ambiguous');
 
+            c = checkOf({ SynA: enumOf('E_L', 'eIdle := 0') }, ["// {attribute 'qualified_only'}\n(* {attribute 'qualified_only'} *)\n" + MINE, 'E_L eIdle']);
+            assert(/\{attribute 'qualified_only'\}\nTYPE E_L :/.test(c.text), `NAMES: an attribute in a comment is none (${c.text})`);
+            const L = { SynA: enumOf('E_L', 'eIdle := 4, eOther := 5') + listOf('GVL_L', '    eRun : DINT;\n    nFree : DINT;', '') };
+            const written = (/** @type {string} */ code) => checkOf(L, [MINE, code]).text;
+            assert(/E_L :\n\(eOther := 5\)/.test(written('l := eOther; e := eIdle;')) && !/qualified_only/.test(written('l := eOther; e := eIdle;')), `NAMES: only the value goes when another of the enumeration is used plainly (${written('l := eOther; e := eIdle;')})`);
+            assert(/\] TYPE E_L :\n\(eIdle := 4, eOther := 5\)/.test(written('l := eOther; e := E_U.eIdle; l := E_L.eIdle;')), `NAMES: nothing changes when no plain name can mean both (${written('l := eOther; e := E_U.eIdle; l := E_L.eIdle;')})`);
+            assert(/qualified_only'\}\nTYPE E_L :\n\(eIdle := 4, eOther := 5\)/.test(written('l := E_L.eIdle; e := eIdle;')), 'NAMES: the value stays when it is used with its type\'s name');
+            assert(/\neRun : DINT|\teRun : DINT/.test(written('n := GVL_L.eRun; e := E_U.eRun;')) && !/qualified_only/.test(written('n := GVL_L.eRun; e := E_U.eRun;')), `NAMES: so for a list variable (${written('n := GVL_L.eRun; e := E_U.eRun;')})`);
+            assert(/qualified_only'\}\nVAR_GLOBAL\n\teRun : DINT/.test(written('n := GVL_L.eRun; e := eRun;')), `NAMES: a list variable used with its list's name stays, and needs it (${written('n := GVL_L.eRun; e := eRun;')})`);
+            assert(!checkOf({ SynA: enumOf('E_L', 'eIdle := 0') }, [MINE, 'TYPE E_V : (eIdle, eStop); END_TYPE', 'eIdle E_L']).drops("Ambiguous enum member 'eIdle' \u2014 qualify as 'E_U.eIdle or E_V.eIdle'"), 'PACK: a value two enumerations of the project have is reported');
+
+            assert(/qualified_only/.test(checkOf({}, [MINE, 'l := eOther; e := eIdle;'], [{ kind: 'enum', name: 'E_L', values: [{ name: 'eIdle', value: '' }, { name: 'eOther', value: '' }] }]).text), 'NAMES: a value before one without a known number stays');
+
+            // The project's own symbols with a name a pack has too
+            const OWN = 'FUNCTION_BLOCK FB_U EXTENDS FB_T\nVAR_IN_OUT\n    sText : STRING;\nEND_VAR\nMETHOD PUBLIC MMine : BOOL\nVAR_INPUT\n    n : INT;\nEND_VAR\nEND_METHOD\nPROPERTY nMine : INT\nGET\nEND_GET\nEND_PROPERTY\nEND_FUNCTION_BLOCK';
+            c = checkOf({ SynA: FB + listOf('GVL_L', '    cMax : DINT := 3;') }, ['VAR CONSTANT cMax : INT := 1; END_VAR cMax := 5; GVL_L.cMax', OWN, 'FUNCTION_BLOCK FB_V EXTENDS FB_U\nEND_FUNCTION_BLOCK']);
+            for (const m of ["Cannot assign to CONSTANT variable 'cMax'", "VAR_IN_OUT 'sText' must be bound to a variable, not a literal", "Method 'MMine' of 'FB_U' takes 1 argument, got 2", "Method 'MMine' of 'FB_V' has no parameter named 'NTYPO'", "Property 'nMine' of 'FB_U' is read-only (no SET accessor)."])
+                assert(!c.drops(m), `PACK: the project's own is reported: ${m}`);
+            assert(c.drops("Method 'M' of 'FB_V' takes 1 argument, got 2"), 'PACK: what its block inherits from a pack is not');
+
             // 6, 9: constants
             const level = (/** @type {any} */ row) => [{ kind: 'gvl', name: 'GVL_S', members: [{ name: 'nLevel', type: 'DINT', value: '', ...row }] }];
             c = checkOf({ SynB: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));
@@ -1059,7 +1079,14 @@ function inputsOf(project) {
             c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;'), SynB: listOf('GC', '    cMax : DINT := 99;') }, 'cMax', [{ kind: 'gvl', name: 'GC', members: [{ name: 'cMax', type: 'DINT', value: '', constant: true }] }]);
             assert(!/:= 10|:= 99/.test(c.text), `PACK: nor given one of them when another source declares it (${c.text})`);
 
+            c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;'), SynB: listOf('GC', '    cMax : DINT := 99;') + 'FUNCTION F_B : BOOL\nVAR_INPUT\n    a : ARRAY[0..GC.cMax] OF INT;\nEND_VAR\nEND_FUNCTION\n' }, 'F_B');
+            assert(!/0\.\.10\]|0\.\.99\]/.test(c.text), `PACK: nor used as an array bound (${c.text})`);
+            const alias = (/** @type {string} */ t) => `TYPE T_M : ${t};\nEND_TYPE\n`;
+            assert(!/T_M/.test(checkOf({ SynA: alias('INT'), SynB: alias('REAL') }, 'T_M').text) && /T_M/.test(checkOf({ SynA: alias('INT'), SynB: alias('INT') }, 'T_M').text), 'PACK: an alias two libraries give different types is not declared');
+
             // 7, 8: a list under a name of its own
+            c = checkOf({ SynA: 'TYPE GVL_T :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n' + listOf('GVL_T', '    cA : DINT := 3;') + 'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : ARRAY[0..GVL_T.cA] OF INT;\nEND_VAR\nEND_FUNCTION\n' }, 'F_T');
+            assert(/ARRAY ?\[0\.\.3\] OF INT/.test(c.text), `LISTS: so for a list named like a type (${c.text})`);
             c = checkOf({ SynA: 'TYPE GVL_T :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n' + listOf('GVL_T', '    cA : DINT := 3;') }, 'GVL_T cA');
             assert(c.drops("Cannot access members of type 'GVL_T' directly; use an instance variable"), 'PACK: a list named like a type is not reported when used by its name');
             c = checkOf({}, 'F_Q', [{ kind: 'gvl', name: 'GVL', members: [{ name: 'cN', type: 'DINT', value: '3', constant: true }] },
