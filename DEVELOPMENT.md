@@ -261,6 +261,7 @@ Node 22+ (CI's lint/test leg uses Node 24). To try another compiler build instea
 ```bash
 TWINCAT_COMPILER_BUNDLE=/path/to/strucpp-bundle.cjs node test/test_compile_real.js
 # optional: TWINCAT_COMPILER_NODE=/path/to/node (>= 22)
+# (a suite that runs the bundled compiler gets its Node from test/_compilerNode.js, never process.execPath: CI runs the suite on 16 and 20)
 ```
 
 Never make `compile-real`, `mcp-compile-real`, `cpp-real` or `gpp-real` required in `test/run.js` — a Node < 22 machine,

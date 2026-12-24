@@ -20,6 +20,7 @@ const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, st
 const { stlibTypes, withStubTypes, fillTypes, catalogLibraryNames } = require('../src/core/stubCatalog');
 const { runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
+const { compilerNode } = require('./_compilerNode');
 
 const ROOT = path.join(__dirname, '..');
 const COMPILER = path.join(ROOT, 'resources/compiler/compiler.cjs');
@@ -285,12 +286,13 @@ END_FUNCTION
 `;
 
 async function catalog() {
+    const node = await compilerNode();
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tc-stubs-cat-'));
     try {
         const libSrc = path.join(temp, 'DemoLib.st');
         const built = path.join(temp, 'built');
         fs.writeFileSync(libSrc, DEMO_LIB + CATALOG_LIB);
-        const lib = childProcess.spawnSync(process.execPath, [COMPILER, '--compile-lib', libSrc, '-o', built, '--lib-name', 'DemoLib', '--lib-version', '0.3.0', '--dialect-file', DIALECT], { encoding: 'utf8' });
+        const lib = childProcess.spawnSync(node, [COMPILER, '--compile-lib', libSrc, '-o', built, '--lib-name', 'DemoLib', '--lib-version', '0.3.0', '--dialect-file', DIALECT], { encoding: 'utf8' });
         assert(lib.status === 0, `the catalog demo library compiles (${lib.stdout}${lib.stderr})`);
         const stlib = path.join(built, 'DemoLib.stlib');
         const types = stlibTypes(JSON.parse(fs.readFileSync(stlib, 'utf8')));
@@ -362,6 +364,7 @@ function writeStlib(dir, manifest) {
 }
 
 async function endToEnd() {
+    const node = await compilerNode();
     const gpp = resolveGpp({ configured: '', ...thisMachine() });
     if (gpp.ok !== true) {
         console.log('[SKIP] no usable g++: the end-to-end stub run is a local gate');
@@ -372,7 +375,7 @@ async function endToEnd() {
         const libSrc = path.join(temp, 'DemoLib.st');
         const built = path.join(temp, 'built');
         fs.writeFileSync(libSrc, DEMO_LIB);
-        const lib = childProcess.spawnSync(process.execPath, [COMPILER, '--compile-lib', libSrc, '-o', built, '--lib-name', 'DemoLib', '--dialect-file', DIALECT], { encoding: 'utf8' });
+        const lib = childProcess.spawnSync(node, [COMPILER, '--compile-lib', libSrc, '-o', built, '--lib-name', 'DemoLib', '--dialect-file', DIALECT], { encoding: 'utf8' });
         assert(lib.status === 0, `the demo stub library compiles (${lib.stdout}${lib.stderr})`);
         const pack = fs.readFileSync(path.join(built, 'DemoLib.stlib'));
         const index = { formatVersion: 1, packVersion: '0.1.0', libraries: { DemoLib: { file: 'DemoLib.stlib', sha256: sha(pack), dependencies: [] } } };
@@ -386,7 +389,7 @@ async function endToEnd() {
         const testFile = path.join(project, 'FB_User.test.st');
         fs.writeFileSync(testFile, "TEST 'the stub block does nothing'\n    VAR fb : FB_User; END_VAR\n    fb();\n    ASSERT_TRUE(fb.bIdle);\nEND_TEST\n");
         const run = (libraryStubs) => runProjectTests({ dir: project, plcprojPath: proj, objectFiles: new Map([[pou, pou]]) }, [testFile], {
-            extensionRoot: ROOT, compilerPath: COMPILER, nodePath: process.execPath, gppPath: gpp.path, timeoutMs: 180000, libraryStubs
+            extensionRoot: ROOT, compilerPath: COMPILER, nodePath: node, gppPath: gpp.path, timeoutMs: 180000, libraryStubs
         });
 
         const without = await run({ mode: 'off' });
