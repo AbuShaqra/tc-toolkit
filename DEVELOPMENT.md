@@ -1191,6 +1191,8 @@ src/
                         fetch despite the daily cache. Opening the catalogue does not build local stubs;
                         old local docs missing the auto-description are repaired without recompiling via
                         `ensureLocalStubDocs`, and a docs file that still cannot be repaired is not served.
+    stubPackDecls       A cached pack's ST read back into declarations for Build Project (`packRecords`,
+                        `packDeclarations`); leaves out a method or function whose parameter order the pack lost
     localStubs          Local stub packs from installed `.library` archives (`core/localStubs.js`):
                         `stubSource` emits compile-only empty-bodied ST from `libraryFormat.recordsLibrary`
                         and compiles it with the bundled compiler into
@@ -2199,15 +2201,19 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   FB_init, which comes from an archive-written dump with those of its inputs whose types resolve), STRUCT (EXTENDS), enumeration (values and integer base from the `.tmc`; the dump's
   self-typed var lists), alias (the `.tmc`'s `<BaseType>`, else an archive-written dump's `<TcToolkitBaseType>`), VAR_GLOBAL [CONSTANT] lists (dump constants are
   CONSTANT). A list's variables, a struct's members and the inputs keep an initial value that is a plain
-  literal its type takes (`core/stLiterals.js`; never a string, never on a `REFERENCE TO`). `OTCID`, which
-  no source describes, is written once as a UDINT alias when a declaration needs it. **Selection**: the library symbols
+  literal its type takes (`core/stLiterals.js`; never a string, never on a `REFERENCE TO`). `OTCID` (UDINT) and
+  `HRESULT` (DINT), which no source describes, are written once as an alias when a unit or a declaration names them.
+  The cached stub packs (`core/stubPackDecls.js`) come last: `applyPackDeclarations` adds what no other source has and
+  never replaces, as a pack may be of another version; an error about something a pack's symbol lacks is dropped.
+  Parameters are written in the library's order, as positional arguments go by it. A list whose name the project or
+  a type has is declared under a name of its own (`withOwnListNames`). **Selection**: the library symbols
   the units name (a GVL or enum also through a member), from the `.tmc` or a dump library the
   `.plcproj` references; then the types those need (from any dump library); then pruned to a closed
   set. An array bound, string length or subrange bound that names a library integer CONSTANT whose value the `.tmc`
   or an archive-written dump gives (`libraryConstants`; a dump value or alias base type counts only where every dump library that has the name gives the same, a value only when a referenced library has the constant, `applyDumpFacts`: the dump marks it CONSTANT; plain, namespace- or list-qualified; not a name
   the project declares, not one two lists give different values) is written as that value
   (`ARRAY [0..cMax]` → `ARRAY [0..15]`). A type `readType` cannot read exactly (any other constant or an
-  expression as a bound, a foreign qualifier, a type the compiler lacks: HRESULT …) drops the
+  expression as a bound, a foreign qualifier, a type the compiler lacks …) drops the
   declaration (or just the method/property/field/global/variable), never guessed. A subrange with literal
   bounds is written as it is, but as its base type where the compiler cannot parse one (an array's element, a
   result, a property) or refuses a variable of the base type for it (under `POINTER TO` and `REFERENCE TO`, a
@@ -3603,7 +3609,7 @@ namespace a `.plcproj` never references follow two rules kept in step by Compile
   top-level DataType name and every `Namespace` attribute; an unnamespaced project-own type
   contributes only its type name, while namespaced and `TcBaseType="true"` blocks contribute their
   members too), the `Tc3_GlobalTypes_*` titles (`_Global` → `GLOBAL`, `_X` → `X`), the cached stub
-  packs (names and namespaces only, never downloaded during a check) and the installed stores (an
+  packs (never downloaded during a check) and the installed stores (an
   async pre-gather in `compileProject` and the command; `libraryDecls.js` stays synchronous).
 - **Never flag what cannot be resolved.** A qualified name whose tail is still unknown is
   **Information** with a remedy, not an error. `tcToolkit.compiler.strictLibraryTypes` (default off)

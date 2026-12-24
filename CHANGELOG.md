@@ -72,6 +72,8 @@
   ("Cannot assign …") and comparing an interface with 0 were reported as errors.
 - **C++ generation no longer stops on a library declaration** of an interface, or of a structure with a field named
   like a keyword (`Protected`).
+- **Build Project knows more library symbols, and C++ generation no longer stops on them:** `HRESULT`, symbols only a
+  downloaded stub pack declares, and library constants whose value the project's `.tmc` does not give.
 - **False errors from library declarations in Build Project**, on correct code:
   - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
   - a library function with defaulted inputs ("is missing required inputs");
