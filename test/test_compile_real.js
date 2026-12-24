@@ -568,6 +568,18 @@ function assert(cond, msg) {
         assert([...intoPointer.result.diagnostics, ...intoPointer.result.general].some((d) => d.severity === 'warning' && /stored as an address/.test(d.message)),
             'LIB: an integer stored into a pointer is a warning');
 
+        // A list marked qualified_only: its variables take the list's name, as in TwinCAT
+        const only = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynOnly</Name><SubItem><Name Static="true">nSynOnly</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>'
+            + '<SubItem><Name Static="true">cSynOnly</Name><Type>DINT</Type><BitSize>32</BitSize><Default><Value>3</Value></Default></SubItem>'
+            + '<Properties><Property><Name>qualified_only</Name></Property></Properties></DataType>'),
+            signatures: (/** @type {string} */ xml) => xml.replace('<TypeSignature type="VarGlobal"><Name>GVL_SynConst</Name>', '<TypeSignature type="VarGlobal"><Name>GVL_SynOnly</Name><Constants><Constant><Name>cSynOnly</Name><DataType>DINT</DataType></Constant></Constants></TypeSignature>\n      <TypeSignature type="VarGlobal"><Name>GVL_SynConst</Name>') };
+        clean(await libRun('', 'nSum := GVL_SynOnly.nSynOnly + GVL_SynOnly.cSynOnly;', only), 0, 'a variable of a qualified-only library list, with the list name');
+        // Not accepted, but hidden by the filter (a known library name), not reported: see HANDOFF
+        for (const name of ['nSynOnly', 'cSynOnly']) {
+            const bare = await libRun('', `nSum := ${name};`, only);
+            assert(bare.result.errors === 0 && bare.extra === 1, `LIB: ${name} without the list name is not accepted (${bare.result.errors} error(s), ${bare.extra} filtered)`);
+        }
+
         const list = { tmc: addTypes('<DataType><Name Namespace="SynMotion">GVL_SynMore</Name><SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize></SubItem></DataType>') };
         clean(await libRun('', 'fDist := GVL_SynMore.cSynGain;', list), 1, 'a name that two library lists declare is filtered');
 

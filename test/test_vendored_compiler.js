@@ -115,11 +115,9 @@ const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_d
     'signed_negation', 'inline_subranges', 'inline_enum_elements', 'string_byte_index', 'sizeof_bounds',
     'string_length_expressions', 'same_width_comparison', 'unsigned_abs', 'action_override', 'enum_as_number',
     'var_stat', 'strict_enumerations'];
-// qualified_only_attribute stays OUT of the toolkit profile: at 51b76e7 the fork reported a method call through a
-// qualified member (GVL.f.M()) as Undeclared variable 'GVL.f', which broke the sample. At 39b9762 the sample compiles
-// with it, but turning it on also changes what the library declarations must write, so it waits for its own change.
-assert(!profile.features.includes('qualified_only_attribute'),
-    'qualified_only_attribute stays out until the library declarations write the mark for lists');
+// qualified_only_attribute was out of the profile until fork 39b9762 handled a method call through a qualified
+// member (GVL.f.M()); the library declarations write the mark for the lists the .tmc marks (libraryDecls.js).
+assert(profile.features.includes('qualified_only_attribute'), 'the TwinCAT profile turns on qualified_only_attribute');
 const absent = PINNED_FEATURES.filter(f => !profile.features.includes(f));
 assert(absent.length === 0, `the TwinCAT profile lists the vendor forms TwinCAT accepts (missing: ${absent.join(', ') || 'none'})`);
 // The bundle itself resolves the profile: an unknown feature id would stop every compile.
