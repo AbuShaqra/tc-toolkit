@@ -995,6 +995,92 @@ function inputsOf(project) {
             assert(valueWith([packOf('SynA', '65535')]) === '65535|', `PACK: a constant of a list several libraries share gets its value, one of another type does not (${valueWith([packOf('SynA', '65535')])})`);
             assert(valueWith([packOf('SynA', '65535'), packOf('SynB', '7')]) === '|', 'PACK: not when the packs give different values');
         }
+        // ── What a pack says may be of another version, or of another library with the same name ─────────
+        {
+            const { packRecords } = require('../src/core/stubPackDecls');
+            /** One check of a unit against packs; `before` are the other sources' declarations. */
+            const checkOf = (/** @type {Record<string, string>} */ sources, /** @type {string|string[]} */ unit, /** @type {any[]} */ before = [], /** @type {any} */ gvl = null) => {
+                const decls = new Map(before.map((d) => [d.name.toLowerCase(), { topLevel: true, library: 'SynA', namespace: 'SynA', origin: 'tmc', ...d }]));
+                const callables = new Map();
+                const known = new Set([...decls.values()].flatMap(d => [d.name, ...(d.members || []).map((/** @type {any} */ m) => m.name)]).map(n => n.toLowerCase()));
+                const read = Object.entries(sources).map(([library, source]) => ({ library, namespace: library, referenced: !library.startsWith('Dep'), records: packRecords(source, library + '_Globals') }));
+                ld.applyPackDeclarations(read, /** @type {any} */ (decls), known, callables);
+                for (const d of decls.values()) for (const n of [d.name, ...(d.members || []), ...(d.values || []), ...(d.methods || []), ...(d.properties || [])]) known.add((n.name || n).toLowerCase());
+                const inputs = [unit].flat().map((stText, i) => ({ name: `u${i}.st`, filePath: `u${i}.st`, unit: { stText, lines: stText.split('\n') } }));
+                if (gvl) inputs.push(/** @type {any} */ ({ name: 'g.st', filePath: 'g.st', unit: { stText: gvl.text, lines: [], rootType: 'GVL', rootName: gvl.name, globalListName: gvl.name } }));
+                const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, inputs, compilerPath: BUNDLED, knowledge: { ...knowledge, decls, knownNames: known, callables } });
+                const written = c.extraFiles.map((/** @type {any} */ x) => `[${x.globalListName || ''}] ${x.text}`).join('');
+                return { text: written, drops: (/** @type {string} */ message) => { const d = { severity: 'error', message, file: 'u0.st' }; return c.filter.select([d]).has(d); } };
+            };
+            const enumOf = (/** @type {string} */ name, /** @type {string} */ values) => `TYPE ${name} :\n(${values}) INT;\nEND_TYPE\n`;
+            const listOf = (/** @type {string} */ name, /** @type {string} */ rows, constant = ' CONSTANT') => `(* Global list: ${name} *)\nVAR_GLOBAL${constant}\n${rows}\nEND_VAR\n`;
+            const FB = 'FUNCTION_BLOCK FB_T\nVAR_IN_OUT\n    sText : STRING;\nEND_VAR\nMETHOD M : BOOL\nVAR_INPUT\n    a : INT;\nEND_VAR\nEND_METHOD\nPROPERTY nProp : INT\nGET\nEND_GET\nEND_PROPERTY\nEND_FUNCTION_BLOCK\n';
+
+            // 1: values
+            let c = checkOf({ SynA: enumOf('E_M', 'eOne := 1, eTwo := 2') }, 'PROGRAM P VAR e : E_M; END_VAR e := E_M.eNew; END_PROGRAM');
+            assert(c.drops("'ENEW' is not a value of enumeration E_M") && !c.drops("'ENEW' is not a value of enumeration E_Mine"), 'PACK: a value a pack\'s enumeration does not have is not reported');
+            c = checkOf({ SynA: enumOf('E_M', 'eOne := 1, eTwo := 2'), SynB: enumOf('E_M', 'eOne := 1, eThree := 3') }, 'E_M');
+            assert(/eOne := 1, eTwo := 2, eThree := 3/.test(c.text), `PACK: an enumeration two libraries have takes the values of both when none differs (${c.text})`);
+            c = checkOf({ SynA: enumOf('E_M', 'eOne := 1, eTwo := 2'), SynB: enumOf('E_M', 'eOne := 1, eTwo := 7') }, 'E_M');
+            assert(!/E_M/.test(c.text) && c.drops("Undefined type 'E_M' in PROGRAM 'P'"), `PACK: one whose values differ is not declared (${c.text})`);
+            c = checkOf({ DepA: enumOf('E_M', 'eOne := 5'), SynB: enumOf('E_M', 'eOne := 1') }, 'E_M');
+            assert(/eOne := 1\b/.test(c.text), `PACK: the library the project references goes before one only another library needs (${c.text})`);
+            const struct = (/** @type {string} */ t) => `TYPE ST_M :\nSTRUCT\n    a : ${t};\nEND_STRUCT\nEND_TYPE\n`;
+            assert(!/ST_M/.test(checkOf({ SynA: struct('INT'), SynB: struct('REAL') }, 'ST_M').text) && /ST_M/.test(checkOf({ SynA: struct('INT'), SynB: struct('INT') }, 'ST_M').text), 'PACK: a structure two libraries give different fields is not declared');
+
+            // 2, 3, 5: calls
+            c = checkOf({ SynA: FB }, 'FB_T');
+            for (const m of ["Method 'M' of 'FB_T' takes 1 argument, got 2", "Method 'M' of 'FB_T' has no parameter named 'NNEW'", "Property 'nProp' of 'FB_T' is read-only (no SET accessor).",
+                "VAR_IN_OUT 'sText' must be bound to a variable, not a literal"]) assert(c.drops(m), `PACK: not reported, the project's version may differ: ${m}`);
+            for (const m of ["Method 'M' of 'FB_Mine' takes 1 argument, got 2", "VAR_IN_OUT 'sMine' must be bound to a variable, not a literal", "Property 'nProp' of 'FB_Mine' is read-only (no SET accessor)."])
+                assert(!c.drops(m), `PACK: still reported: ${m}`);
+            c = checkOf({ SynA: FB }, 'FB_T', [{ kind: 'fb', name: 'FB_T', io: [], methods: [{ name: 'MOwn', returnType: 'BOOL', params: [] }], properties: [] }]);
+            assert(c.drops("Method 'M' of 'FB_T' takes 1 argument, got 2") && c.drops("Property 'nProp' of 'FB_T' is read-only (no SET accessor).") && !c.drops("Method 'MOwn' of 'FB_T' takes 0 arguments, got 1"),
+                'PACK: so for a method and a property a pack adds to a block, not for the block\'s other methods');
+
+            // 4: the project's own enumeration values
+            const MINE = 'TYPE E_U : (eIdle, eRun := (2 + 1)) INT; END_TYPE';
+            c = checkOf({ SynA: enumOf('E_L', 'eIdle := 0, eOther := 1') + listOf('GVL_L', '    eRun : DINT := 3;\n    cFree : DINT := 4;') }, [MINE, 'eIdle eRun cFree']);
+            assert(/\{attribute 'qualified_only'\}\nTYPE E_L :/.test(c.text) && !/eRun :/.test(c.text) && /cFree :/.test(c.text), `NAMES: a plain name means the project's enumeration value, not a library's value or variable (${c.text})`);
+            c = checkOf({ SynA: enumOf('E_L', 'eIdle := 0') }, ["{attribute 'qualified_only'}\n" + MINE, 'eIdle']);
+            assert(!/qualified_only/.test(c.text), 'NAMES: a value the project gives only with its type\'s name takes no plain name');
+            c = checkOf({ SynA: enumOf('E_L', 'eSame := 0'), SynB: enumOf('E_K', 'eSame := 0') }, 'eSame');
+            assert(c.drops("Ambiguous enum member 'eSame' \u2014 qualify as 'E_K.eSame or E_L.eSame'") && !c.drops("Ambiguous enum member 'eMine' \u2014 qualify as 'E_A.eMine or E_B.eMine'"), 'PACK: a value two packs have is not reported as ambiguous');
+
+            // 6, 9: constants
+            const level = (/** @type {any} */ row) => [{ kind: 'gvl', name: 'GVL_S', members: [{ name: 'nLevel', type: 'DINT', value: '', ...row }] }];
+            c = checkOf({ SynB: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));
+            assert(/VAR_GLOBAL\n\tnLevel : DINT;/.test(c.text), `PACK: another library's constant does not make a variable one (${c.text})`);
+            c = checkOf({ SynA: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));
+            assert(c.drops("Cannot assign to CONSTANT variable 'nLevel'") && !c.drops("Cannot assign to CONSTANT variable 'nMine'"), 'PACK: that a variable is a constant is not reported on a pack\'s word');
+            assert(!checkOf({}, 'nLevel', level({ constant: true })).drops("Cannot assign to CONSTANT variable 'nLevel'"), 'PACK: it is on another source\'s');
+            c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;\n    cSame : DINT := 1;'), SynB: listOf('GC', '    cMax : DINT := 99;\n    cSame : DINT := 1;') }, 'cMax cSame');
+            assert(!/cMax/.test(c.text) && /cSame : DINT := 1;/.test(c.text), `PACK: a constant two packs give different values is not declared (${c.text})`);
+            c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;'), SynB: listOf('GC', '    cMax : DINT := 99;') }, 'cMax', [{ kind: 'gvl', name: 'GC', members: [{ name: 'cMax', type: 'DINT', value: '', constant: true }] }]);
+            assert(!/:= 10|:= 99/.test(c.text), `PACK: nor given one of them when another source declares it (${c.text})`);
+
+            // 7, 8: a list under a name of its own
+            c = checkOf({ SynA: 'TYPE GVL_T :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n' + listOf('GVL_T', '    cA : DINT := 3;') }, 'GVL_T cA');
+            assert(c.drops("Cannot access members of type 'GVL_T' directly; use an instance variable"), 'PACK: a list named like a type is not reported when used by its name');
+            c = checkOf({}, 'F_Q', [{ kind: 'gvl', name: 'GVL', members: [{ name: 'cN', type: 'DINT', value: '3', constant: true }] },
+                { kind: 'function', name: 'F_Q', returnType: 'BOOL', io: [{ name: 'a', type: 'ARRAY [0..GVL.cN] OF INT', scope: 'VAR_INPUT' }] }], { name: 'GVL', text: 'VAR_GLOBAL\n\tnMine : INT;\nEND_VAR' });
+            assert(/FUNCTION F_Q : BOOL\nVAR_INPUT\n\ta : ARRAY ?\[0\.\.3\] OF INT;/.test(c.text), `LISTS: a library's own types still find its list by its name (${c.text})`);
+
+            // 10: comments
+            const itf = [{ kind: 'interface', name: 'I_B', methods: [{ name: 'MGo', returnType: 'BOOL', params: [{ name: 'a', type: 'INT', scope: 'VAR_IN_OUT', anyConstant: true }] }] }];
+            assert(/METHOD MGo/.test(checkOf({}, 'I_B // this IMPLEMENTS I_B', itf).text) && !/METHOD MGo/.test(checkOf({}, 'FUNCTION_BLOCK FB_U IMPLEMENTS I_A, (* x *) I_B', itf).text), 'IN_OUT: a comment does not say what a block implements');
+
+            // What the packs may lack: parameters and list variables, and a call's errors
+            c = checkOf({ SynA: FB + listOf('GVL_P', '    cP : DINT := 1;') + 'FUNCTION F_P : BOOL\nVAR_INPUT\n    a : INT;\nEND_VAR\nEND_FUNCTION\n' }, 'FB_T cP F_P', [{ kind: 'fb', name: 'FB_Tmc', io: [] }]);
+            assert(c.drops('FB_T has no input or output named NNEW') && !c.drops('FB_Tmc has no input or output named NNEW'), 'PACK: a parameter a pack\'s block lacks is not reported');
+            assert(c.drops("'CNEW' is not a variable of global variable list 'GVL_P'"), 'PACK: nor a variable a pack\'s list lacks');
+            assert(c.drops("'F_P' requires 1 argument(s), got 2"), 'PACK: nor the arguments of a pack\'s function');
+            const arch = checkOf({ SynA: listOf('GVL_P', '    cP : DINT := 1;') }, 'cP', [{ kind: 'alias', name: 'T_Any', baseType: 'INT', origin: 'archive' }]);
+            assert(!/cP/.test(arch.text), 'PACK: a library an archive gives takes nothing from its pack');
+            assert(/\[GVL_P\]/.test(checkOf({ DepA: listOf('GVL_P', '    cP : DINT := 1;') }, 'cP', [{ kind: 'gvl', name: 'GVL_X', library: 'SynX', namespace: 'SynX', members: [{ name: 'cP', type: 'DINT', value: '', constant: true }] }]).text), 'PACK: a name another source knows is declared from a library only another one needs');
+            c = checkOf({}, 'GVL.cQ', [{ kind: 'gvl', name: 'GVL', qualifiedOnly: true, members: [{ name: 'cQ', type: 'DINT', value: '1', constant: true }] }], { name: 'GVL', text: 'VAR_GLOBAL\n\tnMine : INT;\nEND_VAR' });
+            assert(!/cQ/.test(c.text), 'LISTS: a list whose variables need its name gets no other');
+        }
         // What a pack leaves out is no proof that the library does not have it
         const packCheck = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs, compilerPath: BUNDLED, stubCacheDir: cache, knowledge: undefined });
         // The packs write every in-out parameter without CONSTANT, also those that take a literal
