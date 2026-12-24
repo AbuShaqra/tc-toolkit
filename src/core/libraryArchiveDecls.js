@@ -89,9 +89,11 @@ function archiveDeclarations(records, o) {
         };
         const rows = (/** @type {any[]} */ list, /** @type {string} */ scope) => (list || []).filter((r) => r && IDENT.test(r.name) && String(r.type || '').trim()).map((r) => ({
             name: r.name, type: typeOf(r.type), scope, value: scope === 'VAR_INPUT' || !scope ? plainLiteral(r.default) : '',
-            ...(scope === 'VAR_INPUT' ? { optional: !!String(r.default || '').trim() } : {}), ...(r.constant ? { constant: true } : {})
+            ...(scope === 'VAR_INPUT' ? { optional: !!String(r.default || '').trim() } : {}), ...(r.constant ? { constant: true } : {}), ...(r.anyConstant ? { anyConstant: true } : {}), ...(r.at === undefined ? {} : { at: r.at })
         }));
-        const params = (/** @type {any} */ p) => [...rows(p.inputs, 'VAR_INPUT'), ...rows(p.outputs, 'VAR_OUTPUT'), ...rows(p.in_out, 'VAR_IN_OUT')];
+        // In the order the library declares them
+        const params = (/** @type {any} */ p) => [...rows(p.inputs, 'VAR_INPUT'), ...rows(p.outputs, 'VAR_OUTPUT'), ...rows(p.in_out, 'VAR_IN_OUT')]
+            .map((r, i) => ({ r, at: r.at === undefined ? i : r.at })).sort((a, b) => a.at - b.at).map(({ r: { at, ...r } }) => r);
         const access = (/** @type {any} */ m) => (m.visibility ? { visibility: m.visibility } : {});
         const members = () => ({
             methods: (d.methods || []).filter((/** @type {any} */ m) => IDENT.test(m.name)).map((/** @type {any} */ m) => ({ name: m.name, returnType: typeOf(m.returns), params: params(m), ...access(m) })),

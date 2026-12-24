@@ -788,6 +788,7 @@ class StDeclarationParser {
     /** The VAR…END_VAR sections that follow a POU/method header. */
     parseSections() {
         const out = { inputs: [], outputs: [], in_out: [], locals: [], constants: [] };
+        let at = 0; // a parameter's place among all of them, which its section does not show
         for (;;) {
             this.collect();
             const t = this.toks[this.i];
@@ -810,10 +811,11 @@ class StDeclarationParser {
                 if (tok.type === 'ident' && tok.value.toUpperCase() === 'END_VAR') { this.eat(); break; }
                 if (tok.value === ';') { this.eat(); continue; }
                 const before = this.i;
-                const decl = this.parseVar(lead, heading === 'VAR_GLOBAL' ? constant : false);
+                const decl = this.parseVar(lead, heading === 'VAR_GLOBAL' || heading === 'VAR_IN_OUT' ? constant : false);
                 if (decl) rows.push(...decl);
                 else if (this.i === before) this.i++;
             }
+            if (/^VAR_(?:INPUT|OUTPUT|IN_OUT)$/.test(heading)) for (const r of rows) r.at = at++;
             if (heading === 'VAR_INPUT') out.inputs.push(...rows);
             else if (heading === 'VAR_OUTPUT') out.outputs.push(...rows);
             else if (heading === 'VAR_IN_OUT') out.in_out.push(...rows);
@@ -1139,7 +1141,8 @@ function recordsLibrary(lib, options = {}) {
         };
     };
     const rowOut = (r) => {
-        const row = { name: r.name, type: r.type, default: r.default || '', constant: Boolean(r.constant) };
+        /** @type {any} */
+        const row = { name: r.name, type: r.type, default: r.default || '', constant: Boolean(r.constant), ...(r.at === undefined ? {} : { at: r.at }) };
         if (docs) row.doc = r.doc || '';
         return row;
     };

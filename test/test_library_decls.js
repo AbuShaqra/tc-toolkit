@@ -111,7 +111,7 @@ function inputsOf(project) {
         assert(t('ARRAY [0..cMax] OF INT') === null && t('STRING(MAX_LEN)') === null && t('Other.T_X') === null && t('') === null,
             'TYPE: a constant bound or length, a foreign qualifier, nothing — refused, never guessed');
         assert(t('LTIME') === 'LTIME|' && t('PVOID') === 'PVOID|', 'TYPE: the long time types and PVOID are elementary');
-        assert(t('HRESULT') === 'HRESULT|hresult', 'TYPE: a type the compiler lacks stays a dependency, which then resolves to nothing');
+        assert(t('T_SynMissing') === 'T_SynMissing|t_synmissing', 'TYPE: a type the compiler lacks stays a dependency, which then resolves to nothing');
         // A library integer constant whose value the sources give is written as that value.
         const k = new Map([['csynmax', '15'], ['gvl_synconst.csynmax', '15'], ['clen', '40']]);
         const tk = (s) => { const r = ld.readType(s, ns, k); return r ? r.text : null; };
@@ -137,6 +137,12 @@ function inputsOf(project) {
     // ── Gathering and declarations, from the synthetic project ─────────────────────────────────
     const project = buildSynthLibProject({ root: SCRATCH });
     const inputs = inputsOf(project);
+    {
+        const method = '<Method><Name>MSynText</Name><ReturnType>BOOL</ReturnType><Parameter><Name>v</Name><Type>INT</Type><BitSize>16</BitSize></Parameter><Parameter><Name>sKey</Name><Type ReferenceTo="true">STRING(80)</Type><BitSize>64</BitSize><Properties><Property><Name>ItemType</Name><Value>InOut</Value></Property></Properties></Parameter></Method>';
+        const d = ld.parseTmcDeclarations(TMC.replace('<Method><Name>MSynReset</Name>', method + '<Method><Name>MSynReset</Name>')).decls.find((/** @type {any} */ x) => x.name === 'FB_SynAxis');
+        assert(JSON.stringify(d.methods[0].params) === JSON.stringify([{ name: 'v', type: 'INT', scope: 'VAR_INPUT' }, { name: 'sKey', type: 'STRING(80)', scope: 'VAR_IN_OUT', anyConstant: true }]),
+            `TMC: an in-out parameter is of the type itself, and whether it is a constant one is not known (${JSON.stringify(d.methods[0].params)})`);
+    }
     const knowledge = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws] });
     assert(knowledge.hasSignatures && knowledge.stats.archives === 1 && knowledge.stats.tmcFiles === 1 && knowledge.namespaces.has('synmotion'),
         'GATHER: the dump at the workspace root, the archive, the .tmc and the namespace are read');
@@ -175,7 +181,7 @@ function inputsOf(project) {
     assert(/VAR_INPUT\n\tbExecute : BOOL;\n\tfTarget : LREAL;\n\tsAxisName : T_SynName;\nEND_VAR\nVAR_OUTPUT\n\tbDone : BOOL;\n\teState : E_SynState;\nEND_VAR\nVAR_IN_OUT\n\tstPos : ST_SynPos;\nEND_VAR/.test(axis.text) &&
         /METHOD MSynReset : BOOL\nVAR_INPUT\n\tbHard : BOOL;\nEND_VAR\nEND_METHOD/.test(axis.text) && /PROPERTY nSynCount : DINT\nGET\nEND_GET\nEND_PROPERTY/.test(axis.text) &&
         /ACTION ActSynHome\nEND_ACTION/.test(axis.text) && /END_VAR\nVAR\n\tnInternal : DINT;\nEND_VAR\nMETHOD/.test(axis.text) && !/tSynSpan/.test(axis.text),
-        'DECL: a function block with its parameters, its own variables (a derived block may use them; an HRESULT one is left out), a method, a property and an action — no body');
+        'DECL: a function block with its parameters, its own variables (a derived block may use them; one of an unknown type is left out), a method, a property and an action — no body');
     assert(!!fileOf('TYPE ST_SynPose EXTENDS ST_SynPos :\nSTRUCT\n\tfAngle : LREAL;\nEND_STRUCT\nEND_TYPE'), 'DECL: a struct with EXTENDS');
     assert(!!fileOf('TYPE E_SynState :\n(eSynIdle := 0, eSynMoving := 1, eSynFault := 9) INT;\nEND_TYPE'), 'DECL: an enumeration with values and base type');
     assert(!!fileOf('TYPE E_SynDir :\n(eSynForward, eSynBackward);\nEND_TYPE'), 'DECL: the dump\'s enumeration (a self-typed global list)');
@@ -187,7 +193,7 @@ function inputsOf(project) {
     assert(!/FUNCTION_BLOCK TON|FUNCTION CONCAT/.test(text) && prep.stats.skippedCompiler >= 1, 'CONFLICT: TON and CONCAT are the compiler\'s own — not redeclared');
     assert(!/FB_UserOwnName/.test(text) && prep.stats.skippedUser >= 1, 'CONFLICT: a name the project declares is not redeclared — the user\'s own wins');
     assert(!/F_SynLongTime|T_SynOpaque|I_SynItf|F_SynOtherOnly/.test(text) && prep.stats.unresolved >= 1,
-        'DECL: an HRESULT parameter, an opaque type, an interface, an unreferenced library — nothing is guessed');
+        'DECL: a parameter of an unknown type, an opaque type, an interface, an unreferenced library — nothing is guessed');
     assert(!!fileOf('FUNCTION F_SynBounded : BOOL\nVAR_INPUT\n\taData : ARRAY [0..15] OF INT;\nEND_VAR\nEND_FUNCTION'),
         'DECL: an array bound that is a library constant is written as the constant\'s value (.tmc), so the function is declared');
     {
@@ -218,21 +224,21 @@ function inputsOf(project) {
         const conflicted = ld.buildDeclarations(k, { texts: ['x : FB_SynNeedsOther;'], userNames: new Set(['st_synotheronly']), compilerNames: new Set() });
         assert(!conflicted.declared.has('fb_synneedsother'), 'CONFLICT: a declaration that needs a type the project redefines is dropped');
         // A FUNCTION named like a type (the standard library's LTIME() clock) is no type: a library
-        // declaration typed HRESULT stays unwritten, while a manifest's types and FBs do resolve.
+        // declaration of that type stays unwritten, while a manifest's types and FBs do resolve.
         const fakeCompiler = path.join(SCRATCH, 'fake-compiler', 'c.cjs');
         fs.mkdirSync(path.join(path.dirname(fakeCompiler), 'libs'), { recursive: true });
         fs.writeFileSync(path.join(path.dirname(fakeCompiler), 'libs', 'k.stlib'), JSON.stringify({ manifest: {
-            functions: [{ name: 'HRESULT' }], functionBlocks: [{ name: 'FB_KFb' }], types: [{ name: 'T_KType' }], globals: [{ name: 'gK' }] } }));
+            functions: [{ name: 'T_SynMissing' }], functionBlocks: [{ name: 'FB_KFb' }], types: [{ name: 'T_KType' }], globals: [{ name: 'gK' }] } }));
         const kNames = ld.compilerProvidedNames(fakeCompiler);
         const kTypes = ld.compilerProvidedTypeNames(fakeCompiler);
-        assert(kNames.has('HRESULT') && !kTypes.has('HRESULT') && !kTypes.has('GK') && kTypes.has('FB_KFB') && kTypes.has('T_KTYPE') && kTypes.has('DINT'),
+        assert(kNames.has('T_SYNMISSING') && !kTypes.has('T_SYNMISSING') && !kTypes.has('GK') && kTypes.has('FB_KFB') && kTypes.has('T_KTYPE') && kTypes.has('DINT'),
             'COMPILER: a manifest FUNCTION or global is a compiler name but not a type; its types and FBs are both');
         assert(!ld.compilerProvidedTypeNames(BUNDLED).has('LEN') && ld.compilerProvidedTypeNames(BUNDLED).has('LTIME'), 'COMPILER: a bundled function is no type; LTIME is one');
-        k.decls.set('f_synltimein', { kind: 'function', name: 'F_SynLtimeIn', origin: 'sig', topLevel: true, ioComplete: true, returnType: 'BOOL', io: [{ name: 'tIn', type: 'HRESULT', scope: 'VAR_INPUT' }] });
+        k.decls.set('f_synltimein', { kind: 'function', name: 'F_SynLtimeIn', origin: 'sig', topLevel: true, ioComplete: true, returnType: 'BOOL', io: [{ name: 'tIn', type: 'T_SynMissing', scope: 'VAR_INPUT' }] });
         k.decls.set('f_synktypein', { kind: 'function', name: 'F_SynKTypeIn', origin: 'sig', topLevel: true, ioComplete: true, returnType: 'BOOL', io: [{ name: 'k', type: 'T_KType', scope: 'VAR_INPUT' }] });
         const lt = ld.buildDeclarations(k, { texts: ['F_SynLtimeIn F_SynKTypeIn'], userNames: new Set(), compilerNames: kNames, compilerTypes: kTypes });
         assert(!lt.declared.has('f_synltimein') && lt.declared.has('f_synktypein'),
-            'DECL: a FUNCTION named HRESULT does not make an HRESULT-typed library declaration resolve; a manifest type does');
+            'DECL: a FUNCTION does not make a library declaration typed with its name resolve; a manifest type does');
         const shadow = ld.buildDeclarations(knowledge, { texts: ['GVL_SynConst'], userNames: new Set(['csyngain']), compilerNames: new Set() });
         const list = shadow.files.find(f => f.globalListName === 'GVL_SynConst');
         assert(!!list && /cSynMax/.test(list.text) && !/cSynGain/.test(list.text), 'CONFLICT: a global the project declares itself is left out of a library list');
@@ -878,6 +884,251 @@ function inputsOf(project) {
         const only = (/** @type {string} */ xml) => differs(xml).replace(/<TypeSignature type="FunctionBlock"><Name>FB_SynAxis<\/Name>[\s\S]*?<\/TypeSignature>/, '');
         const k = prepare({ signatures: only }).knowledge.decls.get('fb_synaxis');
         assert(k.origin === 'tmc' && !k.ioComplete && !k.io.some((/** @type {any} */ p) => p.name === 'nLevel'), `UNREFERENCED: nor does it fill the .tmc's when no referenced library lists the block (${k.io.map((/** @type {any} */ p) => p.name).join()})`);
+    }
+
+    // ── TwinCAT's system types, which no library source has to describe ───────────────────────────────
+    {
+        const bare = (/** @type {any[]} */ decls) => ({ ...knowledge, decls: new Map(decls.map(d => [d.name.toLowerCase(), d])) });
+        const build = (/** @type {any} */ k, /** @type {string} */ unit, user = new Set()) => ld.buildDeclarations(k, { texts: [unit], userNames: user, compilerNames: new Set() });
+        const textOf = (/** @type {any} */ set) => set.files.map((/** @type {any} */ x) => x.text).join('');
+        assert(textOf(build(bare([]), 'METHOD M : HRESULT')) === 'TYPE HRESULT : DINT;\nEND_TYPE\n', 'SYSTEM: HRESULT is declared when only the project\'s code names it');
+        assert(textOf(build(bare([]), 'x : OTCID;')) === 'TYPE OTCID : UDINT;\nEND_TYPE\n', 'SYSTEM: so is OTCID');
+        assert(build(bare([]), 'x : INT;').files.length === 0, 'SYSTEM: neither is written when nothing names it');
+        assert(build(bare([]), 'x : HRESULT;', new Set(['hresult'])).files.length === 0, 'SYSTEM: a type the project declares itself is not redeclared');
+        const f1 = { kind: 'function', name: 'F_SynHr', origin: 'sig', topLevel: true, returnType: 'HRESULT', io: [] };
+        assert(/TYPE HRESULT : DINT;/.test(textOf(build(bare([f1]), 'F_SynHr()'))) && /FUNCTION F_SynHr : HRESULT/.test(textOf(build(bare([f1]), 'F_SynHr()'))), 'SYSTEM: a library declaration that needs it is written with it');
+        const own = { kind: 'alias', name: 'HRESULT', origin: 'sig', topLevel: false, baseType: 'DINT' };
+        assert((textOf(build(bare([own]), 'x : HRESULT;')).match(/HRESULT/g) || []).length === 1, 'SYSTEM: a source\'s own HRESULT is used, once');
+    }
+
+    // ── VAR_IN_OUT CONSTANT ──────────────────────────────────────────────────────────────────────────
+    {
+        const p = (/** @type {string} */ name, constant = false) => ({ name, type: 'INT', scope: 'VAR_IN_OUT', ...(constant ? { constant: true } : {}) });
+        const k = { ...knowledge, decls: new Map([['f_synio', { kind: 'function', name: 'F_SynIo', origin: 'archive', topLevel: true, returnType: 'BOOL', io: [p('a'), p('b', true), p('c', true), p('d')] }]]) };
+        const out = ld.buildDeclarations(k, { texts: ['F_SynIo'], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        // Positional arguments go by the order the library declares the parameters in
+        const q = (/** @type {string} */ name, /** @type {string} */ scope, rest = {}) => ({ name, type: 'INT', scope, ...rest });
+        const mixed = [q('v', 'VAR_INPUT'), q('member', 'VAR_IN_OUT', { anyConstant: true }), q('value', 'VAR_INPUT'), q('hr', 'VAR_OUTPUT')];
+        const WANT = /VAR_INPUT\n\tv : INT;\nEND_VAR\nVAR_IN_OUT CONSTANT\n\tmember : INT;\nEND_VAR\nVAR_INPUT\n\tvalue : INT;\nEND_VAR\nVAR_OUTPUT\n\thr : INT;\nEND_VAR/;
+        const text2 = (/** @type {any} */ d) => ld.buildDeclarations({ ...knowledge, decls: new Map([[d.name.toLowerCase(), { origin: 'tmc', topLevel: true, ...d }]]) }, { texts: [d.name], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        assert(WANT.test(text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })) && WANT.test(text2({ kind: 'fb', name: 'FB_SynMixed', io: [], methods: [{ name: 'M', returnType: 'BOOL', params: mixed }] })),
+            `IN_OUT: parameters keep the source's order; an in-out that may be a constant one takes a literal (${text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })})`);
+        assert(/VAR_IN_OUT\n\tmember : INT;/.test(text2({ kind: 'fb', name: 'FB_SynOwn', io: [mixed[1]], methods: [] })), 'IN_OUT: a block\'s own stays one a derived block may write to');
+        const I_MIXED = /** @type {any} */ ({ kind: 'interface', name: 'I_SynMixed', methods: [{ name: 'M', returnType: 'BOOL', params: mixed }, { name: 'N', returnType: 'BOOL', params: [q('b', 'VAR_IN_OUT', { constant: true })] }] });
+        assert(WANT.test(text2(I_MIXED)), 'IN_OUT: an interface the project only calls takes a literal too');
+        const asked = (/** @type {string} */ unit) => ld.buildDeclarations({ ...knowledge, decls: new Map(/** @type {any} */ ([['i_synmixed', { ...I_MIXED, origin: 'tmc', topLevel: true }], ['i_synmore', { kind: 'interface', name: 'I_SynMore', origin: 'tmc', topLevel: true, methods: [], implementsTypes: ['I_SynMixed'] }]])) }, { texts: [unit], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        const itf = asked('FUNCTION_BLOCK FB_Mine EXTENDS FB_Other IMPLEMENTS I_Else, SynMotion.I_SynMixed');
+        assert(!/METHOD M\b/.test(asked('FUNCTION_BLOCK FB_Mine IMPLEMENTS I_SynMore')) && !/METHOD M\b/.test(asked('INTERFACE I_Mine EXTENDS I_SynMixed')), 'IN_OUT: so through an interface that extends it');
+        assert(!/METHOD M\b/.test(itf) && /METHOD N : BOOL\nVAR_IN_OUT CONSTANT/.test(itf), `IN_OUT: an interface does not ask a block for a constness that is not known (${itf})`);
+        assert(/VAR_IN_OUT\n\ta : INT;\nEND_VAR\nVAR_IN_OUT CONSTANT\n\tb : INT;\n\tc : INT;\nEND_VAR\nVAR_IN_OUT\n\td : INT;\nEND_VAR/.test(out), `IN_OUT: a constant one is marked, and the order stays (${out})`);
+    }
+
+    // ── A library list and a list of the project with one name (`Global_Variables`, `GVL`) ───────────────
+    {
+        const mine = { ...project, files: project.files };
+        const own = inputsOf(mine).concat([{ name: 'own.st', filePath: path.join(project.projectDir, 'GVL_SynConst.TcGVL'), unit: { stText: 'VAR_GLOBAL\n\tnMine : INT;\n\tcSynGain : INT;\nEND_VAR\n', lines: [], rootType: 'GVL', rootName: 'GVL_SynConst', globalListName: 'GVL_SynConst' } }]);
+        const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs: own, compilerPath: BUNDLED, stubCacheDir: path.join(SCRATCH, 'no-packs') });
+        const lists = c.extraFiles.filter((/** @type {any} */ x) => /cSynMax/.test(x.text));
+        assert(lists.length === 1 && lists[0].globalListName !== 'GVL_SynConst' && /GVL_SynConst/.test(lists[0].globalListName) && !/cSynGain/.test(lists[0].text),
+            `LISTS: the library's variables are declared in a list of another name, without those the project has (${JSON.stringify(lists.map((/** @type {any} */ x) => [x.globalListName, x.text]))})`);
+        const wrong = { severity: 'error', message: "'cSynMax' is not a variable of global variable list 'GVL_SynConst'" };
+        assert(!c.filter.select([wrong]).has(wrong), 'LISTS: a name that is not in the project\'s own list stays an error');
+    }
+
+    // ── A downloaded stub pack declares what no other source does ────────────────────────────────────
+    {
+        const cache = path.join(SCRATCH, 'packs');
+        const pack = (/** @type {string} */ name, /** @type {string} */ source, /** @type {any} */ manifest = {}) => {
+            fs.mkdirSync(path.join(cache, '1.0.0', name), { recursive: true });
+            fs.writeFileSync(path.join(cache, '1.0.0', name, `${name}.stlib`), JSON.stringify({ manifest: { name, namespace: name, ...manifest }, sources: [{ fileName: `${name}.st`, source }] }));
+        };
+        pack('SynMotion', [
+            'FUNCTION_BLOCK FB_SynPacked EXTENDS FB_SynBase IMPLEMENTS I_SynPacked', 'VAR_INPUT', '    nIn : INT := 3;', 'END_VAR', 'VAR_OUTPUT', '    hr : HRESULT := -1743714536;', 'END_VAR',
+            'METHOD MRun : HRESULT', 'VAR_INPUT', '    sText : STRING(80);', 'END_VAR', 'END_METHOD',
+            'PROPERTY nBoth : DINT', 'GET', 'END_GET', 'SET', 'END_SET', 'END_PROPERTY', 'PROPERTY nRead : DINT', 'GET', 'END_GET', 'END_PROPERTY',
+            'METHOD MText : BOOL', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_METHOD',
+            'METHOD MMixed : BOOL', 'VAR_INPUT', '    v : INT;', 'END_VAR', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_METHOD',
+            'ACTION ActGo', 'END_ACTION', 'END_FUNCTION_BLOCK', '',
+            'INTERFACE I_SynPacked', 'METHOD MRun : HRESULT', 'VAR_INPUT', '    sText : STRING(80);', 'END_VAR', 'END_METHOD', 'END_INTERFACE', '',
+            'FUNCTION_BLOCK FB_SynAxis', 'VAR_INPUT', '    nWrong : INT;', 'END_VAR', 'METHOD MSynPackOnly : BOOL', 'END_METHOD', 'METHOD MSynReset : LREAL', 'END_METHOD', 'END_FUNCTION_BLOCK', '',
+            'FUNCTION F_SynPacked : BOOL', 'VAR_INPUT', '    n : INT;', 'END_VAR', 'END_FUNCTION', '',
+            'FUNCTION F_SynPackedMixed : BOOL', 'VAR_INPUT', '    v : INT;', 'END_VAR', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_FUNCTION', '',
+            'FUNCTION F_SynPackedArray : BOOL', 'VAR_INPUT', '    a : ARRAY[0..cSynPacked] OF INT;', 'END_VAR', 'END_FUNCTION', '',
+            '(* Global list: Global constants *)', 'VAR_GLOBAL CONSTANT', '    cSynPacked : UINT := 16#F;', 'END_VAR', '',
+            'TYPE GVL :', 'STRUCT', 'END_STRUCT', 'END_TYPE', '', 'TYPE GVL_SynTyped :', 'STRUCT', '    a : INT;', 'END_STRUCT', 'END_TYPE', '',
+            '(* Global list: GVL *)', 'VAR_GLOBAL CONSTANT', '    cSynInGvl : DINT := 5;', 'END_VAR', '', '(* Global list: GVL_SynTyped *)', 'VAR_GLOBAL CONSTANT', '    cSynInTyped : DINT := 6;', 'END_VAR', '',
+            '(* Global list: GVL_SynConst *)', 'VAR_GLOBAL CONSTANT', '    cSynMax : DINT := 99;', '    cSynLater : DINT := 7;', 'END_VAR', ''].join('\n'),
+        { functionBlocks: [{ name: 'FB_SYNPACKED', methods: [{ name: 'MRUN' }] }], functions: [{ name: 'F_SYNPACKED' }, { name: 'F_SYNPACKEDMIXED' }], globals: [{ name: 'CSYNPACKED' }] });
+        pack('SynPackBase', 'FUNCTION_BLOCK FB_SynBase\nVAR_INPUT\n    stHead : ST_SynHead;\nEND_VAR\nEND_FUNCTION_BLOCK\n\nTYPE ST_SynHead :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n');
+        fs.writeFileSync(path.join(cache, 'index.json'), JSON.stringify({ index: { packVersion: '1.0.0', libraries: { SynMotion: { dependencies: ['SynPackBase'] }, SynPackBase: { dependencies: ['SynMotion'] } } } }));
+        const packed = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: cache });
+        assert(packed.stats.stubPacks === 1, `PACK: the referenced library's pack is read (${packed.stats.stubPacks})`);
+        const use = (/** @type {string} */ unit) => {
+            const set = ld.buildDeclarations(packed, { texts: [unit], userNames: new Set(), compilerNames: new Set() });
+            return set.files.map((/** @type {any} */ x) => x.text).join('');
+        };
+        const all = use('x : FB_SynPacked; cSynPacked');
+        assert(/FUNCTION_BLOCK FB_SynPacked EXTENDS FB_SynBase IMPLEMENTS I_SynPacked\nVAR_INPUT\n\tnIn : INT := 3;\nEND_VAR\nVAR_OUTPUT\n\thr : HRESULT/.test(all)
+            && /METHOD MRun : HRESULT\nVAR_INPUT\n\tsText : STRING\(80\);/.test(all) && /PROPERTY nBoth : DINT\nGET\nEND_GET\nSET\nEND_SET/.test(all)
+            && /PROPERTY nRead : DINT\nGET\nEND_GET\nEND_PROPERTY/.test(all) && /ACTION ActGo/.test(all) && /INTERFACE I_SynPacked\nMETHOD MRun/.test(all),
+        `PACK: a block only the pack has is declared with its members and interface (${all})`);
+        assert(/FUNCTION_BLOCK FB_SynBase/.test(all) && /TYPE ST_SynHead/.test(all), 'PACK: what it needs of a pack its own depends on is declared too');
+        assert(!/ST_SynHead|FB_SynBase/.test(use('y : ST_SynHead; z : FB_SynBase;')) && !packed.knownNames.has('st_synhead'), 'PACK: a library the project does not reference gives nothing on its own');
+        assert(/VAR_GLOBAL CONSTANT\n\tcSynPacked : UINT := 16#F;/.test(all) && ld.buildDeclarations(packed, { texts: ['F_SynPackedArray'], userNames: new Set(), compilerNames: new Set() }).files.some((/** @type {any} */ x) => /ARRAY \[0\.\.15\] OF INT/.test(x.text)), 'PACK: a constant has its value, also of a list whose name is no identifier');
+        const axisText = use('a : FB_SynAxis;');
+        assert(/METHOD MSynPackOnly : BOOL/.test(axisText) && /METHOD MSynReset : BOOL/.test(axisText) && !/nWrong/.test(axisText), `PACK: a block another source has gains only the members it lacks (${axisText})`);
+        const list = use('GVL_SynConst.cSynMax');
+        assert(/cSynMax : DINT := 15;/.test(list) && /cSynLater : DINT := 7;/.test(list), 'PACK: a known constant keeps its value; the list gains the ones it lacks');
+        assert(/cSynInGvl : DINT := 5;/.test(use('cSynInGvl')) && /cSynInTyped : DINT := 6;/.test(use('cSynInTyped')) && /TYPE GVL_SynTyped/.test(use('x : GVL_SynTyped;')),
+            'PACK: a list named like a type keeps its variables, and the type stays');
+        // Other sources put the lists of one name of several libraries together, under one library's name
+        {
+            const { packRecords } = require('../src/core/stubPackDecls');
+            const packOf = (/** @type {string} */ library, /** @type {string} */ value) => ({ library, namespace: library, referenced: true,
+                records: packRecords(`(* Global list: Global_Shared *)\nVAR_GLOBAL CONSTANT\n    cShared : UINT := ${value};\n    cOther : DINT := 3;\nEND_VAR\n`, library + '_Globals') });
+            const valueWith = (/** @type {any[]} */ packs) => {
+                const decls = new Map([['global_shared', { kind: 'gvl', name: 'Global_Shared', origin: 'tmc', topLevel: true, library: 'SynElse', namespace: 'SynElse', members: [
+                    { name: 'cShared', type: 'UINT', value: '', constant: true }, { name: 'cOther', type: 'STRING', value: '', constant: true }] }]]);
+                ld.applyPackDeclarations(packs, /** @type {any} */ (decls), new Set(), new Map());
+                return /** @type {any} */ (decls.get('global_shared')).members.map((/** @type {any} */ m) => m.value).join('|');
+            };
+            assert(valueWith([packOf('SynA', '65535')]) === '65535|', `PACK: a constant of a list several libraries share gets its value, one of another type does not (${valueWith([packOf('SynA', '65535')])})`);
+            assert(valueWith([packOf('SynA', '65535'), packOf('SynB', '7')]) === '|', 'PACK: not when the packs give different values');
+        }
+        // ── What a pack says may be of another version, or of another library with the same name ─────────
+        {
+            const { packRecords } = require('../src/core/stubPackDecls');
+            /** One check of a unit against packs; `before` are the other sources' declarations. */
+            const checkOf = (/** @type {Record<string, string>} */ sources, /** @type {string|string[]} */ unit, /** @type {any[]} */ before = [], /** @type {any} */ gvl = null) => {
+                const decls = new Map(before.map((d) => [d.name.toLowerCase(), { topLevel: true, library: 'SynA', namespace: 'SynA', origin: 'tmc', ...d }]));
+                const callables = new Map();
+                const names = new Set([...decls.values()].flatMap(d => [d.name, ...(d.members || []).map((/** @type {any} */ m) => m.name)]).map(n => n.toLowerCase()));
+                const read = Object.entries(sources).map(([library, source]) => ({ library, namespace: library, referenced: !library.startsWith('Dep'), records: packRecords(source, library + '_Globals') }));
+                ld.applyPackDeclarations(read, /** @type {any} */ (decls), names, callables);
+                for (const d of decls.values()) for (const n of [d.name, ...(d.members || []), ...(d.values || []), ...(d.methods || []), ...(d.properties || [])]) names.add((n.name || n).toLowerCase());
+                const units = /** @type {any[]} */ ([unit].flat()).map((stText, i) => ({ name: `u${i}.st`, filePath: `u${i}.st`, unit: { stText, lines: stText.split('\n') } }));
+                if (gvl) units.push(/** @type {any} */ ({ name: 'g.st', filePath: 'g.st', unit: { stText: gvl.text, lines: [], rootType: 'GVL', rootName: gvl.name, globalListName: gvl.name } }));
+                const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, inputs: units, compilerPath: BUNDLED, knowledge: { ...knowledge, decls, knownNames: names, callables } });
+                const written = c.extraFiles.map((/** @type {any} */ x) => `[${x.globalListName || ''}] ${x.text}`).join('');
+                return { text: written, drops: (/** @type {string} */ message) => { const d = { severity: 'error', message, file: 'u0.st' }; return c.filter.select([d]).has(d); } };
+            };
+            const enumOf = (/** @type {string} */ name, /** @type {string} */ values) => `TYPE ${name} :\n(${values}) INT;\nEND_TYPE\n`;
+            const listOf = (/** @type {string} */ name, /** @type {string} */ rows, constant = ' CONSTANT') => `(* Global list: ${name} *)\nVAR_GLOBAL${constant}\n${rows}\nEND_VAR\n`;
+            const FB = 'FUNCTION_BLOCK FB_T\nVAR_IN_OUT\n    sText : STRING;\nEND_VAR\nMETHOD M : BOOL\nVAR_INPUT\n    a : INT;\nEND_VAR\nEND_METHOD\nPROPERTY nProp : INT\nGET\nEND_GET\nEND_PROPERTY\nEND_FUNCTION_BLOCK\n';
+
+            // 1: values
+            let c = checkOf({ SynA: enumOf('E_M', 'eOne := 1, eTwo := 2') }, 'PROGRAM P VAR e : E_M; END_VAR e := E_M.eNew; END_PROGRAM');
+            assert(c.drops("'ENEW' is not a value of enumeration E_M") && !c.drops("'ENEW' is not a value of enumeration E_Mine"), 'PACK: a value a pack\'s enumeration does not have is not reported');
+            c = checkOf({ SynA: enumOf('E_M', 'eOne := 1, eTwo := 2'), SynB: enumOf('E_M', 'eOne := 1, eThree := 3') }, 'E_M');
+            assert(/eOne := 1, eTwo := 2, eThree := 3/.test(c.text), `PACK: an enumeration two libraries have takes the values of both when none differs (${c.text})`);
+            c = checkOf({ SynA: enumOf('E_M', 'eOne := 1, eTwo := 2'), SynB: enumOf('E_M', 'eOne := 1, eTwo := 7') }, 'E_M');
+            assert(!/E_M/.test(c.text) && c.drops("Undefined type 'E_M' in PROGRAM 'P'"), `PACK: one whose values differ is not declared (${c.text})`);
+            c = checkOf({ DepA: enumOf('E_M', 'eOne := 5'), SynB: enumOf('E_M', 'eOne := 1') }, 'E_M');
+            assert(/eOne := 1\b/.test(c.text), `PACK: the library the project references goes before one only another library needs (${c.text})`);
+            const struct = (/** @type {string} */ t) => `TYPE ST_M :\nSTRUCT\n    a : ${t};\nEND_STRUCT\nEND_TYPE\n`;
+            assert(!/ST_M/.test(checkOf({ SynA: struct('INT'), SynB: struct('REAL') }, 'ST_M').text) && /ST_M/.test(checkOf({ SynA: struct('INT'), SynB: struct('INT') }, 'ST_M').text), 'PACK: a structure two libraries give different fields is not declared');
+
+            // 2, 3, 5: calls
+            c = checkOf({ SynA: FB }, 'FB_T');
+            for (const m of ["Method 'M' of 'FB_T' takes 1 argument, got 2", "Method 'M' of 'FB_T' has no parameter named 'NNEW'", "Property 'nProp' of 'FB_T' is read-only (no SET accessor).",
+                "VAR_IN_OUT 'sText' must be bound to a variable, not a literal"]) assert(c.drops(m), `PACK: not reported, the project's version may differ: ${m}`);
+            for (const m of ["Method 'M' of 'FB_Mine' takes 1 argument, got 2", "VAR_IN_OUT 'sMine' must be bound to a variable, not a literal", "Property 'nProp' of 'FB_Mine' is read-only (no SET accessor)."])
+                assert(!c.drops(m), `PACK: still reported: ${m}`);
+            c = checkOf({ SynA: FB }, 'FB_T', [{ kind: 'fb', name: 'FB_T', io: [], methods: [{ name: 'MOwn', returnType: 'BOOL', params: [] }], properties: [] }]);
+            assert(c.drops("Method 'M' of 'FB_T' takes 1 argument, got 2") && c.drops("Property 'nProp' of 'FB_T' is read-only (no SET accessor).") && !c.drops("Method 'MOwn' of 'FB_T' takes 0 arguments, got 1"),
+                'PACK: so for a method and a property a pack adds to a block, not for the block\'s other methods');
+
+            // 4: the project's own enumeration values
+            const MINE = 'TYPE E_U : (eIdle, eRun := (2 + 1)) INT; END_TYPE';
+            c = checkOf({ SynA: enumOf('E_L', 'eIdle := 0, eOther := 1') + listOf('GVL_L', '    eRun : DINT := 3;\n    cFree : DINT := 4;') }, [MINE, 'eIdle eRun cFree']);
+            assert(/\{attribute 'qualified_only'\}\nTYPE E_L :/.test(c.text) && !/eRun :/.test(c.text) && /cFree :/.test(c.text), `NAMES: a plain name means the project's enumeration value, not a library's value or variable (${c.text})`);
+            c = checkOf({ SynA: enumOf('E_L', 'eIdle := 0') }, ["{attribute 'qualified_only'}\n" + MINE, 'eIdle']);
+            assert(!/qualified_only/.test(c.text), 'NAMES: a value the project gives only with its type\'s name takes no plain name');
+            c = checkOf({ SynA: enumOf('E_L', 'eSame := 0'), SynB: enumOf('E_K', 'eSame := 0') }, 'eSame');
+            assert(c.drops("Ambiguous enum member 'eSame' \u2014 qualify as 'E_K.eSame or E_L.eSame'") && !c.drops("Ambiguous enum member 'eMine' \u2014 qualify as 'E_A.eMine or E_B.eMine'"), 'PACK: a value two packs have is not reported as ambiguous');
+
+            c = checkOf({ SynA: enumOf('E_L', 'eIdle := 0') }, ["// {attribute 'qualified_only'}\n(* {attribute 'qualified_only'} *)\n" + MINE, 'E_L eIdle']);
+            assert(/\{attribute 'qualified_only'\}\nTYPE E_L :/.test(c.text), `NAMES: an attribute in a comment is none (${c.text})`);
+            const L = { SynA: enumOf('E_L', 'eIdle := 4, eOther := 5') + listOf('GVL_L', '    eRun : DINT;\n    nFree : DINT;', '') };
+            const written = (/** @type {string} */ code) => checkOf(L, [MINE, code]).text;
+            assert(/E_L :\n\(eOther := 5\)/.test(written('l := eOther; e := eIdle;')) && !/qualified_only/.test(written('l := eOther; e := eIdle;')), `NAMES: only the value goes when another of the enumeration is used plainly (${written('l := eOther; e := eIdle;')})`);
+            assert(/\] TYPE E_L :\n\(eIdle := 4, eOther := 5\)/.test(written('l := eOther; e := E_U.eIdle; l := E_L.eIdle;')), `NAMES: nothing changes when no plain name can mean both (${written('l := eOther; e := E_U.eIdle; l := E_L.eIdle;')})`);
+            assert(/qualified_only'\}\nTYPE E_L :\n\(eIdle := 4, eOther := 5\)/.test(written('l := E_L.eIdle; e := eIdle;')), 'NAMES: the value stays when it is used with its type\'s name');
+            assert(/\neRun : DINT|\teRun : DINT/.test(written('n := GVL_L.eRun; e := E_U.eRun;')) && !/qualified_only/.test(written('n := GVL_L.eRun; e := E_U.eRun;')), `NAMES: so for a list variable (${written('n := GVL_L.eRun; e := E_U.eRun;')})`);
+            assert(/qualified_only'\}\nVAR_GLOBAL\n\teRun : DINT/.test(written('n := GVL_L.eRun; e := eRun;')), `NAMES: a list variable used with its list's name stays, and needs it (${written('n := GVL_L.eRun; e := eRun;')})`);
+            assert(!checkOf({ SynA: enumOf('E_L', 'eIdle := 0') }, [MINE, 'TYPE E_V : (eIdle, eStop); END_TYPE', 'eIdle E_L']).drops("Ambiguous enum member 'eIdle' \u2014 qualify as 'E_U.eIdle or E_V.eIdle'"), 'PACK: a value two enumerations of the project have is reported');
+
+            assert(/qualified_only/.test(checkOf({}, [MINE, 'l := eOther; e := eIdle;'], [{ kind: 'enum', name: 'E_L', values: [{ name: 'eIdle', value: '' }, { name: 'eOther', value: '' }] }]).text), 'NAMES: a value before one without a known number stays');
+
+            // The project's own symbols with a name a pack has too
+            const OWN = 'FUNCTION_BLOCK FB_U EXTENDS FB_T\nVAR_IN_OUT\n    sText : STRING;\nEND_VAR\nMETHOD PUBLIC MMine : BOOL\nVAR_INPUT\n    n : INT;\nEND_VAR\nEND_METHOD\nPROPERTY nMine : INT\nGET\nEND_GET\nEND_PROPERTY\nEND_FUNCTION_BLOCK';
+            c = checkOf({ SynA: FB + listOf('GVL_L', '    cMax : DINT := 3;') }, ['VAR CONSTANT cMax : INT := 1; END_VAR cMax := 5; GVL_L.cMax', OWN, 'FUNCTION_BLOCK FB_V EXTENDS FB_U\nEND_FUNCTION_BLOCK']);
+            for (const m of ["Cannot assign to CONSTANT variable 'cMax'", "VAR_IN_OUT 'sText' must be bound to a variable, not a literal", "Method 'MMine' of 'FB_U' takes 1 argument, got 2", "Method 'MMine' of 'FB_V' has no parameter named 'NTYPO'", "Property 'nMine' of 'FB_U' is read-only (no SET accessor)."])
+                assert(!c.drops(m), `PACK: the project's own is reported: ${m}`);
+            assert(c.drops("Method 'M' of 'FB_V' takes 1 argument, got 2"), 'PACK: what its block inherits from a pack is not');
+
+            // 6, 9: constants
+            const level = (/** @type {any} */ row) => [{ kind: 'gvl', name: 'GVL_S', members: [{ name: 'nLevel', type: 'DINT', value: '', ...row }] }];
+            c = checkOf({ SynB: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));
+            assert(/VAR_GLOBAL\n\tnLevel : DINT;/.test(c.text), `PACK: another library's constant does not make a variable one (${c.text})`);
+            c = checkOf({ SynA: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));
+            assert(c.drops("Cannot assign to CONSTANT variable 'nLevel'") && !c.drops("Cannot assign to CONSTANT variable 'nMine'"), 'PACK: that a variable is a constant is not reported on a pack\'s word');
+            assert(!checkOf({}, 'nLevel', level({ constant: true })).drops("Cannot assign to CONSTANT variable 'nLevel'"), 'PACK: it is on another source\'s');
+            c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;\n    cSame : DINT := 1;'), SynB: listOf('GC', '    cMax : DINT := 99;\n    cSame : DINT := 1;') }, 'cMax cSame');
+            assert(!/cMax/.test(c.text) && /cSame : DINT := 1;/.test(c.text), `PACK: a constant two packs give different values is not declared (${c.text})`);
+            c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;'), SynB: listOf('GC', '    cMax : DINT := 99;') }, 'cMax', [{ kind: 'gvl', name: 'GC', members: [{ name: 'cMax', type: 'DINT', value: '', constant: true }] }]);
+            assert(!/:= 10|:= 99/.test(c.text), `PACK: nor given one of them when another source declares it (${c.text})`);
+
+            c = checkOf({ SynA: listOf('GC', '    cMax : DINT := 10;'), SynB: listOf('GC', '    cMax : DINT := 99;') + 'FUNCTION F_B : BOOL\nVAR_INPUT\n    a : ARRAY[0..GC.cMax] OF INT;\nEND_VAR\nEND_FUNCTION\n' }, 'F_B');
+            assert(!/0\.\.10\]|0\.\.99\]/.test(c.text), `PACK: nor used as an array bound (${c.text})`);
+            const alias = (/** @type {string} */ t) => `TYPE T_M : ${t};\nEND_TYPE\n`;
+            assert(!/T_M/.test(checkOf({ SynA: alias('INT'), SynB: alias('REAL') }, 'T_M').text) && /T_M/.test(checkOf({ SynA: alias('INT'), SynB: alias('INT') }, 'T_M').text), 'PACK: an alias two libraries give different types is not declared');
+
+            // 7, 8: a list under a name of its own
+            c = checkOf({ SynA: 'TYPE GVL_T :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n' + listOf('GVL_T', '    cA : DINT := 3;') + 'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : ARRAY[0..GVL_T.cA] OF INT;\nEND_VAR\nEND_FUNCTION\n' }, 'F_T');
+            assert(/ARRAY ?\[0\.\.3\] OF INT/.test(c.text), `LISTS: so for a list named like a type (${c.text})`);
+            c = checkOf({ SynA: 'TYPE GVL_T :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n' + listOf('GVL_T', '    cA : DINT := 3;') }, 'GVL_T cA');
+            assert(c.drops("Cannot access members of type 'GVL_T' directly; use an instance variable"), 'PACK: a list named like a type is not reported when used by its name');
+            c = checkOf({}, 'F_Q', [{ kind: 'gvl', name: 'GVL', members: [{ name: 'cN', type: 'DINT', value: '3', constant: true }] },
+                { kind: 'function', name: 'F_Q', returnType: 'BOOL', io: [{ name: 'a', type: 'ARRAY [0..GVL.cN] OF INT', scope: 'VAR_INPUT' }] }], { name: 'GVL', text: 'VAR_GLOBAL\n\tnMine : INT;\nEND_VAR' });
+            assert(/FUNCTION F_Q : BOOL\nVAR_INPUT\n\ta : ARRAY ?\[0\.\.3\] OF INT;/.test(c.text), `LISTS: a library's own types still find its list by its name (${c.text})`);
+
+            // 10: comments
+            const itf = [{ kind: 'interface', name: 'I_B', methods: [{ name: 'MGo', returnType: 'BOOL', params: [{ name: 'a', type: 'INT', scope: 'VAR_IN_OUT', anyConstant: true }] }] }];
+            assert(/METHOD MGo/.test(checkOf({}, 'I_B // this IMPLEMENTS I_B', itf).text) && !/METHOD MGo/.test(checkOf({}, 'FUNCTION_BLOCK FB_U IMPLEMENTS I_A, (* x *) I_B', itf).text), 'IN_OUT: a comment does not say what a block implements');
+
+            // What the packs may lack: parameters and list variables, and a call's errors
+            c = checkOf({ SynA: FB + listOf('GVL_P', '    cP : DINT := 1;') + 'FUNCTION F_P : BOOL\nVAR_INPUT\n    a : INT;\nEND_VAR\nEND_FUNCTION\n' }, 'FB_T cP F_P', [{ kind: 'fb', name: 'FB_Tmc', io: [] }]);
+            assert(c.drops('FB_T has no input or output named NNEW') && !c.drops('FB_Tmc has no input or output named NNEW'), 'PACK: a parameter a pack\'s block lacks is not reported');
+            assert(c.drops("'CNEW' is not a variable of global variable list 'GVL_P'"), 'PACK: nor a variable a pack\'s list lacks');
+            assert(c.drops("'F_P' requires 1 argument(s), got 2"), 'PACK: nor the arguments of a pack\'s function');
+            const arch = checkOf({ SynA: listOf('GVL_P', '    cP : DINT := 1;') }, 'cP', [{ kind: 'alias', name: 'T_Any', baseType: 'INT', origin: 'archive' }]);
+            assert(!/cP/.test(arch.text), 'PACK: a library an archive gives takes nothing from its pack');
+            assert(/\[GVL_P\]/.test(checkOf({ DepA: listOf('GVL_P', '    cP : DINT := 1;') }, 'cP', [{ kind: 'gvl', name: 'GVL_X', library: 'SynX', namespace: 'SynX', members: [{ name: 'cP', type: 'DINT', value: '', constant: true }] }]).text), 'PACK: a name another source knows is declared from a library only another one needs');
+            c = checkOf({}, 'GVL.cQ', [{ kind: 'gvl', name: 'GVL', qualifiedOnly: true, members: [{ name: 'cQ', type: 'DINT', value: '1', constant: true }] }], { name: 'GVL', text: 'VAR_GLOBAL\n\tnMine : INT;\nEND_VAR' });
+            assert(!/cQ/.test(c.text), 'LISTS: a list whose variables need its name gets no other');
+        }
+        // What a pack leaves out is no proof that the library does not have it
+        const packCheck = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs, compilerPath: BUNDLED, stubCacheDir: cache, knowledge: undefined });
+        // The packs write every in-out parameter without CONSTANT, also those that take a literal
+        assert(/METHOD MText : BOOL\nVAR_IN_OUT CONSTANT\n\tsKey : STRING;\nEND_VAR/.test(all), `PACK: an in-out parameter takes a literal too (${all})`);
+        // nor in what order in-out and other parameters stand
+        assert(!/MMixed/.test(all) && use('F_SynPackedMixed()') === '' && packed.knownNames.has('f_synpackedmixed'), 'PACK: a method or function whose parameter order is lost is not declared');
+        const e = (/** @type {string} */ message) => ({ severity: 'error', message });
+        const drops = (/** @type {string} */ message) => packCheck.filter.select([e(message)]).size === 1;
+        assert(drops("Function block 'FB_SYNPACKED' has no method 'NOWHERE'") && drops("Function block 'FB_SYNPACKED' has no member 'NOWHERE'"), 'PACK: a member the pack does not have is not reported');
+        assert(!drops("Undeclared variable 'NOWHERE'") && !drops("Function block 'FB_SYNLOGGER' has no method 'NOWHERE'"), 'PACK: a typo elsewhere still is');
+        // XAE may write a reference without its namespace (with library parameters it does)
+        {
+            const w = buildSynthLibProject({ root: SCRATCH });
+            const file = path.join(w.projectDir, 'SynProj_PLC.plcproj');
+            fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/(\s*)<PlaceholderReference/, '$1<PlaceholderReference Include="SynPackBase"><DefaultResolution>SynPackBase, * (Synthetic Co)</DefaultResolution></PlaceholderReference>$&'));
+            const plain = ld.gatherLibraryKnowledge({ projectDir: w.projectDir, roots: [w.ws], stubCacheDir: cache });
+            assert(plain.decls.get('st_synhead').topLevel === true && plain.stats.stubPacks === 2, 'PACK: a reference without a namespace is one too');
+            w.cleanup();
+        }
+        const none = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: path.join(SCRATCH, 'no-packs') });
+        assert(none.stats.stubPacks === 0 && !none.decls.has('fb_synpacked'), 'PACK: without a downloaded pack nothing changes');
     }
 
     // ── An enumeration value its base type has only as a bit pattern ──────────────────────────────────
