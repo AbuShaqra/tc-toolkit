@@ -67,8 +67,9 @@
   - a library function with defaulted inputs ("is missing required inputs");
   - a library function named like a built-in one, such as OSCAT's `ROUND(in, N)` ("requires 1 argument(s), got 2");
   - one function name in two referenced libraries, such as `CEIL` in Tc2_Math and OSCAT;
-  - one name in two library global lists, such as `PI` ("is declared in lists …").
-  In the last three cases the call is not checked against the library.
+  - one name in two library global lists, such as `PI` ("is declared in lists …"). A plain `PI` is checked as
+    Tc2_System's when the other list is a system library's or VisuElemMeter's `CommonConstants`.
+  In the last three cases the call is otherwise not checked against the library.
 - **PLC Libraries, hover and completion** showed a stub's array of pointers and pointer to pointer with a level
   missing.
 - **Local stubs** for OSCAT and Tc3_Mc3PlanarMotion can be built.

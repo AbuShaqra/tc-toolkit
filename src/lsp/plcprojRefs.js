@@ -57,6 +57,7 @@ const PLCPROJ_SKIP_DIRS = PROJECT_SKIP_DIRS;
  * @property {string} namespace The FIRST `<Namespace>` tag in the block, trimmed ('' when the block
  *           declares none, or when that first tag is blank) — what libsymbols.js attributes archives
  *           and types to.
+ * @property {boolean} system The block is marked `<SystemLibrary>true</SystemLibrary>`.
  * @property {string[]} namespaces EVERY `<Namespace>` in the block, in document order. libraries.js
  *           has always taken all of them; keeping both views is what lets one parse serve both
  *           consumers without changing either one's behaviour.
@@ -117,6 +118,7 @@ function parseLibraryReferences(xml) {
             include: include ? include[1] : '',
             resolution: resolution ? resolution[1] : '',
             namespace: first || '',
+            system: /<SystemLibrary>\s*true\s*<\/SystemLibrary>/i.test(body.replace(/<!--[\s\S]*?-->/g, '')),
             namespaces
         });
     }

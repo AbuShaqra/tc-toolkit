@@ -2220,7 +2220,12 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   have, a single referenced library being the only one in the dump with that block name. Of several versions the
   pinned one decides; without a pin all must give the same inputs; a `… got X` cascade, and init arguments of a type X, only with X's dropped
   undefined-type error; `'X' is declared in lists A and B` when every list is a generated one (the compiler
-  ignores `qualified_only`, with a warning, so the mark is kept on the declaration but not written); in a file
+  ignores `qualified_only`, with a warning, so the mark is kept on the declaration but not written). Before that
+  can happen, a name several library lists share is written in one list only when exactly one of them is neither a
+  system library's (`<SystemLibrary>true</SystemLibrary>` on its `.plcproj` reference, `markListAccess`) nor one
+  listed in `QUALIFIED_ONLY_LISTS` (VisuElemMeter's `CommonConstants`, measured in XAE 3.1.4026.22; a list the
+  `.tmc` marks `qualified_only` does not take part, so its qualified uses stay checked): the others leave it out (`shadowedListMembers`), so a plain
+  `PI` is checked as Tc2_System's; in a file
   whose block extends an ambiguous library block, an undeclared variable that block has. A **call** error
   (`classifyCall`: argument count, parameter name, argument type, missing input) naming a library function is judged by the library's
   signature (`libraryAllowsCall`). On a declared function only a missing input is dropped, when it has, or may have,

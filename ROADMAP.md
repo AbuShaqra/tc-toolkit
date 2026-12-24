@@ -498,6 +498,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **A name two library lists share** (2026-12-24) - PR [#190](https://github.com/AbuShaqra/tc-toolkit/pull/190) into `dev`: a plain `PI` is checked as Tc2_System's when the other list is a system library's or VisuElemMeter's `CommonConstants`.
 - **Init arguments typed with a library alias** (2026-12-23) - PR [#188](https://github.com/AbuShaqra/tc-toolkit/pull/188) into `dev`: the signature dump written from `.library` archives carries an alias's base type and a constant's literal value, so Build Project checks `FB_Hash_Map(Initial_Bucket_Count := 0)` too. Run Update Library Definitions once more.
 - **Library decoding for Build Project** (2026-12-23) - PR [#187](https://github.com/AbuShaqra/tc-toolkit/pull/187) into `dev`: false errors on correct code from pointer-to-pointer types, defaulted library inputs, a library function named like a built-in one, one function name in two libraries and one name in two library lists; local stubs for OSCAT and Tc3_Mc3PlanarMotion build.
 - **Init arguments of library blocks** (2026-12-23) - PR [#186](https://github.com/AbuShaqra/tc-toolkit/pull/186) into `dev`: Build Project accepts `fb : FB_LibraryBlock(arg := 1)`: the toolkit's signature dump carries `FB_init`, and the message is not shown where `FB_init` cannot be known.
