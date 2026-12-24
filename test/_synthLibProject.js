@@ -320,8 +320,11 @@ function buildSynthLibProject(options = {}) {
         [path.join(projectDir, 'POUs', 'P_Opaque.TcPOU'), pouXml('P_Opaque', opaque.decl, opaque.impl)],
         [path.join(projectDir, 'GVLs', 'GVL_User.TcGVL'), gvlXml('GVL_User', GVL_DECL)]
     ];
+    for (const [name, decl] of Object.entries(options.interfaces || {})) {
+        files.push([path.join(projectDir, 'POUs', `${name}.TcIO`), `<?xml version="1.0" encoding="utf-8"?>\r\n<TcPlcObject Version="1.1.0.1">\r\n  <Itf Name="${name}" Id="{00000000-0000-0000-0000-0000000000c1}">\r\n    <Declaration>${cdata(decl)}</Declaration>\r\n  </Itf>\r\n</TcPlcObject>`]);
+    }
     for (const [file, text] of files) fs.writeFileSync(file, text);
-    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL'], options.references));
+    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL', ...Object.keys(options.interfaces || {}).map(n => `POUs/${n}.TcIO`)], options.references));
     fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), options.tmc ? options.tmc(TMC) : TMC);
     if (options.withDump !== false) {
         fs.writeFileSync(path.join(ws, 'library-signatures.xml'), options.signatures ? options.signatures(SIGNATURES) : SIGNATURES);
@@ -353,7 +356,7 @@ function archiveRecords() {
             pou(block('FB_SynRoot', { implements: ['I_SynNamed'], locals: [row('_synParent', 'I_SynStep')], properties: [{ name: 'SynName', type: 'STRING', get: true, set: false }] })),
             pou(block('FB_SynModule', { extends: 'FB_SynRoot', implements: ['SynMotion.I_SynStep'],
                 inputs: [row('bSynGo', 'BOOL')], constants: [{ ...row('cSynSlots', 'INT', '3'), constant: true }],
-                locals: [row('_synState', 'E_SynPhase'), row('_synSlots', 'ARRAY[0..cSynSlots] OF DINT'), row('_synChild', 'FB_SynSizedPart(nSize := 8)'), row('_synForeign', 'FB_SynNowhere')],
+                locals: [row('_synState', 'E_SynPhase'), row('_synSlots', 'ARRAY[0..cSynSlots] OF DINT'), row('_synChild', 'FB_SynSizedPart(nSize := 8)'), row('_synForeign', 'FB_SynNowhere'), row('_synQualified', 'ARRAY[0..GVL_SynOther.cSynSlots] OF DINT')],
                 methods: [method('SynStep', 'BOOL', [row('nBy', 'DINT', '1')]), method('SynLost', '', [row('stLost', 'ST_SynNowhere')]), method('SynText', 'STRING(cSynSlots)'), method('SynInner', '', [], { visibility: 'PROTECTED' })], actions: ['SynAct'] })),
             pou(block('FB_SynSizedPart', { methods: [method('FB_init', 'BOOL', [row('bInitRetains', 'BOOL'), row('bInCopyCode', 'BOOL'), row('nSize', 'DINT')])], outputs: [row('nSynPart', 'DINT')] })),
             pou(block('FB_SynSecret', {}), { internal: true }),

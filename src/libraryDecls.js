@@ -1253,6 +1253,22 @@ function collectUserBlocks(inputs) {
 }
 
 /**
+ * The interfaces the project itself declares, each with its bases without qualifiers.
+ * @param {Array<{unit: {stText: string}}>} inputs
+ * @returns {Map<string, string[]>} Lower-cased.
+ */
+function collectUserInterfaces(inputs) {
+    const interfaces = new Map();
+    for (const input of inputs || []) {
+        const code = blankCommentsAndStrings(input.unit.stText);
+        for (const m of code.matchAll(/\bINTERFACE\s+(?:(?:PUBLIC|INTERNAL)\s+)*([A-Za-z_]\w*)(?:\s+EXTENDS\s+([A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*))?/gi)) {
+            interfaces.set(m[1].toLowerCase(), String(m[2] || '').split(',').map(b => b.trim().split('.').pop().toLowerCase()).filter(Boolean));
+        }
+    }
+    return interfaces;
+}
+
+/**
  * What is known of the FB_init a declaration of block `owner` passes arguments to, when it is a library's:
  * the block's own, or the first library base's of a project block. A derived block's FB_init repeats its
  * base's inputs in TwinCAT, so a known one is complete, and a project block's own is the one that counts.
@@ -1705,7 +1721,7 @@ function renderDeclaration(d, c) {
         for (const i of required) lines.push(...memberLines(taken, i));
         for (const a of d.actions || []) {
             const key = a.toLowerCase();
-            if (taken.has(key)) continue;
+            if (!writable(a) || taken.has(key)) continue;
             taken.add(key);
             lines.push(`ACTION ${a}`, 'END_ACTION');
         }
@@ -1765,9 +1781,10 @@ function classifyMessage(message) {
     if (m) return { kind: 'internal', name: m[1], owner: m[2] };
     m = /'([^']+)' has no (?:member|method) '([^']+)'/.exec(s);
     if (m) return { kind: 'member', name: m[2], owner: m[1] };
-    m = /^FUNCTION_BLOCK '[^']+' implements '([^']+)' but (?:does not provide (?:method|property) |its property )'([^']+)'/.exec(s)
-        || /^Method '[^']+' of FUNCTION_BLOCK '[^']+' does not match interface '([^']+)'/.exec(s);
-    if (m) return { kind: 'implements', name: m[1] };
+    m = /^FUNCTION_BLOCK '[^']+' implements '(?<itf>[^']+)' but (?:does not provide (?:method|property) |its property )'(?<member>[^']+)'/.exec(s)
+        || /^Method '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' does not match interface '(?<itf>[^']+)'/.exec(s)
+        || /^Property '(?<member>[^']+)' of FUNCTION_BLOCK '[^']+' has type .+, but '(?<itf>[^']+)' declares it /.exec(s);
+    if (m && m.groups) return { kind: 'implements', name: m.groups.member, owner: m.groups.itf };
     m = /: ([A-Za-z_]\w*) does not (?:implement|extend) ([A-Za-z_]\w*)$/.exec(s);
     if (m) return { kind: 'implementer', name: m[2], owner: m[1] };
     m = /^([A-Za-z_]\w*) has no input or output named ([A-Za-z_]\w*)$/.exec(s);
@@ -2004,12 +2021,12 @@ function qualifiedOnlyVariables(knowledge, globalLists) {
  * Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>, qualifiedOnly?: Map<string, {list: string, name: string}>,
  *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>,
- *   lacksMember?: (owner: string, name: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
+ *   lacksMember?: (owner: string, name: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string, member: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
  *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
  *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
  *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
  *   `qualifiedOnly`: see qualifiedOnlyVariables.
- *   `olderInterface`: whether a library interface is the `.tmc`'s, which may be older than the installed library: its members
+ *   `olderInterface`: whether an interface has the member from the `.tmc`'s, which may be older than the installed library: its members
  *   are then not asked of a project block.
  *   `lacksMember`: whether the type may have the member although its declaration, or its library base's, lacks it.
  *   `openAncestry`: whether the type may implement or extend an interface that its declaration does not name.
@@ -2050,8 +2067,8 @@ function createLibraryFilter(o) {
                     drop = !needsList && (bare !== c.name || library(c.name) || isInherited);
                     if (drop && c.kind === 'undefined-type') droppedTypes.add(bare.toLowerCase());
                 }
-                else if (c.kind === 'implements') drop = !!o.olderInterface && o.olderInterface(c.name);
-                else if (c.kind === 'implementer') drop = !!o.openAncestry && o.openAncestry(String(c.owner));
+                else if (c.kind === 'implements') drop = !!o.olderInterface && o.olderInterface(String(c.owner), c.name);
+                else if (c.kind === 'implementer') drop = !!o.openAncestry && !o.userNames.has(c.name.toLowerCase()) && o.openAncestry(String(c.owner));
                 else if (c.kind === 'member' || c.kind === 'internal') {
                     drop = (o.owners.has(String(c.owner).toLowerCase()) && (c.kind === 'internal' || library(c.name))) || (!!o.lacksMember && o.lacksMember(String(c.owner), c.name));
                 }
@@ -2193,6 +2210,7 @@ function prepareLibraryCheck(o) {
         if (!substitutes.has(upper)) substitutes.set(upper, { name: q.name, library: libraryOf(q.namespace) });
     }
     const userBlocks = collectUserBlocks(inputs);
+    const userInterfaces = collectUserInterfaces(inputs);
     const fbInitOf = (/** @type {string} */ owner) => libraryFbInit(owner, { decls: knowledge.decls, knownNames: knowledge.knownNames, userNames, userBlocks, ambiguous });
     const compilerFunctions = readCompilerManifests(o.compilerPath).functions;
     const unitTexts = new Map(inputs.map(i => [i.name, i.unit.stText]));
@@ -2244,25 +2262,44 @@ function prepareLibraryCheck(o) {
     }
     const inherited = (/** @type {string} */ file, /** @type {string} */ name) => (ofFile(inheritedNames, file) || EMPTY_NAMES).has(name.toLowerCase());
     const filterNamespaces = new Set([...(knowledge.namespaces || []), ...(knowledge.virtualNamespaces || [])]);
-    /** Whether an interface has a base that is not declared, itself or through its bases. */
-    const openInterface = (/** @type {RawDecl} */ d, seen = new Set()) => !seen.has(d) && !!seen.add(d) && (d.implementsTypes || []).some(i => {
-        const key = String(stripNamespaces(i, filterNamespaces) || '').toLowerCase();
-        const base = knowledge.decls.get(key);
-        return !base || base.kind !== 'interface' || !set.declared.has(key) || openInterface(base, seen);
-    });
+    const hasMember = (/** @type {RawDecl} */ d, /** @type {string} */ name) => [d.io, d.locals, d.members, d.methods, d.properties]
+        .some(l => (l || []).some((/** @type {{name: string}} */ m) => m.name.toLowerCase() === name.toLowerCase()));
+    /** The library interfaces an interface of the project or of a library is or extends; `open` when a base is not declared. */
+    const libraryInterfaces = (/** @type {string} */ name) => {
+        const found = new Set();
+        const seen = new Set();
+        let open = false;
+        for (const queue = [name.toLowerCase()]; queue.length > 0;) {
+            const key = /** @type {string} */ (queue.pop());
+            if (seen.has(key)) continue;
+            seen.add(key);
+            if (userInterfaces.has(key)) { queue.push(.../** @type {string[]} */ (userInterfaces.get(key))); continue; }
+            const d = userNames.has(key) || !set.declared.has(key) ? undefined : knowledge.decls.get(key);
+            if (!d || d.kind !== 'interface') { open = true; continue; }
+            found.add(d);
+            for (const i of d.implementsTypes || []) queue.push(String(stripNamespaces(i, filterNamespaces) || '').toLowerCase());
+        }
+        return { found: /** @type {RawDecl[]} */ ([...found]), open };
+    };
+    /** Whether an interface that a library type implements or extends is not declared, or has a base that is not. */
+    const openInterface = (/** @type {RawDecl} */ d) => (d.implementsTypes || []).some(i => libraryInterfaces(String(stripNamespaces(i, filterNamespaces) || '')).open);
     /**
      * Whether a type may have a member its declaration lacks: a library block or base that no archive gives (the `.tmc`
      * and the dump may leave members out), an archive's that has the member but could not have it declared, or an
      * interface with an undeclared base.
      */
     const lacksMember = (/** @type {string} */ owner, /** @type {string} */ name) => {
-        const base = libraryBase(owner);
         const known = knowledge.knownNames.has(name.toLowerCase()) && !userNames.has(name.toLowerCase());
+        if (userInterfaces.has(owner.toLowerCase())) {
+            const { found, open } = libraryInterfaces(owner);
+            return open || found.some(d => (d.origin !== 'archive' && known) || hasMember(d, name));
+        }
+        const base = libraryBase(owner);
         const chain = libraryChain(base);
         if (chain.length === 0) return known && !!base && knowledge.knownNames.has(base);
         const last = String(chain[chain.length - 1].extendsType || '');
         return chain.some(d => (d.origin !== 'archive' && known) || (d.kind === 'interface' && openInterface(d))
-            || [d.io, d.locals, d.members, d.methods, d.properties].some(l => (l || []).some((/** @type {{name: string}} */ m) => m.name.toLowerCase() === name.toLowerCase())))
+            || hasMember(d, name))
             || (!!last && known);
     };
     /** Whether a type may implement or extend an interface its declaration does not name: only an archive names all. */
@@ -2272,10 +2309,7 @@ function prepareLibraryCheck(o) {
         if (chain.length === 0) return !!base && knowledge.knownNames.has(base);
         return !!chain[chain.length - 1].extendsType || chain.some(d => d.origin !== 'archive' || openInterface(d));
     };
-    const olderInterface = (/** @type {string} */ name) => {
-        const d = set.owners.has(name.toLowerCase()) ? knowledge.decls.get(name.toLowerCase()) : undefined;
-        return !!d && d.kind === 'interface' && d.origin !== 'archive';
-    };
+    const olderInterface = (/** @type {string} */ name, /** @type {string} */ member) => libraryInterfaces(name).found.some(d => d.origin !== 'archive' && hasMember(d, member));
     const qualifiedOnly = qualifiedOnlyVariables(knowledge, set.globalLists);
     const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited, qualifiedOnly, lacksMember, olderInterface, openAncestry,
         namespaces: filterNamespaces };

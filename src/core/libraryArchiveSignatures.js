@@ -111,12 +111,13 @@ function referencedLibraries(ref, libraries) {
  * @returns {{covered: Array<{ref: any, archive: any}>, missing: Array<any>}}
  */
 function matchLibraryArchives(refs, installedLibraries) {
-    const archives = (installedLibraries || []).filter((m) => m && !m.opaque && /\.library$/i.test(String(m.file || '')));
+    const installed = (installedLibraries || []).filter(Boolean);
+    const readable = (/** @type {any} */ m) => !m.opaque && /\.library$/i.test(String(m.file || ''));
     const covered = [];
     const missing = [];
     for (const ref of refs || []) {
         if (ref.ambiguousOverride) { missing.push(ref); continue; }
-        let candidates = referencedLibraries(ref, archives);
+        let candidates = referencedLibraries(ref, installed).filter(readable);
         if (ref.version && ref.version !== '*') {
             const exact = candidates.filter((m) => String(m.version || '') === ref.version);
             if (!exact.length) { missing.push(ref); continue; }

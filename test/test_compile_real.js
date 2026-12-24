@@ -620,7 +620,8 @@ function assert(cond, msg) {
         const undecided = await libRun(itfVars, 'iSource := fbOther;', { tmc: itfTypes });
         assert(undecided.result.errors === 0, `LIB: whether a .tmc block implements an interface it does not name is not decided (${libErrs(undecided).map(show).join(' | ')})`);
         // The .tmc may be older than the installed library, so a project block is not held to its interface's members
-        const implementing = await runSynth({ tmc: itfTypes, edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', 'FB_UserOwnName IMPLEMENTS I_SynSource'), impl: '' } : x) });
+        const implementing = await runSynth({ tmc: itfTypes, edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', 'FB_UserOwnName IMPLEMENTS I_SynSource'), impl: '' }
+            : name === 'MAIN' ? { decl: x.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\nEND_VAR'), impl: `${x.impl}\r\nfbMine();` } : x) });
         assert(implementing.result.errors === 0, `LIB: a project block that lacks a .tmc interface's member is not an error (${libErrs(implementing).map(show).join(' | ')})`);
 
         // A block's own variables are names in its own blocks only
@@ -639,6 +640,16 @@ function assert(cond, msg) {
         arch = await runSynth(callsOnMain('\tiStep : I_SynStep;', 'iStep.TcSynBaseOnly();'), true, archiveStore());
         assert(arch.result.errors === 0, `LIB: a member of an interface's undeclared base is filtered (${libErrs(arch).map(show).join(' | ')})`);
         reports2(await runSynth(callsOnMain('\tiNamed : I_SynNamed;', 'iNamed.TcSynBaseOnly();'), true, archiveStore()), /has no method 'TCSYNBASEONLY'/i, 'a member an interface with known bases does not have');
+
+        // The project's own interfaces
+        const mine = { interfaces: { I_Mine: 'INTERFACE I_Mine EXTENDS I_SynStep, I_SynLimits' } };
+        arch = await runSynth({ ...mine, ...callsOnMain('\tiMine : I_Mine;', 'iMine.SynStep(nBy := 1);\r\niMine.SynRange();\r\niMine.TcSynBaseOnly();') }, true, archiveStore());
+        assert(arch.result.errors === 0, `LIB: a project interface has the members of its library bases, declared or not (${libErrs(arch).map(show).join(' | ')})`);
+        reports2(await runSynth({ interfaces: { I_Mine: 'INTERFACE I_Mine EXTENDS I_SynNamed' }, ...callsOnMain('\tiMine : I_Mine;', 'iMine.SynRange();') }, true, archiveStore()), /has no method 'SYNRANGE'/i, 'a member none of a project interface\'s bases has');
+        reports2(await runSynth({ interfaces: { I_Mine: 'INTERFACE I_Mine' }, ...callsOnMain('\tiMine : I_Mine;', 'iMine := fbAxis;') }), /^Cannot assign FB_SynAxis to I_Mine/i, 'a library block assigned to an interface of the project');
+        arch = await runSynth({ interfaces: { I_Mine: 'INTERFACE I_Mine EXTENDS I_SynSource' }, tmc: itfTypes, edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', 'FB_UserOwnName IMPLEMENTS I_Mine'), impl: '' }
+            : name === 'MAIN' ? { decl: x.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\nEND_VAR'), impl: `${x.impl}\r\nfbMine();` } : x) });
+        assert(arch.result.errors === 0, `LIB: what a project interface has from a .tmc interface is not asked of a block (${libErrs(arch).map(show).join(' | ')})`);
 
         // A project block may inherit a member that the .tmc and the dump leave out; an archive leaves out only what cannot be declared
         const callsOn = (/** @type {string} */ base, /** @type {string} */ call) => ({ edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', `FB_UserOwnName EXTENDS ${base}`), impl: '' }

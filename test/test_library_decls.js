@@ -1047,7 +1047,9 @@ function inputsOf(project) {
         assert(/METHOD FB_init : BOOL\nVAR_INPUT\n\tbInitRetains : BOOL;\n\tbInCopyCode : BOOL;\n\tnSize : DINT;/.test(w.text), 'ARCHIVE: a block has its FB_init');
         assert(/\{attribute 'qualified_only'\}\nTYPE E_SynPhase :\n\(eSynOff := 0, eSynOn := 1\) INT;/.test(w.text), 'ARCHIVE: an enumeration, with its qualified_only mark');
         assert(/METHOD SynText : STRING\(3\)\n/.test(module), 'ARCHIVE: a result whose length names a constant of the block has its value');
-        assert(/ACTION SynAct\nEND_ACTION/.test(module), 'ARCHIVE: a block has its actions');
+        assert(/ACTION SynAct\nEND_ACTION/.test(module) && know.knownNames.has('synact'), 'ARCHIVE: a block has its actions, and their names are known');
+        const qualified = know.decls.get('fb_synmodule').locals.find((/** @type {any} */ l) => l.name === '_synQualified');
+        assert(/GVL_SynOther\.cSynSlots/.test(qualified.type), `ARCHIVE: a qualified name is not the block's own constant (${qualified.type})`);
         assert(/\(eSynLow := 1, eSynMask := 31\) INT;/.test(write('E_SynBased').text), 'ARCHIVE: a based enumeration value is written as a decimal');
         assert(!/E_SynSums/.test(write('E_SynSums').text) && know.knownNames.has('esynsum'), 'ARCHIVE: an enumeration whose values are not all known is not written');
         const limits = write('I_SynLimits').text;
@@ -1086,6 +1088,14 @@ function inputsOf(project) {
         const compiled = (/** @type {string} */ version) => { const s = archiveStore(); s.installedLibraries.libraries.push({ ...s.installedLibraries.libraries[0], version, file: 'Z:\\syn\\synthetic.compiled-library-v3', opaque: true }); return s; };
         const usesArchive = (/** @type {any} */ s) => ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...s }).decls.has('fb_synmodule');
         assert(!usesArchive(compiled('10.0.0.0')) && usesArchive(compiled('9.0.0.0')), 'ARCHIVE: an archive older than the installed compiled library is not used, a newer one is');
+
+        // A block's actions: the archive's and the .tmc's, but none named like a keyword
+        const acting = archiveRecords();
+        const axisRecord = { name: 'FB_SynAxis', kind: 'FUNCTION_BLOCK', extends: null, implements: [], inputs: [], outputs: [], in_out: [], returns: '', methods: [], properties: [], locals: [], constants: [], actions: ['ActSynNew', 'Return'] };
+        acting.entries.set('FB_SYNAXIS', { name: 'FB_SynAxis', category: 'pou', hidden: false, internal: false, record: axisRecord });
+        const withActions = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...archiveStore(acting) });
+        const axisText = ld.buildDeclarations(withActions, { texts: ['FB_SynAxis'], userNames: new Set(), compilerNames: new Set(), compilerTypes: new Set() }).files.map(f => f.text).join('\n');
+        assert(/ACTION ActSynNew\n/.test(axisText) && /ACTION ActSynHome\n/.test(axisText) && !/ACTION Return/.test(axisText), `ARCHIVE: a block keeps the .tmc's actions, and one named like a keyword is left out (${axisText})`);
 
         // Another library's symbol, and the project's own, stay as they are
         const alien = archiveRecords();
