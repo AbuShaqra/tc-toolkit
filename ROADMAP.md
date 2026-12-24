@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-23 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33 · **Lanes:** 2
+**Last updated:** 2026-12-24 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** R33 · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -109,7 +109,6 @@ for it where a row says so.
 | 29 | R26 | Library definitions in completion and the syntax check (user, 2026-12-12): the libraries a project references complete after their namespace and without it, with members and call parameters, and their names are known to the syntax check, also on a machine without them (from their stub packs; real definitions win, and a stub never causes an error) | R23 | ~0.5 d (my sizing) | — | 2026-12-12 | 2026-12-12 | **Done** 2026-12-12 — PR [#147](https://github.com/AbuShaqra/tc-toolkit/pull/147) |
 | 30 | R27 | The library version a stub pack describes (user, 2026-12-12): each pack in the stub index names the installed library version its declarations were compared with; the PLC Libraries view, the agents' library tools and the test-run notes show it where the project pins another version | R23 | ~0.5 d (my sizing) | — | 2026-12-12 | 2026-12-12 | **Done** 2026-12-12 — PR [#149](https://github.com/AbuShaqra/tc-toolkit/pull/149); shown once stub packs that carry the version are released |
 | 31 | R28 | Installed libraries without a stub pack (user, 2026-12-12): a library installed on the PC, from any vendor, completes and passes the syntax check from TwinCAT's own contents list, with no export, build or stub pack; names only, so parameters still need *Update Library Definitions* or a stub pack | R26 | ~0.5 d (my sizing) | — | 2026-12-12 | 2026-12-12 | **Done** 2026-12-12 — PR [#150](https://github.com/AbuShaqra/tc-toolkit/pull/150) |
-| 10 | S8 | Flip the no-flag default to the strict dialect, in its own release | 0.5 d | ~20 min | 2026-12-01 | 2026-12-01 | **On hold until S12** (user, 2026-11-15): the default moves to `iec-4` once that dialect exists, not to `iec-3`; until then a build with no flag stays as lenient as today. The toolkit passes `--dialect-file`, so it is unaffected |
 | 11 | S9 | Raw memory layout in the runtime: a variable is just its value, STRING a NUL-terminated `char[N+1]`, forcing in a bounded table | 4 d (3–5) | ~2.5 h | 2026-11-10 | 2026-11-10 | **Done** 2026-11-10 — fork #58–#64, release F |
 | 12 | S10 | Vendor types and forms for the `twincat3` and `codesys3` profiles | 3 d | ~1.5 h | 2026-11-12 | 2026-11-13 | **Done** 2026-11-13 — fork #144–#148, #154–#155, release M |
 | 13 | S12 | A new built-in `iec-4` dialect (IEC 61131-3 Ed. 4, 2025): properties with `PROPERTY_GET`/`PROPERTY_SET` (default PROTECTED), `USTRING`/`UCHAR` (UTF-8) with `LEN_MAX`/`LEN_CODE_UNIT`, `${…}` character codes, string/byte-array conversions, new and changed conversions, `ASSERT`, mutexes and semaphores; IL, octal literals and untyped TRUNC removed, BCD deprecated; also decides C6 (override without `OVERRIDE`, from S7) | 9 d | ~5 h | 2026-11-24 | 2026-11-28 | **Waiting for the standard text** (user will send the full Ed. 4 document; the list so far is from a published comparison that calls itself a selection). Decided 2026-11-15: after S7, does not hold the Marketplace release |
@@ -367,7 +366,7 @@ vendor-neutral features that no profile enables by default (`self_caret`, `prope
 11 d) → 7 chained comparisons → 8 postfix enum base → 9 named global lists → 10 struct inheritance → 11–12
 UNION → 13 FB_init (the sample compiles with no workarounds).
 
-**After S2** the fork lane runs S3a–S8 (rows above). S3a comes before the toolkit's R3.2, because it removes errors
+**After S2** the fork lane runs S3a–S7 (rows above). S3a comes before the toolkit's R3.2, because it removes errors
 the compiler puts on correct code. **Not estimable yet:** a strict-mode policy for vendor profiles (a decision
 first), an Ed. 4 profile (needs a full Ed. 4 read), the rest of the vendor-feature catalogue (explicitly not a plan).
 

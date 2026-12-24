@@ -147,7 +147,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       <div class="eyebrow">VS Code extension · twincat-plc-toolkit</div>
       <h1>TC Toolkit Roadmap</h1>
       <div class="meta">
-        <span>Updated <b>2026-12-23</b></span>
+        <span>Updated <b>2026-12-24</b></span>
         <span>Release <b>v0.13.0</b></span>
         <span>Re-measured <b>Nov 11</b></span>
         <span>Next <b>R33</b></span>
@@ -434,7 +434,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <div class="block wide settled"><h4>v0.13.0 released · Dec 2</h4><p>On GitHub with its VSIX (<a href="https://github.com/AbuShaqra/tc-toolkit/releases/tag/v0.13.0">release</a>; dev → main PR #65): the MCP server (R16), XAE confirmation in your VS Code window (R17) and the compiler pinned at fork <code>0ca7eec</code>. Your call (Dec 2): Open VSX is set aside. With your <code>VSCE_PAT</code> secret added, <i>Publish</i> put 0.12.0 on the VS Code Marketplace (13:08 UTC); future releases publish there by themselves.</p></div>
         <div class="block wide settled"><h4>On the VS Code Marketplace · Nov 17</h4><p>TC Toolkit 0.11.0 is live on the <a href="https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit">VS Code Marketplace</a> (you uploaded it, 15:25 UTC). v0.11.1 is released on GitHub (Nov 17, 16:32 UTC); its publish jobs skipped both marketplaces because the tokens are not set yet. Still open: 0.11.1 on the Marketplace (fixed README images, licence) and on Open VSX — add the secrets and run <i>Publish</i> with tag <code>v0.11.1</code>, or upload the VSIX by hand.</p></div>
         <div class="block wide settled"><h4>Our part merged · Nov 17</h4><p>Marketplace fields, packaging with the licence, and a Publish workflow for the VS Code Marketplace and Open VSX are on <code>main</code> as version 0.11.1 (PRs #48, #49). Your steps: add the <code>VSCE_PAT</code> and <code>OVSX_PAT</code> secrets, claim the Open VSX namespace <code>a-abushaqra</code>, then run <i>Release</i> on <code>main</code>.</p></div>
-        <div class="block wide"><h4>When</h4><p>Last, after the toolkit's items and the fork lane (your call, Nov 10). The toolkit lane is done, and so are S6 and S7; S12 does not hold publishing (your call, Nov 15) and S8 waits on S12; S13 does not hold it either. Planned for today, Nov 17 (your call).</p></div>
+        <div class="block wide"><h4>When</h4><p>Last, after the toolkit's items and the fork lane (your call, Nov 10). The toolkit lane is done, and so are S6 and S7; S12 does not hold publishing (your call, Nov 15); S13 does not hold it either. Planned for today, Nov 17 (your call).</p></div>
         <div class="block"><h4>Goal</h4><p>Install the extension straight from the Marketplace, and from Open VSX for VSCodium and Cursor (your ask, Nov 9).</p></div>
         <div class="block"><h4>Your part, about 15 minutes</h4><p>Done Nov 9: accounts on both marketplaces, publisher ID <code>a-abushaqra</code>. Still to do: upload each release VSIX by hand, or add a Marketplace token as the repo secret <code>VSCE_PAT</code> (and <code>OVSX_PAT</code> for Open VSX) so releases publish themselves.</p></div>
         <div class="block wide"><h4>Licence</h4><p>Switched to AGPL-3.0-or-later on Nov 9 (your call). The first marketplace release is the first under it; versions up to 0.10.1 stay MIT.</p></div>
@@ -500,7 +500,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
         <div class="block wide"><h4>Progress</h4><p>Merged Nov 9: step 1, real positions for lexer errors and <code>--check --json</code> (fork PR #5), step 1b, the profile renamed <code>iec-3</code> (fork PR #6); and step 2, pragmas skipped with a warning and conditional pragmas refused (fork PR #7); step 3, <code>SUPER.</code> accepted and <code>THIS^</code> behind <code>self_caret</code> (fork PR #8); step 4, method calls through a member chain (fork PR #9); step 5, interface-typed variables (fork PR #10); step 6, interface properties behind <code>property</code> (fork PR #11), which is release B; step 7, chained comparisons with the Annex A grouping (fork PR #12); step 8, the enum base type after the list behind <code>postfix_enum_base</code> (fork PR #13); step 9, globals qualified by their list name behind <code>named_global_lists</code> (fork PR #14); step 10, STRUCT inheritance behind <code>struct_extends</code> (fork PR #15); step 11, UNION parsed and analysed behind <code>union</code> (fork PR #16); step 12, UNION compiled to C++ as a byte overlay (fork PR #17). step 13, FB init arguments and FB_init at start-up behind <code>fb_init</code> (fork PR #18), which closes the 13 steps. Folded-in items: <code>REFERENCE TO</code> inputs bound at the call (fork PR #19), typed <code>TRUNC</code> (#20), <code>trunc_dint</code> (#21), <code>interface_zero</code> (#22) and programs reached by name from other POUs (#23) and FB <code>VAR_IN_OUT</code> by reference (#24, <code>b286bc2</code>) merged, which closed S2 at 23:17 UTC Nov 9.</p></div>
         <div class="block wide"><h4>Plan, decided Nov 9</h4><p>The spike, a first design and your compiler findings were merged and checked against the IEC 61131-3 Ed. 3 text, by clause number only. All 13 steps plus a small step 1b, one pull request each into the fork's <code>development</code>. <code>iec</code> means Ed. 3, and the built-in profile is renamed <code>iec-3</code> with no alias, so <code>iec-4</code> can be added later; standard forms are always on, and vendor forms sit behind new neutral features that no profile enables by default. Chained comparisons follow Annex A. The plan is finished; it is in the git history.</p></div>
         <div class="block"><h4>Order</h4><ol><li>Lexer positions and <code>--check --json</code>, then 1b: the profile id <code>iec-3</code></li><li>Pragmas (the toolkit's check can start here)</li><li><code>SUPER.</code> and the caret self form</li><li>Method calls through a member chain</li><li>Interface variables</li><li>Interface properties (standard gaps closed, 11 days)</li><li>Chained comparisons</li><li>Enum base after the list</li><li>Named global lists</li><li>Struct inheritance</li><li>UNION (two steps)</li><li>FB init arguments (the sample compiles with no workarounds)</li></ol></div>
-        <div class="block"><h4>After S2</h4><p>S3a to S8 below. S3a goes before the toolkit's check (R3.2). Not estimable yet: a strict-mode policy for vendor profiles, an Ed. 4 profile, and the rest of the vendor-feature catalogue.</p></div>
+        <div class="block"><h4>After S2</h4><p>S3a to S7 below. S3a goes before the toolkit's check (R3.2). Not estimable yet: a strict-mode policy for vendor profiles, an Ed. 4 profile, and the rest of the vendor-feature catalogue.</p></div>
       </div>
     </details>
 
@@ -1115,18 +1115,6 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       </div>
     </details>
 
-    <details class="card" id="s8">
-      <summary>
-        <div class="card-top"><span>#10</span><span class="id">S8</span><span class="pill wait">On hold until iec-4</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Make the strict dialect the default, in its own release</div>
-        <div class="card-foot"><span>0.5 d → ~20 min</span><span>after S12</span></div>
-      </summary>
-      <div class="body">
-        <div class="block wide"><h4>Scope</h4><p>Flip the no-flag default to the strict dialect, in a release of its own with a note.</p></div>
-        <div class="block wide settled"><h4>Decided Nov 15 (your call)</h4><p>On hold until the <code>iec-4</code> dialect (S12) exists, then the default moves to <code>iec-4</code> instead of <code>iec-3</code>. Until then a build with no dialect flag stays as lenient as today; the toolkit always passes its TwinCAT profile, so it is not affected either way.</p></div>
-      </div>
-    </details>
-
     <details class="card" id="s9">
       <summary>
         <div class="card-top"><span>#11</span><span class="id">S9</span><span class="pill done">Done · Nov 10</span><span class="chev" aria-hidden="true">›</span></div>
@@ -1168,7 +1156,7 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
       </summary>
       <div class="body">
         <div class="block wide"><h4>Scope</h4><p>A built-in <code>iec-4</code> profile next to <code>iec-3</code>, following the Ed. 4 changes: properties with <code>PROPERTY_GET</code>/<code>PROPERTY_SET</code> (default PROTECTED), UTF-8 strings <code>USTRING</code>/<code>UCHAR</code> with <code>LEN_MAX</code> and <code>LEN_CODE_UNIT</code>, <code>${…}</code> character codes, string/byte-array conversions, the new and changed conversions, <code>ASSERT</code>, mutexes and semaphores; IL, octal literals and untyped TRUNC removed, BCD deprecated. Also decides, from the standard text, whether an override without <code>OVERRIDE</code> is refused (moved from S7).</p></div>
-        <div class="block wide settled"><h4>Decided Nov 15 (your calls)</h4><p>Added to the fork lane after S7. It does not hold the Marketplace release; it ships in a later extension release. Work starts once you send the full Ed. 4 text: the list so far comes from a published comparison, which says it is a selection. Once it is done, S8 makes it the default.</p></div>
+        <div class="block wide settled"><h4>Decided Nov 15 (your calls)</h4><p>Added to the fork lane after S7. It does not hold the Marketplace release; it ships in a later extension release. Work starts once you send the full Ed. 4 text: the list so far comes from a published comparison, which says it is a selection. The default without a dialect flag stays as it is (your call, Dec 24).</p></div>
         <div class="block wide"><h4>How it was estimated</h4><p>My sizing from the change list, not measured; UTF-8 strings and the synchronisation primitives are most of it.</p></div>
       </div>
     </details>
@@ -1415,7 +1403,6 @@ var PLAN = [
   { lane: 'STruC++ fork',   num: 23, id: 'S20', card: 's20', name: "Review follow-ups", est: '~2–3 d → ~7.5 d, 106 items', start: '2026-12-08', end: '2026-12-10', status: 'done', actualStart: '2026-12-05T11:15:00Z', actualEnd: '2026-12-12T12:20:30Z' },
   { lane: 'STruC++ fork',   num: 32, id: 'S21', card: 's21', name: "S20's follow-ups", est: '38 items → ~6–10 d', start: '2026-12-12', end: '2026-12-21', status: 'done', actualStart: '2026-12-12T12:20:30Z', actualEnd: '2026-12-19T18:08:20Z' },
   { lane: 'STruC++ fork',   num: 33, id: 'S22', card: 's22', name: 'Sample-project follow-ups', est: '6 items', start: '2026-12-19', end: '2026-12-20', status: 'done', actualStart: '2026-12-19T18:09:03Z', actualEnd: '2026-12-20T01:28:01Z' },
-  { lane: 'STruC++ fork',   num: 10, id: 'S8',   card: 's8',   name: 'Default → iec-4 (on hold)', est: '0.5 d → ~20 min', start: '2026-12-01', end: '2026-12-01', days: 0.2, offset: 0.5 },
   { lane: 'STruC++ fork',   num: 11, id: 'S9',   card: 's9',   name: 'Raw memory layout',      est: '4 d → ~2.5 h',  start: '2026-11-10', end: '2026-11-10', days: 1.0, offset: 0, status: 'done', actualStart: '2026-11-10T09:40:00Z', actualEnd: '2026-11-10T12:07:39Z' },
   { lane: 'STruC++ fork',   num: 12, id: 'S10', card: 's10',  name: 'Vendor types + forms',           est: '3 d → ~1.5 h', start: '2026-11-12', end: '2026-11-13', status: 'done', actualStart: '2026-11-12T17:10:00Z', actualEnd: '2026-11-13T13:53:07Z' },
   { lane: 'STruC++ fork',   num: 13, id: 'S12', card: 's12',  name: 'iec-4 dialect',          est: '9 d → ~5 h',   start: '2026-11-24', end: '2026-11-28' },

@@ -238,6 +238,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   Disable removes a legacy `.gitattributes` block only when the old `originalEol` key is set. Older
   object-extension lists outside R19 (`codeIdentity`, `xaeErrorPlacement`, `customEditorProvider`) differ on
   purpose and stay.
+- **Fork follow-ups cleaned up (user, 2026-12-24):** [docs/fork-followups.md](docs/fork-followups.md) is now one ordered list of
+  153 open items; work from the top. The sections "S13"–"S22" named below and in the roadmap are in the git history
+  (`git show 6744ceb:docs/fork-followups.md`). S8 is dropped: the lenient default without a dialect flag stays.
 - **R20 / S20 / S21 (user, 2026-12-05; S20 done 2026-12-12: items 1–106 merged as fork #267–#461 (`272838ee`; 77, 90 and 91 fix the user's VAR_IN_OUT METHOD, library MOCK and library-clash reports; the toolkit re-pinned early on 2026-12-12 and does so again once the queue empties, user); S21 (user, 2026-12-12) holds the open items 107–135, numbers kept, and 136–144 found since, 122, 107, 141, 135, 136, 138 and 143 merged as fork #463–#467, 144 next; order in fork-followups "S21" (122: a regression this toolkit's session found; 135: a second one; 123–134: leftovers planned 2026-12-12; 131 needs the user's decision); 79–84 are the known gaps, scheduled by the user 2026-12-07):** the review of #67–#74, the direct `dev` pushes and fork #247–#265.
   Toolkit items are ROADMAP R20; fork items are [docs/fork-followups.md](docs/fork-followups.md) "S20". **Decided
   (user, 2026-12-05): new commands use `tcToolkit.*`**; existing `twincat.*` ids stay (CLAUDE.md). **Done
