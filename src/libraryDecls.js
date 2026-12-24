@@ -1007,6 +1007,8 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
     const fromArchive = [...decls.values()].filter(d => d.origin === 'archive');
     /** @type {Set<string>} what no source but the packs has */
     const packOnly = new Set();
+    /** @type {Map<string, Set<string>>} `list.constant` → each type and value the packs give it */
+    const given = new Map();
     for (const pack of packs) {
         if (fromArchive.some(d => same(d.library, pack.library))) continue;
         for (const d of packDeclarations(pack.records, pack)) {
@@ -1023,13 +1025,16 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
                 if ((d.kind === 'fb' || d.kind === 'function') && d.topLevel) callables.set(key, [...(callables.get(key) || []), d]);
             }
             if (!had) { decls.set(key, d); continue; }
+            if (d.kind === 'gvl') {
+                for (const m of d.members || []) if (m.constant) given.set(`${key}.${m.name.toLowerCase()}`, (given.get(`${key}.${m.name.toLowerCase()}`) || new Set()).add(JSON.stringify([m.type.toLowerCase(), m.value || ''])));
+            }
             const own = same(had.library, pack.library) || same(had.namespace, pack.namespace);
             if (had.kind !== d.kind || had.origin === 'archive') continue;
             if (d.kind === 'gvl') {
                 const values = new Map((d.members || []).map(m => [m.name.toLowerCase(), m]));
                 for (const m of own ? had.members || [] : []) {
-                    const given = values.get(m.name.toLowerCase());
-                    if (given && given.constant && !m.value) Object.assign(m, { constant: true, value: given.value });
+                    const of = values.get(m.name.toLowerCase());
+                    if (of && of.constant && !m.value) Object.assign(m, { constant: true, value: of.value });
                 }
                 mergeLists(had, d, !own);
                 if (d.topLevel) had.topLevel = true;
@@ -1040,6 +1045,16 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
                 had.properties = [...(had.properties || []), ...lacking(d.properties)];
             }
         }
+    }
+    // The other sources put the lists of one name (`Global_Variables`) of several libraries together, under one
+    // library's name: there a constant takes the value all packs that have it agree on
+    for (const [key, all] of given) {
+        const dot = key.indexOf('.');
+        const had = decls.get(key.slice(0, dot));
+        const m = had && had.kind === 'gvl' && had.origin !== 'archive' ? (had.members || []).find(x => x.name.toLowerCase() === key.slice(dot + 1)) : undefined;
+        if (!m || m.value || all.size !== 1) continue;
+        const [type, value] = JSON.parse([...all][0]);
+        if (value && type === m.type.toLowerCase()) Object.assign(m, { constant: true, value });
     }
 }
 
@@ -1726,9 +1741,18 @@ function buildDeclarations(knowledge, o) {
     /** @type {string[]} */
     const texts = [];
     const shadowed = shadowedListMembers([...included].map(key => /** @type {RawDecl} */ (declOf(key))).filter(d => d && d.kind === 'gvl'));
+    /** The library interfaces a block or interface of the project has, with their bases. */
+    const implemented = new Set();
+    const asked = o.texts.flatMap(text => [...String(text).matchAll(/\b(?:IMPLEMENTS|EXTENDS)\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gi)].flatMap(m => m[1].split(',')));
+    while (asked.length > 0) {
+        const key = String(/** @type {string} */ (asked.pop()).trim().split('.').pop()).toLowerCase();
+        const d = implemented.has(key) ? undefined : declOf(key);
+        implemented.add(key);
+        if (d) asked.push(...(d.implementsTypes || []), ...(d.extendsType ? [d.extendsType] : []));
+    }
     for (const key of [...included].sort()) {
         const d = /** @type {RawDecl} */ (declOf(key));
-        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames, shadowed: shadowed.get(key) });
+        const text = renderDeclaration(d, { typeOk, typeText, initialValue, ns, decls: knowledge.decls, included, userNames: o.userNames, shadowed: shadowed.get(key), implemented });
         if (!text) { included.delete(key); counts.unresolved++; continue; }
         if (d.kind === 'gvl') files.push({ name: `lib-${files.length + 1}.st`, text, globalListName: d.name });
         else texts.push(text);
@@ -1750,8 +1774,9 @@ function buildDeclarations(knowledge, o) {
  * @param {RawDecl} d
  * @param {{typeOk: (t: string, at?: 'text'|'base'|'result'|'property') => boolean, typeText: (t: string, at?: 'text'|'base'|'result'|'property') => string,
  *   initialValue: (m: RawMember, structMember: boolean) => string, ns: Set<string>, decls: Map<string, RawDecl>,
- *   included: Set<string>, userNames?: Set<string>, shadowed?: Set<string>}} c `userNames`: a global the project declares
- *   itself is left out of a library list (a plain use would otherwise be ambiguous). `shadowed`: the list's
+ *   included: Set<string>, userNames?: Set<string>, shadowed?: Set<string>, implemented?: Set<string>}} c `userNames`: a global the project declares
+ *   itself is left out of a library list (a plain use would otherwise be ambiguous). `implemented`: the library interfaces
+ *   a project block has; a method with an in-out that may be CONSTANT is left out there. `shadowed`: the list's
  *   variables another list declares in its place (shadowedListMembers).
  * @returns {string} '' when nothing writable is left.
  */
@@ -1797,7 +1822,7 @@ function renderDeclaration(d, c) {
         for (const m of of.methods || []) {
             const key = m.name.toLowerCase();
             if (!writable(m.name) || taken.has(key) || changed(m.returnType || '', ...m.params.map(p => p.type))) continue;
-            if (of.kind === 'interface' && m.params.some(p => p.anyConstant)) continue;
+            if (of.kind === 'interface' && c.implemented && c.implemented.has(of.name.toLowerCase()) && m.params.some(p => p.anyConstant)) continue;
             // FB_init is written with the inputs whose types resolve: its arguments are named, so one left
             // out shifts nothing, and the filter drops the error on it (libraryFbInit).
             const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
@@ -2637,6 +2662,7 @@ module.exports = {
     isConversionName,
     readType,
     parseTmcDeclarations,
+    applyPackDeclarations,
     gatherLibraryKnowledge,
     collectUserNames,
     blankCommentsAndStrings,

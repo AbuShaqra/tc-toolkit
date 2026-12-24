@@ -914,7 +914,11 @@ function inputsOf(project) {
         assert(WANT.test(text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })) && WANT.test(text2({ kind: 'fb', name: 'FB_SynMixed', io: [], methods: [{ name: 'M', returnType: 'BOOL', params: mixed }] })),
             `IN_OUT: parameters keep the source's order; an in-out that may be a constant one takes a literal (${text2({ kind: 'function', name: 'F_SynMixed', returnType: 'BOOL', io: mixed })})`);
         assert(/VAR_IN_OUT\n\tmember : INT;/.test(text2({ kind: 'fb', name: 'FB_SynOwn', io: [mixed[1]], methods: [] })), 'IN_OUT: a block\'s own stays one a derived block may write to');
-        const itf = text2({ kind: 'interface', name: 'I_SynMixed', methods: [{ name: 'M', returnType: 'BOOL', params: mixed }, { name: 'N', returnType: 'BOOL', params: [q('b', 'VAR_IN_OUT', { constant: true })] }] });
+        const I_MIXED = /** @type {any} */ ({ kind: 'interface', name: 'I_SynMixed', methods: [{ name: 'M', returnType: 'BOOL', params: mixed }, { name: 'N', returnType: 'BOOL', params: [q('b', 'VAR_IN_OUT', { constant: true })] }] });
+        assert(WANT.test(text2(I_MIXED)), 'IN_OUT: an interface the project only calls takes a literal too');
+        const asked = (/** @type {string} */ unit) => ld.buildDeclarations({ ...knowledge, decls: new Map(/** @type {any} */ ([['i_synmixed', { ...I_MIXED, origin: 'tmc', topLevel: true }], ['i_synmore', { kind: 'interface', name: 'I_SynMore', origin: 'tmc', topLevel: true, methods: [], implementsTypes: ['I_SynMixed'] }]])) }, { texts: [unit], userNames: new Set(), compilerNames: new Set() }).files.map((/** @type {any} */ x) => x.text).join('');
+        const itf = asked('FUNCTION_BLOCK FB_Mine EXTENDS FB_Other IMPLEMENTS I_Else, SynMotion.I_SynMixed');
+        assert(!/METHOD M\b/.test(asked('FUNCTION_BLOCK FB_Mine IMPLEMENTS I_SynMore')) && !/METHOD M\b/.test(asked('INTERFACE I_Mine EXTENDS I_SynMixed')), 'IN_OUT: so through an interface that extends it');
         assert(!/METHOD M\b/.test(itf) && /METHOD N : BOOL\nVAR_IN_OUT CONSTANT/.test(itf), `IN_OUT: an interface does not ask a block for a constness that is not known (${itf})`);
         assert(/VAR_IN_OUT\n\ta : INT;\nEND_VAR\nVAR_IN_OUT CONSTANT\n\tb : INT;\n\tc : INT;\nEND_VAR\nVAR_IN_OUT\n\td : INT;\nEND_VAR/.test(out), `IN_OUT: a constant one is marked, and the order stays (${out})`);
     }
@@ -977,6 +981,20 @@ function inputsOf(project) {
         assert(/cSynMax : DINT := 15;/.test(list) && /cSynLater : DINT := 7;/.test(list), 'PACK: a known constant keeps its value; the list gains the ones it lacks');
         assert(/cSynInGvl : DINT := 5;/.test(use('cSynInGvl')) && /cSynInTyped : DINT := 6;/.test(use('cSynInTyped')) && /TYPE GVL_SynTyped/.test(use('x : GVL_SynTyped;')),
             'PACK: a list named like a type keeps its variables, and the type stays');
+        // Other sources put the lists of one name of several libraries together, under one library's name
+        {
+            const { packRecords } = require('../src/core/stubPackDecls');
+            const packOf = (/** @type {string} */ library, /** @type {string} */ value) => ({ library, namespace: library, referenced: true,
+                records: packRecords(`(* Global list: Global_Shared *)\nVAR_GLOBAL CONSTANT\n    cShared : UINT := ${value};\n    cOther : DINT := 3;\nEND_VAR\n`, library + '_Globals') });
+            const valueWith = (/** @type {any[]} */ packs) => {
+                const decls = new Map([['global_shared', { kind: 'gvl', name: 'Global_Shared', origin: 'tmc', topLevel: true, library: 'SynElse', namespace: 'SynElse', members: [
+                    { name: 'cShared', type: 'UINT', value: '', constant: true }, { name: 'cOther', type: 'STRING', value: '', constant: true }] }]]);
+                ld.applyPackDeclarations(packs, /** @type {any} */ (decls), new Set(), new Map());
+                return /** @type {any} */ (decls.get('global_shared')).members.map((/** @type {any} */ m) => m.value).join('|');
+            };
+            assert(valueWith([packOf('SynA', '65535')]) === '65535|', `PACK: a constant of a list several libraries share gets its value, one of another type does not (${valueWith([packOf('SynA', '65535')])})`);
+            assert(valueWith([packOf('SynA', '65535'), packOf('SynB', '7')]) === '|', 'PACK: not when the packs give different values');
+        }
         // What a pack leaves out is no proof that the library does not have it
         const packCheck = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs, compilerPath: BUNDLED, stubCacheDir: cache, knowledge: undefined });
         // The packs write every in-out parameter without CONSTANT, also those that take a literal
