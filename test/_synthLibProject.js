@@ -348,16 +348,19 @@ function archiveRecords() {
     return {
         entries: new Map([
             itf('I_SynNamed', null, [], [{ name: 'SynName', type: 'STRING', get: true, set: false }]),
+            itf('I_SynLimits', null, [method('SynPlain', 'DINT'), method('SynRange', 'INT (0..5)'), method('SynPoint', 'BOOL', [row('p', 'POINTER TO INT (0..5)')])], [{ name: 'SynPart', type: 'INT (0..5)', get: true, set: false }]),
             itf('I_SynStep', 'I_SynNamed, __System.IQueryInterface', [method('SynStep', 'BOOL', [row('nBy', 'DINT')])]),
             pou(block('FB_SynRoot', { implements: ['I_SynNamed'], locals: [row('_synParent', 'I_SynStep')], properties: [{ name: 'SynName', type: 'STRING', get: true, set: false }] })),
             pou(block('FB_SynModule', { extends: 'FB_SynRoot', implements: ['SynMotion.I_SynStep'],
                 inputs: [row('bSynGo', 'BOOL')], constants: [{ ...row('cSynSlots', 'INT', '3'), constant: true }],
                 locals: [row('_synState', 'E_SynPhase'), row('_synSlots', 'ARRAY[0..cSynSlots] OF DINT'), row('_synChild', 'FB_SynSizedPart(nSize := 8)'), row('_synForeign', 'FB_SynNowhere')],
-                methods: [method('SynStep', 'BOOL', [row('nBy', 'DINT', '1')]), method('SynLost', '', [row('stLost', 'ST_SynNowhere')]), method('SynInner', '', [], { visibility: 'PROTECTED' })] })),
+                methods: [method('SynStep', 'BOOL', [row('nBy', 'DINT', '1')]), method('SynLost', '', [row('stLost', 'ST_SynNowhere')]), method('SynText', 'STRING(cSynSlots)'), method('SynInner', '', [], { visibility: 'PROTECTED' })], actions: ['SynAct'] })),
             pou(block('FB_SynSizedPart', { methods: [method('FB_init', 'BOOL', [row('bInitRetains', 'BOOL'), row('bInCopyCode', 'BOOL'), row('nSize', 'DINT')])], outputs: [row('nSynPart', 'DINT')] })),
             pou(block('FB_SynSecret', {}), { internal: true }),
             pou({ ...block('F_SynTwice', { inputs: [row('nIn', 'DINT')], returns: 'DINT' }), kind: 'FUNCTION' }),
             type({ name: 'E_SynPhase', kind: 'enum', base: 'INT', values: [{ name: 'eSynOff', value: '0' }, { name: 'eSynOn', value: '1' }] }, { qualified_only: true }),
+            type({ name: 'E_SynBased', kind: 'enum', base: 'INT', values: [{ name: 'eSynLow', value: '1' }, { name: 'eSynMask', value: '16#1_F' }] }),
+            type({ name: 'E_SynSums', kind: 'enum', base: 'INT', values: [{ name: 'eSynSum', value: 'cSynLimit + 1' }, { name: 'eSynAfter', value: '1' }] }),
             type({ name: 'U_SynRaw', kind: 'union', fields: [row('nRaw', 'DWORD'), row('aRaw', 'ARRAY[0..3] OF BYTE')] }),
             type({ name: 'T_SynTag', kind: 'alias', base: 'STRING(12)' }),
             type({ name: 'ST_SynLostBase', kind: 'struct', fields: [row('stLost', 'ST_SynNowhere')] }),
@@ -374,7 +377,7 @@ function archiveRecords() {
 /** The installed store's entry of that archive, and a reader that gives its records. */
 const archiveStore = (records = archiveRecords()) => ({
     installedLibraries: { namespaces: ['SynMotion'], titles: ['Synthetic Motion Library'], unknown: false, partial: false,
-        archives: [{ title: 'Synthetic Motion Library', namespace: 'SynMotion', placeholder: '', company: 'Synthetic Co', version: '9.9.9.9', file: 'Z:\\syn\\synthetic.library', opaque: false }] },
+        libraries: [{ title: 'Synthetic Motion Library', namespace: 'SynMotion', placeholder: '', company: 'Synthetic Co', version: '9.9.9.9', file: 'Z:\\syn\\synthetic.library', opaque: false }] },
     readArchiveRecords: () => records
 });
 

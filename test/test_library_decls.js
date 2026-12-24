@@ -30,7 +30,7 @@ const cc = require('../src/compileCheck');
 const { parseTwinCatXml } = require('../src/xmlParser');
 const { parseLibrarySignaturesXml } = require('../src/lsp/librarySignatures');
 const { createFakeSpawn } = require('./_fakeChild');
-const { archiveStore, buildSynthLibProject, withFbInit, TMC, SIGNATURES, LEAK_MARKER } = require('./_synthLibProject');
+const { archiveRecords, archiveStore, buildSynthLibProject, withFbInit, TMC, SIGNATURES, LEAK_MARKER } = require('./_synthLibProject');
 
 let errors = 0;
 function assert(cond, msg) {
@@ -997,6 +997,33 @@ function inputsOf(project) {
     }
 
     // ── A library installed as a `.library` archive is declared from the archive ─────────────────────
+    // ── Interfaces of a `.tmc`, and names the compiler refuses ─────────────────────────────────────
+    {
+        const m = (/** @type {string} */ name, type = 'BOOL', param = '') => `<Method><Name>${name}</Name><ReturnType>${type}</ReturnType>${param ? `<Parameter><Name>${param}</Name><Type>DINT</Type><BitSize>32</BitSize></Parameter>` : ''}</Method>`;
+        const type = (/** @type {string} */ name, /** @type {string} */ body) => `<DataType><Name Namespace="SynMotion">${name}</Name><BitSize>64</BitSize>${body}</DataType>`;
+        const field = (/** @type {string} */ name) => `<SubItem><Name>${name}</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>`;
+        const w = buildSynthLibProject({ tmc: (/** @type {string} */ xml) => xml.replace('</DataTypes>',
+            type('I_SynSource', '<ExtendsType GUID="{18071995-0000-0000-0000-000000000018}">PVOID</ExtendsType>' + m('SynOpen', 'BOOL', 'nMode') + m('__getnSynDepth', 'DINT') + m('__setnSynDepth', 'BOOL', 'nSynDepth'))
+            + type('I_SynDeep', '<ExtendsType Namespace="SynMotion">I_SynSource</ExtendsType>' + m('SynDive'))
+            + type('FB_SynSource', '<Implements Namespace="SynMotion">I_SynDeep</Implements>' + m('SynDive') + m('__getnSynDepth', 'DINT') + '<Properties><Property><Name>PouType</Name></Property></Properties>')
+            + type('ST_SynWords', field('nPlain') + field('Protected'))
+            + type('ST_SynWordOnly', field('Private'))
+            + type('ST_SynWordChild', '<ExtendsType Namespace="SynMotion">ST_SynWordOnly</ExtendsType>' + field('nMore'))
+            + '</DataTypes>') });
+        try {
+            const kn = ld.gatherLibraryKnowledge({ projectDir: w.projectDir, roots: [w.ws] });
+            const written = ld.buildDeclarations(kn, { texts: ['FB_SynSource ST_SynWords ST_SynWordChild'], userNames: new Set(), compilerNames: new Set(), compilerTypes: new Set() }).files.map(f => f.text).join('\n');
+            assert(/INTERFACE I_SynSource\nMETHOD SynOpen : BOOL\nVAR_INPUT\n\tnMode : DINT;\nEND_VAR\nEND_METHOD\nPROPERTY nSynDepth : DINT\nGET\nEND_GET\nSET\nEND_SET\nEND_PROPERTY\nEND_INTERFACE/.test(written), `TMC: a type with the base PVOID is an interface (${written})`);
+            assert(/INTERFACE I_SynDeep EXTENDS I_SynSource\nMETHOD SynDive : BOOL\nEND_METHOD\nEND_INTERFACE/.test(written), 'TMC: a type whose base is an interface is one');
+            const source = (/FUNCTION_BLOCK FB_SynSource[\s\S]*?END_FUNCTION_BLOCK/.exec(written) || [''])[0];
+            assert(/^FUNCTION_BLOCK FB_SynSource IMPLEMENTS I_SynDeep\n/.test(source), `TMC: a block has its interfaces (${source})`);
+            assert(/METHOD SynOpen : BOOL/.test(source) && (source.match(/METHOD SynDive/g) || []).length === 1, 'TMC: a block has the interface members its own entry leaves out');
+            assert(/PROPERTY nSynDepth : DINT\nGET\nEND_GET\nSET\nEND_SET\nEND_PROPERTY/.test(source), 'TMC: a property has the accessors its interface has');
+            assert(!/PVOID/.test(written), 'TMC: nothing extends PVOID');
+            assert(/TYPE ST_SynWords :\nSTRUCT\n\tnPlain : DINT;\nEND_STRUCT/.test(written), 'NAMES: a field named like a compiler keyword is left out');
+            assert(!/ST_SynWordOnly|ST_SynWordChild/.test(written), 'NAMES: a structure with only such fields is not written, nor what extends it');
+        } finally { w.cleanup(); }
+    }
     {
         const store = archiveStore();
         const know = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...store });
@@ -1011,7 +1038,7 @@ function inputsOf(project) {
         assert(/\t_synSlots : ARRAY \[0\.\.3\] OF DINT;/.test(module), 'ARCHIVE: an array bound that names a constant of the block has its value');
         assert(/VAR CONSTANT\n\tcSynSlots : INT := 3;\nEND_VAR/.test(module), 'ARCHIVE: a constant of the block is a constant');
         assert(/\t_synChild : FB_SynSizedPart;/.test(module), 'ARCHIVE: a variable with init arguments has its type');
-        assert(!/_synForeign/.test(w.text) && know.knownNames.has('_synforeign'), 'ARCHIVE: a variable of an unknown type is left out, and its name is known');
+        assert(!/_synForeign/.test(w.text) && !know.knownNames.has('_synforeign') && !know.knownNames.has('_synstate'), 'ARCHIVE: a variable of an unknown type is left out, and a block\'s own variables are no library names');
         assert(/METHOD PROTECTED SynInner\n/.test(module) && /METHOD SynStep : BOOL\n/.test(module), 'ARCHIVE: methods, with their access');
         assert(/INTERFACE I_SynStep EXTENDS I_SynNamed\nMETHOD SynStep : BOOL\nVAR_INPUT\n\tnBy : DINT;\nEND_VAR\nEND_METHOD\nEND_INTERFACE/.test(w.text),
             'ARCHIVE: an interface has its members and the bases that are known');
@@ -1019,6 +1046,12 @@ function inputsOf(project) {
         assert(/\t_synParent : I_SynStep;/.test(w.text), 'ARCHIVE: the base block has its variables');
         assert(/METHOD FB_init : BOOL\nVAR_INPUT\n\tbInitRetains : BOOL;\n\tbInCopyCode : BOOL;\n\tnSize : DINT;/.test(w.text), 'ARCHIVE: a block has its FB_init');
         assert(/\{attribute 'qualified_only'\}\nTYPE E_SynPhase :\n\(eSynOff := 0, eSynOn := 1\) INT;/.test(w.text), 'ARCHIVE: an enumeration, with its qualified_only mark');
+        assert(/METHOD SynText : STRING\(3\)\n/.test(module), 'ARCHIVE: a result whose length names a constant of the block has its value');
+        assert(/ACTION SynAct\nEND_ACTION/.test(module), 'ARCHIVE: a block has its actions');
+        assert(/\(eSynLow := 1, eSynMask := 31\) INT;/.test(write('E_SynBased').text), 'ARCHIVE: a based enumeration value is written as a decimal');
+        assert(!/E_SynSums/.test(write('E_SynSums').text) && know.knownNames.has('esynsum'), 'ARCHIVE: an enumeration whose values are not all known is not written');
+        const limits = write('I_SynLimits').text;
+        assert(/METHOD SynPlain : DINT/.test(limits) && !/SynRange|SynPoint|SynPart/.test(limits), 'ARCHIVE: an interface member with a subrange, which cannot be written as it is, is left out');
         const other = write('F_SynTwice(nIn := 1); U_SynRaw; T_SynTag; GVL_SynArchive.cSynLimit; FB_SynSecret').text;
         assert(/FUNCTION F_SynTwice : DINT\nVAR_INPUT\n\tnIn : DINT;/.test(other) && /TYPE U_SynRaw :\nUNION\n[\s\S]*END_UNION/.test(other) && /TYPE T_SynTag : STRING\(12\);/.test(other),
             'ARCHIVE: a function, a union and an alias');
@@ -1036,6 +1069,30 @@ function inputsOf(project) {
         assert(d.origin === 'archive' && d.returnType === 'LINT' && d.io.length === 1 && over.callables.get('f_synadd').length === 1 && over.callables.get('f_synadd')[0].returnType === 'LINT',
             'ARCHIVE: a symbol the dump also has is the archive\'s');
         assert(over.decls.get('fb_synaxis').origin !== 'archive', 'ARCHIVE: a symbol the archive does not have stays as the other sources give it');
+
+        // The .tmc has the effective values: what the archive writes as an expression, and what the project overrides
+        const w3 = buildSynthLibProject({ tmc: (/** @type {string} */ xml) => xml.replace('</DataTypes>',
+            '<DataType><Name Namespace="SynMotion">GVL_SynArchive</Name>' + [['cSynLimit', '100'], ['cSynOnlyTmc', '5']].map(([n, v]) => `<SubItem><Name Static="true">${n}</Name><Type>DINT</Type><BitSize>32</BitSize><Default><Value>${v}</Value></Default></SubItem>`).join('')
+            + '</DataType><DataType><Name Namespace="SynMotion">E_SynSums</Name><BaseType>INT</BaseType><EnumInfo><Text>eSynSum</Text><Enum>8</Enum></EnumInfo><EnumInfo><Text>eSynAfter</Text><Enum>9</Enum></EnumInfo></DataType></DataTypes>') });
+        try {
+            const kn = ld.gatherLibraryKnowledge({ projectDir: w3.projectDir, roots: [w3.ws], ...archiveStore() });
+            const list = kn.decls.get('gvl_synarchive');
+            assert(list.origin === 'archive' && list.qualifiedOnly && list.members.map((/** @type {any} */ m) => `${m.name}=${m.value}`).join() === 'cSynLimit=100,nSynSpare=,cSynOnlyTmc=5',
+                `ARCHIVE: a list has the .tmc's values, and the variables only it has (${JSON.stringify(list.members)})`);
+            assert(kn.decls.get('e_synsums').values.map((/** @type {any} */ v) => v.value).join() === '8,9', 'ARCHIVE: an enumeration written with expressions stays the .tmc\'s');
+        } finally { w3.cleanup(); }
+
+        // What the project resolves to is the newest installed version, whatever its format
+        const compiled = (/** @type {string} */ version) => { const s = archiveStore(); s.installedLibraries.libraries.push({ ...s.installedLibraries.libraries[0], version, file: 'Z:\\syn\\synthetic.compiled-library-v3', opaque: true }); return s; };
+        const usesArchive = (/** @type {any} */ s) => ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...s }).decls.has('fb_synmodule');
+        assert(!usesArchive(compiled('10.0.0.0')) && usesArchive(compiled('9.0.0.0')), 'ARCHIVE: an archive older than the installed compiled library is not used, a newer one is');
+
+        // Another library's symbol, and the project's own, stay as they are
+        const alien = archiveRecords();
+        alien.entries.set('F_SYNOTHERONLY', { name: 'F_SynOtherOnly', category: 'pou', hidden: false, internal: false, record: { ...add, name: 'F_SynOtherOnly' } });
+        alien.entries.set('ST_SYNTYPESYSTEMONLY', { name: 'ST_SynTypeSystemOnly', category: 'type', hidden: false, internal: false, record: { name: 'ST_SynTypeSystemOnly', kind: 'struct', base: '', extends: null, values: [], fields: [{ name: 'nAlien', type: 'DINT', default: '' }] } });
+        const kept = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...archiveStore(alien) });
+        assert(kept.decls.get('st_syntypesystemonly').origin === 'tmc', 'ARCHIVE: a type the .tmc has without a library is not replaced');
 
         // Two libraries with a list of one name: neither list's variables are lost, and the mark of one is not the other's
         const w2 = buildSynthLibProject({ references: [['Second Lib', 'Second']],
@@ -1056,8 +1113,8 @@ function inputsOf(project) {
 
         // Not another library's archive, and a store without archives changes nothing
         const foreign = archiveStore();
-        foreign.installedLibraries.archives[0].title = 'Another Library';
-        foreign.installedLibraries.archives[0].namespace = 'Another';
+        foreign.installedLibraries.libraries[0].title = 'Another Library';
+        foreign.installedLibraries.libraries[0].namespace = 'Another';
         assert(!ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...foreign }).decls.has('fb_synmodule'), 'ARCHIVE: only a library the project references is read');
         const broken = { ...archiveStore(), readArchiveRecords: () => { throw new Error('unreadable'); } };
         const fallback = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], ...broken });

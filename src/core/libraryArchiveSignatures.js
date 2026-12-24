@@ -86,6 +86,23 @@ function workspaceLibraryReferences(workspaceFolder) {
 }
 
 /**
+ * The installed libraries a reference may mean, of any version: those with its title, else those with its placeholder
+ * or namespace, which several libraries may share. A reference naming a company never means another company's; a
+ * library whose company is unknown (empty) is still tolerated.
+ * @param {any} ref
+ * @param {any[]} libraries
+ * @returns {any[]}
+ */
+function referencedLibraries(ref, libraries) {
+    const lower = (/** @type {any} */ v) => String(v || '').toLowerCase();
+    const ofCompany = libraries.filter((m) => !ref.company || !m.company || lower(m.company) === lower(ref.company));
+    const titled = ofCompany.filter((m) => m.title && lower(m.title) === lower(ref.title));
+    if (titled.length) return titled;
+    const wanted = new Set([ref.title, ref.include, ref.namespace].filter(Boolean).map(lower));
+    return ofCompany.filter((m) => [m.title, m.placeholder, m.namespace].some((v) => v && wanted.has(lower(v))));
+}
+
+/**
  * Matches workspace references to installed `.library` archives and returns the rest as missing
  * (those still need the XAE generator). The name matches the title, placeholder or namespace; an
  * unpinned reference takes the newest installed version, a pinned one an exact version.
@@ -99,14 +116,7 @@ function matchLibraryArchives(refs, installedLibraries) {
     const missing = [];
     for (const ref of refs || []) {
         if (ref.ambiguousOverride) { missing.push(ref); continue; }
-        const wanted = new Set([ref.title, ref.include, ref.namespace].filter(Boolean).map((v) => String(v).toLowerCase()));
-        let candidates = archives.filter((m) => [m.title, m.placeholder, m.namespace]
-            .some((v) => v && wanted.has(String(v).toLowerCase())));
-        if (ref.company) {
-            // A reference naming a company never resolves to another company's archive; an archive whose
-            // company is unknown (empty) is still tolerated.
-            candidates = candidates.filter((m) => !m.company || String(m.company).toLowerCase() === ref.company.toLowerCase());
-        }
+        let candidates = referencedLibraries(ref, archives);
         if (ref.version && ref.version !== '*') {
             const exact = candidates.filter((m) => String(m.version || '') === ref.version);
             if (!exact.length) { missing.push(ref); continue; }
@@ -325,7 +335,7 @@ function mergeSignatureXml(xaeXml, archiveXml) {
     return merged;
 }
 
-module.exports = {
+module.exports = { referencedLibraries,
     workspaceLibraryReferences,
     matchLibraryArchives,
     signatureXmlForRecords,

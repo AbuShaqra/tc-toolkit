@@ -11,9 +11,9 @@
  */
 
 const fs = require('fs');
-const { readLibrary, recordsLibrary } = require('./libraryFormat');
-const { workspaceLibraryReferences, matchLibraryArchives } = require('./libraryArchiveSignatures');
-const { plainLiteral } = require('./stLiterals');
+const { readLibrary, recordsLibrary, compareVersions } = require('./libraryFormat');
+const { workspaceLibraryReferences, matchLibraryArchives, referencedLibraries } = require('./libraryArchiveSignatures');
+const { plainLiteral, integerText } = require('./stLiterals');
 
 /** @typedef {import('../libraryDecls').RawDecl} RawDecl */
 /** @typedef {import('../libraryDecls').RawMember} RawMember */
@@ -53,9 +53,9 @@ function blockConstants(record, records) {
     for (let d = record; d && !seen.has(d);) {
         seen.add(d);
         for (const c of d.constants || []) {
-            const value = plainLiteral(c.default);
+            const value = integerText(c.default);
             const key = String(c.name).toLowerCase();
-            if (/^[+-]?\d+$/.test(value) && !values.has(key)) values.set(key, value);
+            if (value && !values.has(key)) values.set(key, value);
         }
         const base = records.entries.get(String(d.extends || '').split('.').pop().trim().toUpperCase());
         d = base && base.record;
@@ -94,12 +94,12 @@ function archiveDeclarations(records, o) {
         const params = (/** @type {any} */ p) => [...rows(p.inputs, 'VAR_INPUT'), ...rows(p.outputs, 'VAR_OUTPUT'), ...rows(p.in_out, 'VAR_IN_OUT')];
         const access = (/** @type {any} */ m) => (m.visibility ? { visibility: m.visibility } : {});
         const members = () => ({
-            methods: (d.methods || []).filter((/** @type {any} */ m) => IDENT.test(m.name)).map((/** @type {any} */ m) => ({ name: m.name, returnType: String(m.returns || ''), params: params(m), ...access(m) })),
+            methods: (d.methods || []).filter((/** @type {any} */ m) => IDENT.test(m.name)).map((/** @type {any} */ m) => ({ name: m.name, returnType: typeOf(m.returns), params: params(m), ...access(m) })),
             properties: (d.properties || []).filter((/** @type {any} */ p) => IDENT.test(p.name)).map((/** @type {any} */ p) => ({ name: p.name, type: typeOf(p.type), get: p.get !== false, set: !!p.set, ...access(p) }))
         });
         const bases = String(d.extends || '').split(',').map((b) => b.trim()).filter(Boolean);
         if (d.kind === 'FUNCTION_BLOCK') {
-            add(entry, { kind: 'fb', name: d.name, ioComplete: true, io: params(d), ...members(), actions: [], extendsType: bases[0] || '', implementsTypes: d.implements || [],
+            add(entry, { kind: 'fb', name: d.name, ioComplete: true, io: params(d), ...members(), actions: (d.actions || []).slice(), extendsType: bases[0] || '', implementsTypes: d.implements || [],
                 locals: [...rows((d.constants || []).map((/** @type {any} */ c) => ({ ...c, constant: true })), ''), ...rows(d.locals, '')] });
         } else if (d.kind === 'FUNCTION') {
             add(entry, { kind: 'function', name: d.name, io: params(d), returnType: String(d.returns || '') });
@@ -108,8 +108,10 @@ function archiveDeclarations(records, o) {
         } else if (d.kind === 'struct' || d.kind === 'union') {
             add(entry, { kind: 'struct', name: d.name, union: d.kind === 'union', members: rows(d.fields, ''), extendsType: bases[0] || '' });
         } else if (d.kind === 'enum') {
-            add(entry, { kind: 'enum', name: d.name, baseType: String(d.base || ''), qualifiedOnly: !!entry.qualified_only,
-                values: (d.values || []).filter((/** @type {any} */ v) => IDENT.test(v.name)).map((/** @type {any} */ v) => ({ name: v.name, value: plainLiteral(v.value) })) });
+            const values = (d.values || []).filter((/** @type {any} */ v) => IDENT.test(v.name)).map((/** @type {any} */ v) => ({ name: v.name, value: integerText(v.value) }));
+            // An expression's value is not known, nor are those counted on from it: another source may have them
+            if (values.every((/** @type {any} */ v) => v.value)) add(entry, { kind: 'enum', name: d.name, baseType: String(d.base || ''), qualifiedOnly: !!entry.qualified_only, values });
+            else names.push(...values.map((/** @type {any} */ v) => v.name));
         } else if (d.kind === 'alias') {
             add(entry, { kind: 'alias', name: d.name, baseType: String(d.base || '').split(':=')[0].trim() });
         }
@@ -126,24 +128,29 @@ function archiveDeclarations(records, o) {
         add(list, { kind: 'gvl', name, qualifiedOnly: !!list.qualified_only,
             members: all.map((g) => ({ name: g.name, type: withoutInitArguments(g.type), value: plainLiteral(g.value), constant: !!g.constant })) });
     }
+    // Not a block's own variables: outside the blocks that extend it they are no library names
     for (const d of decls) {
-        for (const l of [d.io, d.locals, d.members, d.methods, d.properties, d.values]) for (const x of l || []) names.push(x.name);
+        names.push(...(d.actions || []));
+        for (const l of [d.io, d.members, d.methods, d.properties, d.values]) for (const x of l || []) names.push(x.name);
     }
     return { decls, names };
 }
 
 /**
  * The declarations of every library the project references that is installed as a `.library` archive. An
- * archive that cannot be read is left out, so the other sources serve for its library.
+ * archive that cannot be read is left out, so the other sources serve for its library; so is one older than an
+ * installed compiled version, when the reference takes the newest.
  * @param {string} projectDir
- * @param {Array<any>} archives The installed store's `.library` entries (libraryReferences.installedLibraryKnowledge).
+ * @param {Array<any>} libraries The installed store's entries, of every format (libraryReferences.installedLibraryKnowledge).
  * @param {(file: string) => any} [read] Default readArchiveRecords.
  * @returns {Array<{library: string, namespace: string, decls: RawDecl[], names: string[]}>}
  */
-function projectArchiveDeclarations(projectDir, archives, read = readArchiveRecords) {
-    if (!projectDir || !Array.isArray(archives) || archives.length === 0) return [];
+function projectArchiveDeclarations(projectDir, libraries, read = readArchiveRecords) {
+    if (!projectDir || !Array.isArray(libraries) || libraries.length === 0) return [];
     const out = [];
-    for (const { ref, archive } of matchLibraryArchives(workspaceLibraryReferences(projectDir), archives).covered) {
+    for (const { ref, archive } of matchLibraryArchives(workspaceLibraryReferences(projectDir), libraries).covered) {
+        const pinned = ref.version && ref.version !== '*';
+        if (!pinned && referencedLibraries(ref, libraries).some((m) => compareVersions(m.version, archive.version) > 0)) continue;
         const library = ref.title;
         const namespace = ref.namespace || archive.namespace || '';
         try { out.push({ library, namespace, ...archiveDeclarations(read(archive.file), { library, namespace }) }); } catch (e) { /* the dump and the .tmc serve */ }

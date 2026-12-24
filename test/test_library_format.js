@@ -101,6 +101,21 @@ assert(derivedBase.locals.map((l) => l.name).join(',') === '_count,_mode', `deri
 assert((derivedBase.constants || []).map((l) => `${l.name}:${l.type}:${l.default}`).join(',') === 'cMax:INT:3' && publicBase.constants === undefined,
     `derivable keeps the block's own constants apart, the public signature none (${JSON.stringify(derivedBase.constants)})`);
 
+// Every VAR_GLOBAL block of a list, an enumeration's mark, and a block's actions
+const GVL_TYPE = 'ffbfa93a-b94d-45fc-a329-229860183b1d';
+const wholeLib = { nodes: new Map([
+    node('GVL_Two', NO_PARENT, GVL_TYPE, "{attribute 'qualified_only'}\nVAR_GLOBAL\n  nOne : INT;\nEND_VAR\nVAR_GLOBAL CONSTANT\n  cTwo : INT := 4;\nEND_VAR"),
+    node('E_Marked', NO_PARENT, '2db5746d-d284-4425-9f7f-2663a34b0ebc', "{attribute 'qualified_only'}\nTYPE E_Marked : (eLow := 16#0_F, eNext); END_TYPE"),
+    node('b2', NO_PARENT, '6f9dac99-8de1-4efc-8465-68ac443b7d08', 'FUNCTION_BLOCK FB_Acting'),
+    ['ActHome', { guid: 'a1', meta: { Guid: 'a1', ParentGuid: 'b2', TypeGuid: '8ac092e5-3128-4e26-9e7e-11016c6684f2', Name: 'ActHome' }, object: { fields: {} } }]
+]) };
+const whole = lf.recordsLibrary(wholeLib, { derivable: true });
+assert(whole.globals.map((g) => `${g.list}.${g.name}${g.constant ? ' constant' : ''}`).join(',') === 'GVL_Two.nOne,GVL_Two.cTwo constant',
+    `a list has the variables of every VAR_GLOBAL block (${whole.globals.map((g) => g.name)})`);
+assert(whole.entries.get('E_MARKED').qualified_only === true, 'an enumeration has its qualified_only mark');
+assert(whole.entries.get('E_MARKED').record.values[1].value === '16', `the value after a based one with an underscore is the next (${whole.entries.get('E_MARKED').record.values[1].value})`);
+assert((whole.entries.get('FB_ACTING').record.actions || []).join() === 'ActHome', 'derivable adds a block\'s actions');
+
 // A list marked qualified_only: its variables are only ever written `GVL_X.n`
 const listLib = {
     nodes: new Map([

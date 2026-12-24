@@ -90,4 +90,17 @@ function literalFits(type, literal, structMember = false) {
     return true;
 }
 
-module.exports = { plainLiteral, literalFits };
+/**
+ * An integer literal (`12`, `1_000`, `16#1F`, `INT#5`, signed too) as a decimal, or ''.
+ * @param {string} value
+ * @returns {string}
+ */
+function integerText(value) {
+    const m = /^(?:[A-Za-z]+#)?([+-]?)(?:(16|8|2)#)?([0-9A-Fa-f_]+)$/.exec(String(value || '').trim());
+    const digits = m ? m[3].replace(/_/g, '') : '';
+    if (!m || !{ 2: /^[01]+$/, 8: /^[0-7]+$/, 16: /^[0-9A-Fa-f]+$/, 10: /^\d+$/ }[m[2] || 10].test(digits)) return '';
+    const n = BigInt(m[2] ? `0${{ 2: 'b', 8: 'o', 16: 'x' }[m[2]]}${digits}` : digits);
+    return String(m[1] === '-' ? -n : n);
+}
+
+module.exports = { integerText, plainLiteral, literalFits };

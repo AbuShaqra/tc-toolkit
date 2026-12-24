@@ -2168,16 +2168,27 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   the project dir and every workspace root (parsed with `parseLibrarySignaturesXml`, which now keeps
   every function output); the project's `.tmc`, read by `parseTmcDeclarations` — only **library-owned**
   `<DataType>`s (`Namespace="…"` or `TcBaseType="true"` on the name: the project's own types, which a
-  stale `.tmc` still lists, are skipped), interfaces (`TcPlcInterfaceType`) skipped, `<Comment>` cut
+  stale `.tmc` still lists, are skipped), `<Comment>` cut
   before anything is read; archive string-table names; `.plcproj` namespaces.
 - **Installed `.library` archives come first** (`core/libraryArchiveDecls.js`, `applyArchiveDeclarations`): for a
   referenced library installed as a readable `.library`, the archive's own declarations replace those of the `.tmc`
-  and the dump for the same symbol. They are complete where the other two are not: a block's variables and constants
-  (`VAR CONSTANT`, also used for its array bounds), its interfaces, `PROTECTED` members, FB_init, interfaces,
-  unions. Kept from the other sources: a `.tmc` block's actions, every symbol the archive does not have, and a symbol
-  another library or the project gives. An `INTERNAL` symbol is known by name only. A global list whose name several
-  libraries use (`GVL`) keeps the variables of all of them and then has no `qualified_only` mark (`mergeLists`).
-  An archive that cannot be read leaves the other sources in use.
+  and the dump for the same symbol. They add what the other two lack: a block's variables and constants
+  (`VAR CONSTANT`, also used for its array bounds), `PROTECTED` members, FB_init, interfaces, unions, actions.
+  `VAR_STAT` is not read. A reference that takes the newest version skips an archive older than an installed compiled
+  one; a reference means the libraries with its title before those that only share its namespace
+  (`referencedLibraries`). From the other sources come: every symbol the archive does not have; a list's constant
+  values and further variables (the `.tmc` has the effective value, of an expression or as the project sets it); an
+  enumeration with a value that is an expression; a symbol another library or the project gives. An `INTERNAL`
+  symbol is declared only when another declaration needs it. A block's own variables are not known names: the filter
+  knows them only in a project block that extends it. A global list whose name several libraries use (`GVL`) keeps the
+  variables of all of them and then has no `qualified_only` mark (`mergeLists`). An archive that cannot be read
+  leaves the other sources in use.
+- **Interfaces**: from an archive, or a `.tmc` type whose base is `PVOID` or another such type (an older `.tmc` marks
+  them `TcPlcInterfaceType`; those are skipped). A block names the interfaces its `<Implements>` or its archive gives,
+  and gets the members and accessors of theirs that its own entry lacks, since the compiler refuses a block without
+  them. An interface member with a subrange type is left out (it could only be written as another type).
+- **Names**: a field, variable or parameter named like a compiler keyword (`Protected`) does not parse: it is left out
+  (`REFUSED_NAMES`), and a function or block with such a parameter is not declared.
 - **Emitted**, one file per declaration (`lib-N.st`, before the units; a GVL gets `--global-list`):
   FUNCTION (inputs, further outputs, in-outs; the like-named output is the return type),
   FUNCTION_BLOCK (dump parameters, else the `.tmc`'s ItemType members; the `.tmc`'s other members as a
@@ -2228,8 +2239,10 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   on the way, and that library block's FB_init is not known, or X is an input of it that could not be declared
   (`libraryFbInit`) — a wrong name on a known FB_init or on a project block's own, and a project's own block
   without one, stay errors. `'T' has no member/method 'X'` is also dropped for a project block T when its library
-  base is not from an archive, or the archive's block has X but X could not be declared (`partialBase`); with a
-  complete archive base it stays. A FB_init is known (`knownFbInit`) only from archive-written dump entries of the
+  base is not from an archive, when the archive's block has X but X could not be declared, and for an interface with
+  an undeclared base (`lacksMember`). "X does not implement/extend I" is dropped unless every library type X builds on
+  is from an archive (`openAncestry`); what a project block lacks of an interface, unless the interface is from one
+  (`olderInterface`: a `.tmc` may be older than the library). A FB_init is known (`knownFbInit`) only from archive-written dump entries of the
   library the project references for the block: the `.tmc` block's namespace, or, for a block the `.tmc` does not
   have, a single referenced library being the only one in the dump with that block name. Of several versions the
   pinned one decides; without a pin all must give the same inputs; a `… got X` cascade, and init arguments of a type X, only with X's dropped

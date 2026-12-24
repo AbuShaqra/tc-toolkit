@@ -607,7 +607,40 @@ function assert(cond, msg) {
         arch = await runSynth(extendingArchive('', '\r\nfbMine.SynInner();'), true, archiveStore());
         assert(arch.result.errors === 1 && /PROTECTED/.test(libErrs(arch)[0].message), `LIB: a protected method called from outside IS reported (${libErrs(arch).map(show).join(' | ')})`);
 
-        // A project block may inherit a member that the .tmc and the dump leave out; an archive leaves none out
+        // An interface of the .tmc: a block that implements it is assigned to it, and it is compared with 0
+        const itfTypes = addTypes('<DataType><Name Namespace="SynMotion">I_SynSource</Name><ExtendsType>PVOID</ExtendsType><Method><Name>SynOpen</Name><ReturnType>BOOL</ReturnType></Method>'
+            + '<Method><Name>SynShut</Name><ReturnType>BOOL</ReturnType></Method></DataType>'
+            + '<DataType><Name Namespace="SynMotion">FB_SynSource</Name><Implements Namespace="SynMotion">I_SynSource</Implements><Method><Name>SynOpen</Name><ReturnType>BOOL</ReturnType></Method>'
+            + '<Properties><Property><Name>PouType</Name></Property></Properties></DataType>'
+            + '<DataType><Name Namespace="SynMotion">ST_SynWords</Name><SubItem><Name>nPlain</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem><SubItem><Name>Protected</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem></DataType>');
+        const itfVars = '\tfbSource : FB_SynSource;\r\n\tiSource : I_SynSource;\r\n\tfbOther : FB_SynAxis;\r\n\tstWords : ST_SynWords;';
+        const itf = await libRun(itfVars, 'iSource := fbSource;\r\nIF iSource <> 0 THEN iSource.SynOpen(); END_IF\r\nstWords.nPlain := 1;', { tmc: itfTypes });
+        assert(itf.result.errors === 0, `LIB: a .tmc interface takes a block that implements it, and compares with 0 (${libErrs(itf).map(show).join(' | ')})`);
+        assert(!itf.result.libraryMessages.some(m => m.severity === 'error'), `LIB: its declarations compile, so the C++ can be generated (${itf.result.libraryMessages.filter(m => m.severity === 'error').map(m => m.message).join('; ')})`);
+        const undecided = await libRun(itfVars, 'iSource := fbOther;', { tmc: itfTypes });
+        assert(undecided.result.errors === 0, `LIB: whether a .tmc block implements an interface it does not name is not decided (${libErrs(undecided).map(show).join(' | ')})`);
+        // The .tmc may be older than the installed library, so a project block is not held to its interface's members
+        const implementing = await runSynth({ tmc: itfTypes, edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', 'FB_UserOwnName IMPLEMENTS I_SynSource'), impl: '' } : x) });
+        assert(implementing.result.errors === 0, `LIB: a project block that lacks a .tmc interface's member is not an error (${libErrs(implementing).map(show).join(' | ')})`);
+
+        // A block's own variables are names in its own blocks only
+        const callsOnMain = (/** @type {string} */ decl, /** @type {string} */ impl) => editMain(decl, impl);
+        const reports2 = (/** @type {any} */ run, /** @type {RegExp} */ message, /** @type {string} */ what) => assert(run.result.errors === 1 && message.test(libErrs(run)[0].message), `LIB: ${what} IS reported (${libErrs(run).map(show).join(' | ')})`);
+        reports2(await runSynth(callsOnMain('', '_synState := 1;'), true, archiveStore()), /^Undeclared variable '_synState'/i, 'a library block\'s variable used outside any block of it');
+        arch = await runSynth(extendingArchive('_synForeign.Go();'), true, archiveStore());
+        assert(arch.result.errors === 0, `LIB: a base's variable of an unknown type is filtered in the block that extends it (${libErrs(arch).map(show).join(' | ')})`);
+        arch = await runSynth(callsOnMain('\tfbLib : FB_SynModule;', 'nSum := fbLib._synSlots[0];'), true, archiveStore());
+        assert(arch.result.errors === 0, `LIB: a library block's variable read from outside is not decided here (${libErrs(arch).map(show).join(' | ')})`);
+        // A block that is not from an archive may implement an interface its entry does not name
+        arch = await runSynth(callsOnMain('\tiStep : I_SynStep;', 'iStep := fbAxis;'), true, archiveStore());
+        assert(arch.result.errors === 0, `LIB: a dump's block assigned to an archive's interface is filtered (${libErrs(arch).map(show).join(' | ')})`);
+        reports2(await runSynth(callsOnMain('\tfbPart : FB_SynSizedPart(nSize := 1);\r\n\tiStep : I_SynStep;', 'iStep := fbPart;'), true, archiveStore()), /^Cannot assign FB_SynSizedPart to I_SynStep/i, 'an archive\'s block that does not implement the interface');
+        // An interface whose base no declaration can have
+        arch = await runSynth(callsOnMain('\tiStep : I_SynStep;', 'iStep.TcSynBaseOnly();'), true, archiveStore());
+        assert(arch.result.errors === 0, `LIB: a member of an interface's undeclared base is filtered (${libErrs(arch).map(show).join(' | ')})`);
+        reports2(await runSynth(callsOnMain('\tiNamed : I_SynNamed;', 'iNamed.TcSynBaseOnly();'), true, archiveStore()), /has no method 'TCSYNBASEONLY'/i, 'a member an interface with known bases does not have');
+
+        // A project block may inherit a member that the .tmc and the dump leave out; an archive leaves out only what cannot be declared
         const callsOn = (/** @type {string} */ base, /** @type {string} */ call) => ({ edit: (/** @type {string} */ name, /** @type {any} */ x) => (name === 'FB_UserOwnName' ? { decl: x.decl.replace('FB_UserOwnName', `FB_UserOwnName EXTENDS ${base}`), impl: '' }
             : name === 'MAIN' ? { decl: x.decl.replace(/\r\nEND_VAR$/, '\r\n\tfbMine : FB_UserOwnName;\r\nEND_VAR'), impl: `${x.impl}\r\nfbMine.${call}();` } : x) });
         let inh = await runSynth(callsOn('FB_SynAxis', 'F_SynArchiveOnly'));
