@@ -847,6 +847,14 @@ function gatherLibraryKnowledge(o) {
             if (trimmed && !referenced.has(trimmed.toUpperCase())) referenced.set(trimmed.toUpperCase(), { library: entry.title, namespace: entry.namespace });
         }
     }
+    // XAE may write a reference without its namespace, which the catalog leaves out
+    /** @type {string[]} */
+    const plcprojs = [];
+    if (projectDir) collectPlcProjFiles(projectDir, plcprojs);
+    for (const b of plcprojs.flatMap(file => readLibraryReferences(file) || [])) {
+        const title = (b.resolution || b.include).split(',')[0].trim();
+        if (title && !b.namespace && !referenced.has(title.toUpperCase())) referenced.set(title.toUpperCase(), { library: title, namespace: '' });
+    }
     const stubs = cachedStubKnowledge(referenced, o.stubCacheDir);
     applyPackDeclarations(stubs.found, decls, knownNames, callables);
     markListAccess(decls, projectDir);
@@ -957,6 +965,32 @@ function applyArchiveDeclarations(libraries, decls, knownNames, callables) {
     }
 }
 
+/** A name for a library list whose own is taken: the variables are used without it. */
+const ownListName = (/** @type {RawDecl} */ d) => `${String(d.library || d.namespace || 'Library').replace(/\W/g, '_')}_${d.name}`;
+
+/**
+ * The knowledge with the library lists that have the name of something in the project (`Global_Variables`, `GVL`)
+ * under a name of their own: a plain use of a variable the project does not have means the library's. A list whose
+ * variables need the list's name stays as it is.
+ * @param {LibraryKnowledge} knowledge
+ * @param {Set<string>} userNames
+ * @returns {LibraryKnowledge}
+ */
+function withOwnListNames(knowledge, userNames) {
+    /** @type {Map<string, string>} */
+    const renamed = new Map();
+    const decls = new Map();
+    for (const [key, d] of knowledge.decls) {
+        const name = d.kind === 'gvl' && !d.qualifiedOnly && userNames.has(key) ? ownListName(d) : d.name;
+        const own = name.toLowerCase();
+        if (name === d.name || userNames.has(own) || knowledge.decls.has(own)) { decls.set(key, d); continue; }
+        renamed.set(own, d.name);
+        decls.set(own, { ...d, name });
+    }
+    if (renamed.size === 0) return knowledge;
+    return { ...knowledge, decls, ...(knowledge.libraryOf ? { libraryOf: (/** @type {string} */ n) => knowledge.libraryOf(renamed.get(String(n).toLowerCase()) || n) } : {}) };
+}
+
 /**
  * Adds what only the downloaded stub packs give: a symbol no other source declares, and of one that another source
  * describes in part (not an archive, which is complete) the methods, properties, list variables and constant values
@@ -976,6 +1010,10 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
     for (const pack of packs) {
         if (fromArchive.some(d => same(d.library, pack.library))) continue;
         for (const d of packDeclarations(pack.records, pack)) {
+            // The pack does not know the fields: it says no more than the name does
+            if (d.kind === 'struct' && !d.extendsType && (d.members || []).length === 0) continue;
+            // A list may be named like a type of another library
+            if (d.kind === 'gvl' && decls.has(d.name.toLowerCase()) && /** @type {RawDecl} */ (decls.get(d.name.toLowerCase())).kind !== 'gvl') d.name = ownListName(d);
             const key = d.name.toLowerCase();
             const known = [d.name, ...(d.kind === 'gvl' ? (d.members || []).map(m => m.name) : [])].some(n => knownNames.has(n.toLowerCase()));
             d.topLevel = pack.referenced || known;
@@ -2277,8 +2315,9 @@ function ofFile(byName, file) {
  */
 function prepareLibraryCheck(o) {
     const started = Date.now();
-    const knowledge = o.knowledge || gatherLibraryKnowledge({ projectDir: o.projectDir, roots: o.roots, installedLibraries: o.installedLibraries, readArchiveRecords: o.readArchiveRecords, stubCacheDir: o.stubCacheDir });
+    const gathered = o.knowledge || gatherLibraryKnowledge({ projectDir: o.projectDir, roots: o.roots, installedLibraries: o.installedLibraries, readArchiveRecords: o.readArchiveRecords, stubCacheDir: o.stubCacheDir });
     const userNames = collectUserNames(o.inputs);
+    const knowledge = withOwnListNames(gathered, userNames);
     let qualifiers = 0;
     /** @type {Array<{namespace: string, name: string}>} */
     const qualified = [];

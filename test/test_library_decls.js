@@ -919,6 +919,18 @@ function inputsOf(project) {
         assert(/VAR_IN_OUT\n\ta : INT;\nEND_VAR\nVAR_IN_OUT CONSTANT\n\tb : INT;\n\tc : INT;\nEND_VAR\nVAR_IN_OUT\n\td : INT;\nEND_VAR/.test(out), `IN_OUT: a constant one is marked, and the order stays (${out})`);
     }
 
+    // ── A library list and a list of the project with one name (`Global_Variables`, `GVL`) ───────────────
+    {
+        const mine = { ...project, files: project.files };
+        const own = inputsOf(mine).concat([{ name: 'own.st', filePath: path.join(project.projectDir, 'GVL_SynConst.TcGVL'), unit: { stText: 'VAR_GLOBAL\n\tnMine : INT;\n\tcSynGain : INT;\nEND_VAR\n', lines: [], rootType: 'GVL', rootName: 'GVL_SynConst', globalListName: 'GVL_SynConst' } }]);
+        const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs: own, compilerPath: BUNDLED, stubCacheDir: path.join(SCRATCH, 'no-packs') });
+        const lists = c.extraFiles.filter((/** @type {any} */ x) => /cSynMax/.test(x.text));
+        assert(lists.length === 1 && lists[0].globalListName !== 'GVL_SynConst' && /GVL_SynConst/.test(lists[0].globalListName) && !/cSynGain/.test(lists[0].text),
+            `LISTS: the library's variables are declared in a list of another name, without those the project has (${JSON.stringify(lists.map((/** @type {any} */ x) => [x.globalListName, x.text]))})`);
+        const wrong = { severity: 'error', message: "'cSynMax' is not a variable of global variable list 'GVL_SynConst'" };
+        assert(!c.filter.select([wrong]).has(wrong), 'LISTS: a name that is not in the project\'s own list stays an error');
+    }
+
     // ── A downloaded stub pack declares what no other source does ────────────────────────────────────
     {
         const cache = path.join(SCRATCH, 'packs');
@@ -939,6 +951,8 @@ function inputsOf(project) {
             'FUNCTION F_SynPackedMixed : BOOL', 'VAR_INPUT', '    v : INT;', 'END_VAR', 'VAR_IN_OUT', '    sKey : STRING;', 'END_VAR', 'END_FUNCTION', '',
             'FUNCTION F_SynPackedArray : BOOL', 'VAR_INPUT', '    a : ARRAY[0..cSynPacked] OF INT;', 'END_VAR', 'END_FUNCTION', '',
             '(* Global list: Global constants *)', 'VAR_GLOBAL CONSTANT', '    cSynPacked : UINT := 16#F;', 'END_VAR', '',
+            'TYPE GVL :', 'STRUCT', 'END_STRUCT', 'END_TYPE', '', 'TYPE GVL_SynTyped :', 'STRUCT', '    a : INT;', 'END_STRUCT', 'END_TYPE', '',
+            '(* Global list: GVL *)', 'VAR_GLOBAL CONSTANT', '    cSynInGvl : DINT := 5;', 'END_VAR', '', '(* Global list: GVL_SynTyped *)', 'VAR_GLOBAL CONSTANT', '    cSynInTyped : DINT := 6;', 'END_VAR', '',
             '(* Global list: GVL_SynConst *)', 'VAR_GLOBAL CONSTANT', '    cSynMax : DINT := 99;', '    cSynLater : DINT := 7;', 'END_VAR', ''].join('\n'),
         { functionBlocks: [{ name: 'FB_SYNPACKED', methods: [{ name: 'MRUN' }] }], functions: [{ name: 'F_SYNPACKED' }, { name: 'F_SYNPACKEDMIXED' }], globals: [{ name: 'CSYNPACKED' }] });
         pack('SynPackBase', 'FUNCTION_BLOCK FB_SynBase\nVAR_INPUT\n    stHead : ST_SynHead;\nEND_VAR\nEND_FUNCTION_BLOCK\n\nTYPE ST_SynHead :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n');
@@ -961,6 +975,8 @@ function inputsOf(project) {
         assert(/METHOD MSynPackOnly : BOOL/.test(axisText) && /METHOD MSynReset : BOOL/.test(axisText) && !/nWrong/.test(axisText), `PACK: a block another source has gains only the members it lacks (${axisText})`);
         const list = use('GVL_SynConst.cSynMax');
         assert(/cSynMax : DINT := 15;/.test(list) && /cSynLater : DINT := 7;/.test(list), 'PACK: a known constant keeps its value; the list gains the ones it lacks');
+        assert(/cSynInGvl : DINT := 5;/.test(use('cSynInGvl')) && /cSynInTyped : DINT := 6;/.test(use('cSynInTyped')) && /TYPE GVL_SynTyped/.test(use('x : GVL_SynTyped;')),
+            'PACK: a list named like a type keeps its variables, and the type stays');
         // What a pack leaves out is no proof that the library does not have it
         const packCheck = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs, compilerPath: BUNDLED, stubCacheDir: cache, knowledge: undefined });
         // The packs write every in-out parameter without CONSTANT, also those that take a literal
@@ -971,6 +987,15 @@ function inputsOf(project) {
         const drops = (/** @type {string} */ message) => packCheck.filter.select([e(message)]).size === 1;
         assert(drops("Function block 'FB_SYNPACKED' has no method 'NOWHERE'") && drops("Function block 'FB_SYNPACKED' has no member 'NOWHERE'"), 'PACK: a member the pack does not have is not reported');
         assert(!drops("Undeclared variable 'NOWHERE'") && !drops("Function block 'FB_SYNLOGGER' has no method 'NOWHERE'"), 'PACK: a typo elsewhere still is');
+        // XAE may write a reference without its namespace (with library parameters it does)
+        {
+            const w = buildSynthLibProject({ root: SCRATCH });
+            const file = path.join(w.projectDir, 'SynProj_PLC.plcproj');
+            fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/(\s*)<PlaceholderReference/, '$1<PlaceholderReference Include="SynPackBase"><DefaultResolution>SynPackBase, * (Synthetic Co)</DefaultResolution></PlaceholderReference>$&'));
+            const plain = ld.gatherLibraryKnowledge({ projectDir: w.projectDir, roots: [w.ws], stubCacheDir: cache });
+            assert(plain.decls.get('st_synhead').topLevel === true && plain.stats.stubPacks === 2, 'PACK: a reference without a namespace is one too');
+            w.cleanup();
+        }
         const none = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: path.join(SCRATCH, 'no-packs') });
         assert(none.stats.stubPacks === 0 && !none.decls.has('fb_synpacked'), 'PACK: without a downloaded pack nothing changes');
     }
