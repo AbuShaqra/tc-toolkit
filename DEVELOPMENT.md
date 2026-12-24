@@ -2376,13 +2376,18 @@ as declared, not upper-cased, so `test_compile_real.js` compares names case-inse
 `22c26b0`, `95fa9e7`, `58500a6` with `library-struct-forward.patch` (2026-12-12), `76bae40` (2026-12-20; S21+S22,
 the dialect feature registry and the TwinCAT backup profile), and `084b4177` (2026-12-21; multi-library `--compile-libs`
 and shared declarations, TwinCAT compatibility fixes; profile now lists all 54 TwinCAT feature ids including
-`default_var_external_access`; no patch), and `51b76e7` (2026-12-22; 16 commits after `084b4177`: qualified-only
+`default_var_external_access`; no patch), `51b76e7` (2026-12-22; 16 commits after `084b4177`: qualified-only
 enums/GVLs, enum bitwise ops and earlier-member values, derived-to-base STRUCT copies, interface FB initializers,
 `PROPERTY` returning `REFERENCE TO ARRAY`, call-result reference member access, `var_in_out_constant`,
 integer-into-`POINTER TO` and cross-enum assignment refusals, omitted named outputs, `;;` parse error and more;
-profile lists 55 TwinCAT feature ids including `var_in_out_constant`, while `qualified_only_attribute` stays off
-until the fork fixes method calls through a qualified-only GVL member (`GVL.f.M()` reports `Undeclared variable
-'GVL.f'`); no patch).
+profile listed 55 TwinCAT feature ids including `var_in_out_constant`, while `qualified_only_attribute` stayed off
+until the fork fixed method calls through a qualified-only GVL member (`GVL.f.M()` reported `Undeclared variable
+'GVL.f'`); no patch), and `39b9762` (2026-12-24; 63 commits after `51b76e7`, fork #575-#637, no patch: every TwinCAT
+difference from IEC now needs a feature switch, so the profile lists 84 ids - all of the fork's own TwinCAT profile
+except `qualified_only_attribute`, which waits for the library declarations to write the mark for lists; `.stlib`
+format 4 for a STRUCT with BIT members; an integer stored into a pointer is a warning; an error in a block no PROGRAM
+uses is a warning (`unused_declarations`); a three-part type name is read, so a local stub's unknown namespace is
+reported as "No library has the namespace").
 
 ### C++ generation and the g++ build (roadmap R13)
 

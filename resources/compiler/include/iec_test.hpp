@@ -41,10 +41,33 @@ namespace strucpp {
  * Convert a value to a display string for assertion failure messages.
  * Uses overloads to handle different IEC types correctly.
  */
+template<typename T, typename = void>
+struct is_streamable : std::false_type {};
+template<typename T>
+struct is_streamable<T, std::void_t<decltype(std::declval<std::ostringstream&>() << std::declval<const T&>())>>
+    : std::true_type {};
+
+// A POINTER TO or an INTERFACE: `get()` is the address it holds
+template<typename T, typename = void>
+struct has_address : std::false_type {};
+template<typename T>
+struct has_address<T, std::enable_if_t<std::is_pointer<decltype(std::declval<const T&>().get())>::value>>
+    : std::true_type {};
+
+inline std::string to_display_string(std::nullptr_t) { return "NULL"; }
+
 template<typename T, typename std::enable_if<!std::is_enum<T>::value, int>::type = 0>
 inline std::string to_display_string(const T& value) {
     std::ostringstream oss;
-    oss << value;
+    if constexpr (is_streamable<T>::value) {
+        oss << value;
+    } else if constexpr (has_address<T>::value) {
+        const auto address = reinterpret_cast<std::uintptr_t>(value.get());
+        if (address == 0) return "NULL";
+        oss << "16#" << std::uppercase << std::hex << address;
+    } else {
+        oss << "a value";
+    }
     return oss.str();
 }
 
@@ -291,44 +314,28 @@ struct TestContext {
     }
 
     /**
-     * ASSERT_EQ: check actual == expected (same type)
+     * ASSERT_EQ, ASSERT_GT, ASSERT_LT, ASSERT_GE and ASSERT_LE: `holds` is the
+     * comparison as the operator in a POU computes it.
      */
-    template<typename T>
-    bool assert_eq(T actual, T expected,
-                   const char* actual_expr, const char* expected_expr,
-                   int line, const char* msg = "") {
-        if (actual == expected) return true;
+    template<typename T, typename U>
+    bool assert_compared(bool holds, T actual, U other,
+                         const char* kind, const char* relation,
+                         const char* actual_expr, int line, const char* msg = "") {
+        if (holds) return true;
         std::string actual_str = to_display_string(actual);
-        std::string expected_str = to_display_string(expected);
-        std::string detail = std::string(actual_expr) + " expected " + expected_str + ", got " + actual_str;
-        record_failure("ASSERT_EQ", detail, line, msg, expected_str, actual_str);
+        std::string other_str = to_display_string(other);
+        std::string detail = std::string(actual_expr) + relation + other_str + ", got " + actual_str;
+        record_failure(kind, detail, line, msg, other_str, actual_str);
         return false;
     }
 
     /**
-     * ASSERT_EQ: check actual == expected (mixed types, e.g. IECStringVar vs const char*)
-     */
-    template<typename T, typename U,
-        std::enable_if_t<!std::is_same<std::decay_t<T>, std::decay_t<U>>::value, int> = 0>
-    bool assert_eq(T actual, U expected,
-                   const char* actual_expr, const char* expected_expr,
-                   int line, const char* msg = "") {
-        if (actual == expected) return true;
-        std::string actual_str = to_display_string(actual);
-        std::string expected_str = to_display_string(expected);
-        std::string detail = std::string(actual_expr) + " expected " + expected_str + ", got " + actual_str;
-        record_failure("ASSERT_EQ", detail, line, msg, expected_str, actual_str);
-        return false;
-    }
-
-    /**
-     * ASSERT_NEQ: check actual != expected (same type)
+     * ASSERT_NEQ: `differs` is `<>` as a POU computes it
      */
     template<typename T>
-    bool assert_neq(T actual, T expected,
-                    const char* actual_expr, const char* expected_expr,
-                    int line, const char* msg = "") {
-        if (actual != expected) return true;
+    bool assert_differs(bool differs, T actual,
+                        const char* actual_expr, int line, const char* msg = "") {
+        if (differs) return true;
         std::string actual_str = to_display_string(actual);
         std::string detail = std::string(actual_expr) + " should not equal " + actual_str;
         record_failure("ASSERT_NEQ", detail, line, msg, actual_str, actual_str);
@@ -336,18 +343,12 @@ struct TestContext {
     }
 
     /**
-     * ASSERT_NEQ: check actual != expected (mixed types)
+     * MOCK_VERIFY_CALL_COUNT: check how often a mocked instance was called
      */
-    template<typename T, typename U,
-        std::enable_if_t<!std::is_same<std::decay_t<T>, std::decay_t<U>>::value, int> = 0>
-    bool assert_neq(T actual, U expected,
-                    const char* actual_expr, const char* expected_expr,
-                    int line, const char* msg = "") {
-        if (actual != expected) return true;
-        std::string actual_str = to_display_string(actual);
-        std::string detail = std::string(actual_expr) + " should not equal " + actual_str;
-        record_failure("ASSERT_NEQ", detail, line, msg, actual_str, actual_str);
-        return false;
+    bool assert_call_count(int actual, int expected, const char* instance, int line) {
+        const std::string expr = std::string(instance) + " call count";
+        return assert_compared(actual == expected, actual, expected,
+                               "ASSERT_EQ", " expected ", expr.c_str(), line);
     }
 
     /**
@@ -369,66 +370,6 @@ struct TestContext {
         if (!condition) return true;
         std::string detail = std::string(expr) + " expected FALSE, got TRUE";
         record_failure("ASSERT_FALSE", detail, line, msg);
-        return false;
-    }
-
-    /**
-     * ASSERT_GT: check actual > threshold
-     */
-    template<typename T, typename U = T>
-    bool assert_gt(T actual, U threshold,
-                   const char* actual_expr, const char* threshold_expr,
-                   int line, const char* msg = "") {
-        if (actual > threshold) return true;
-        std::string actual_str = to_display_string(actual);
-        std::string threshold_str = to_display_string(threshold);
-        std::string detail = std::string(actual_expr) + " expected > " + threshold_str + ", got " + actual_str;
-        record_failure("ASSERT_GT", detail, line, msg, threshold_str, actual_str);
-        return false;
-    }
-
-    /**
-     * ASSERT_LT: check actual < threshold
-     */
-    template<typename T, typename U = T>
-    bool assert_lt(T actual, U threshold,
-                   const char* actual_expr, const char* threshold_expr,
-                   int line, const char* msg = "") {
-        if (actual < threshold) return true;
-        std::string actual_str = to_display_string(actual);
-        std::string threshold_str = to_display_string(threshold);
-        std::string detail = std::string(actual_expr) + " expected < " + threshold_str + ", got " + actual_str;
-        record_failure("ASSERT_LT", detail, line, msg, threshold_str, actual_str);
-        return false;
-    }
-
-    /**
-     * ASSERT_GE: check actual >= threshold
-     */
-    template<typename T, typename U = T>
-    bool assert_ge(T actual, U threshold,
-                   const char* actual_expr, const char* threshold_expr,
-                   int line, const char* msg = "") {
-        if (actual >= threshold) return true;
-        std::string actual_str = to_display_string(actual);
-        std::string threshold_str = to_display_string(threshold);
-        std::string detail = std::string(actual_expr) + " expected >= " + threshold_str + ", got " + actual_str;
-        record_failure("ASSERT_GE", detail, line, msg, threshold_str, actual_str);
-        return false;
-    }
-
-    /**
-     * ASSERT_LE: check actual <= threshold
-     */
-    template<typename T, typename U = T>
-    bool assert_le(T actual, U threshold,
-                   const char* actual_expr, const char* threshold_expr,
-                   int line, const char* msg = "") {
-        if (actual <= threshold) return true;
-        std::string actual_str = to_display_string(actual);
-        std::string threshold_str = to_display_string(threshold);
-        std::string detail = std::string(actual_expr) + " expected <= " + threshold_str + ", got " + actual_str;
-        record_failure("ASSERT_LE", detail, line, msg, threshold_str, actual_str);
         return false;
     }
 

@@ -22,6 +22,8 @@
 
 namespace strucpp {
 
+template<size_t MaxLen> class IECWStringVar;
+
 template<size_t MaxLen = 254>
 class STRUCPP_MAY_ALIAS IECWString {
 public:
@@ -61,6 +63,10 @@ public:
         data_[cur] = u'\0';
     }
 
+    /** From a variable of another length (a parameter of an alias type). */
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    IECWString(const IECWStringVar<OtherLen>& other) noexcept;
+
     IECWString(const IECWString&) = default;
     IECWString(IECWString&&) = default;
     IECWString& operator=(const IECWString&) = default;
@@ -83,6 +89,9 @@ public:
     }
 
     template<size_t OtherLen>
+    IECWString& operator=(const IECWStringVar<OtherLen>& other) noexcept;
+
+    template<size_t OtherLen>
     IECWString& operator=(const IECWString<OtherLen>& other) noexcept {
         size_t cur = len_();
         cur = other.length() < MaxLen ? other.length() : MaxLen;
@@ -91,6 +100,16 @@ public:
         }
         data_[cur] = u'\0';
         return *this;
+    }
+
+    /**
+     * Store `v` up to its terminator, for a REFERENCE TO of another length:
+     * nothing past it is written, as the variable may be shorter.
+     */
+    void store(const IECWString& v) noexcept {
+        const size_t n = v.len_();
+        for (size_t i = 0; i < n; ++i) data_[i] = v.data_[i];
+        data_[n] = u'\0';
     }
 
     size_t length() const noexcept { return len_(); }
@@ -405,10 +424,23 @@ public:
     IECWStringVar& operator=(const IECWStringVar&) = default;
     IECWStringVar& operator=(IECWStringVar&&) = default;
 
-    // Cross-size assignment (IEC 61131-3: WSTRING types are interoperable, truncation on overflow)
+    // Cross-size converting constructors (IEC 61131-3: WSTRING types are interoperable)
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    IECWStringVar(const IECWStringVar<OtherLen>& other) noexcept
+        : value_(other.get()) {}
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    IECWStringVar(const IECWString<OtherLen>& other) noexcept
+        : value_(other) {}
+
+    // Cross-size assignment (truncation on overflow)
     template<size_t OtherLen>
     IECWStringVar& operator=(const IECWStringVar<OtherLen>& other) noexcept {
         value_ = IECWString<MaxLen>(other.c_str(), other.length());
+        return *this;
+    }
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    IECWStringVar& operator=(const IECWString<OtherLen>& other) noexcept {
+        value_ = other;
         return *this;
     }
 
@@ -431,6 +463,10 @@ public:
     template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
     void set(const IECWStringVar<OtherLen>& other) noexcept {
         *this = other;
+    }
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    void set(const IECWString<OtherLen>& other) noexcept {
+        value_ = other;
     }
 
     operator value_type() const noexcept {
@@ -490,73 +526,130 @@ inline IECWStringVar<MaxLen>& iec_var_at(IECWStringVar<MaxLen>& target) noexcept
 }
 
 
+/** The WORDs of a string, counted from 0 up to its declared length, its end mark included. */
+template<size_t MaxLen, bool Const>
+class IECWStringUnits {
+    using string_type = std::conditional_t<Const, const IECWString<MaxLen>, IECWString<MaxLen>>;
+    using unit_type = std::conditional_t<Const, const IECVar<WORD_t>, IECVar<WORD_t>>;
+    string_type* text_;
+
+public:
+    explicit IECWStringUnits(string_type& text) noexcept : text_(&text) {}
+    unit_type& at(int64_t index) const {
+        static_assert(sizeof(IECVar<WORD_t>) == sizeof(char16_t) && alignof(IECVar<WORD_t>) == alignof(char16_t),
+                      "a WORD must have the layout of a character");
+        if (index < 0 || static_cast<uint64_t>(index) > MaxLen) {
+            iec_string_index_fault();
+        }
+        return reinterpret_cast<unit_type&>(text_->data()[index]);
+    }
+};
+template<size_t MaxLen>
+inline IECWStringUnits<MaxLen, false> iec_string_units(IECWString<MaxLen>& text) noexcept {
+    return IECWStringUnits<MaxLen, false>(text);
+}
+template<size_t MaxLen>
+inline IECWStringUnits<MaxLen, true> iec_string_units(const IECWString<MaxLen>& text) noexcept {
+    return IECWStringUnits<MaxLen, true>(text);
+}
+template<size_t MaxLen>
+inline IECWStringUnits<MaxLen, false> iec_string_units(IECWStringVar<MaxLen>& text) noexcept {
+    return IECWStringUnits<MaxLen, false>(reinterpret_cast<IECWString<MaxLen>&>(text));
+}
+template<size_t MaxLen>
+inline IECWStringUnits<MaxLen, true> iec_string_units(const IECWStringVar<MaxLen>& text) noexcept {
+    return IECWStringUnits<MaxLen, true>(reinterpret_cast<const IECWString<MaxLen>&>(text));
+}
+/** The same of a string value (a shared string read, a PROPERTY), which it keeps. */
+template<size_t MaxLen>
+class IECWStringUnitsOf {
+    IECWString<MaxLen> text_;
+
+public:
+    explicit IECWStringUnitsOf(const IECWString<MaxLen>& text) noexcept : text_(text) {}
+    IECVar<WORD_t> at(int64_t index) const { return IECWStringUnits<MaxLen, true>(text_).at(index); }
+};
+template<size_t MaxLen>
+inline IECWStringUnitsOf<MaxLen> iec_string_units(IECWString<MaxLen>&& text) noexcept {
+    return IECWStringUnitsOf<MaxLen>(text);
+}
+template<size_t MaxLen>
+inline IECWStringUnitsOf<MaxLen> iec_string_units(const IECWString<MaxLen>&& text) noexcept {
+    return IECWStringUnitsOf<MaxLen>(text);
+}
+template<size_t MaxLen>
+inline IECWStringUnitsOf<MaxLen> iec_string_units(IECWStringVar<MaxLen>&& text) noexcept {
+    return IECWStringUnitsOf<MaxLen>(reinterpret_cast<const IECWString<MaxLen>&>(text));
+}
+template<size_t MaxLen>
+inline IECWStringUnitsOf<MaxLen> iec_string_units(const IECWStringVar<MaxLen>&& text) noexcept {
+    return IECWStringUnitsOf<MaxLen>(reinterpret_cast<const IECWString<MaxLen>&>(text));
+}
+
 using WSTRING_VAR = IECWStringVar<254>;
+
+/** `p^ := v` or `r := v`: up to its terminator only, as the variable behind the address may be a shorter one. */
+template<size_t N, typename V>
+inline void iec_store_string(IECWStringVar<N>& target, const V& v) noexcept {
+    IECWStringVar<N> value;
+    value = v;
+    target.raw_ptr()->store(value.get());
+}
+template<size_t N, typename V>
+inline void iec_store_string(IECWString<N>& target, const V& v) noexcept {
+    IECWString<N> value;
+    value = v;
+    target.store(value);
+}
 
 // Non-template alias for codegen: IEC_WSTRING = IECWStringVar<254>
 // For parameterized WSTRING(N), codegen emits IECWStringVar<N> directly
 using IEC_WSTRING = IECWStringVar<254>;
 
 template<size_t MaxLen>
-inline size_t WLEN(const IECWString<MaxLen>& s) noexcept {
-    return s.length();
-}
+template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int>>
+inline IECWString<MaxLen>::IECWString(const IECWStringVar<OtherLen>& other) noexcept
+    : IECWString(other.get()) {}
 
 template<size_t MaxLen>
-inline IECWString<MaxLen> WLEFT(const IECWString<MaxLen>& s, size_t len) noexcept {
+template<size_t OtherLen>
+inline IECWString<MaxLen>& IECWString<MaxLen>::operator=(const IECWStringVar<OtherLen>& other) noexcept {
+    return *this = other.get();
+}
+
+// Not callable from ST: WLEFT, WMID, ... are FUNCTIONs of a vendor's library
+namespace detail {
+template<size_t MaxLen>
+inline IECWString<MaxLen> wleft(const IECWString<MaxLen>& s, size_t len) noexcept {
     return s.substr(0, len);
 }
 
 template<size_t MaxLen>
-inline IECWString<MaxLen> WRIGHT(const IECWString<MaxLen>& s, size_t len) noexcept {
+inline IECWString<MaxLen> wright(const IECWString<MaxLen>& s, size_t len) noexcept {
     if (len >= s.length()) return s;
     return s.substr(s.length() - len, len);
 }
 
 template<size_t MaxLen>
-inline IECWString<MaxLen> WMID(const IECWString<MaxLen>& s, size_t pos, size_t len) noexcept {
+inline IECWString<MaxLen> wmid(const IECWString<MaxLen>& s, size_t pos, size_t len) noexcept {
     if (pos == 0) return IECWString<MaxLen>();
     return s.substr(pos - 1, len);
 }
 
-template<size_t MaxLen1, size_t MaxLen2>
-inline IECWString<(MaxLen1 > MaxLen2 ? MaxLen1 : MaxLen2)> 
-WCONCAT(const IECWString<MaxLen1>& s1, const IECWString<MaxLen2>& s2) noexcept {
-    constexpr size_t ResultLen = MaxLen1 > MaxLen2 ? MaxLen1 : MaxLen2;
-    IECWString<ResultLen> result(s1);
-    result.append(s2);
-    return result;
-}
-
-/** WINSERT(IN1, IN2, P): IN2 after the first P characters of IN1. */
 template<size_t MaxLen>
-inline IECWString<MaxLen> WINSERT(const IECWString<MaxLen>& s1, const IECWString<MaxLen>& s2, size_t pos) noexcept {
-    IECWString<MaxLen> result(s1);
-    if (pos > result.length()) pos = result.length();
-    result.insert(pos, s2.c_str());
-    return result;
-}
-
-template<size_t MaxLen>
-inline IECWString<MaxLen> WDELETE(const IECWString<MaxLen>& s, size_t len, size_t pos) noexcept {
+inline IECWString<MaxLen> wdelete(const IECWString<MaxLen>& s, size_t len, size_t pos) noexcept {
     IECWString<MaxLen> result(s);
     if (pos == 0) pos = 1;
     result.erase(pos - 1, len);
     return result;
 }
 
-template<size_t MaxLen>
-inline IECWString<MaxLen> WREPLACE(const IECWString<MaxLen>& s1, const IECWString<MaxLen>& s2, size_t len, size_t pos) noexcept {
-    IECWString<MaxLen> result(s1);
-    if (pos == 0) pos = 1;
-    result.replace(pos - 1, len, s2.c_str());
-    return result;
-}
-
 template<size_t MaxLen1, size_t MaxLen2>
-inline size_t WFIND(const IECWString<MaxLen1>& s1, const IECWString<MaxLen2>& s2) noexcept {
+inline size_t wfind(const IECWString<MaxLen1>& s1, const IECWString<MaxLen2>& s2) noexcept {
     size_t pos = s1.find(s2);
     return pos == IECWString<MaxLen1>::npos ? 0 : pos + 1;
 }
+}  // namespace detail
 
 template<size_t MaxLen1, size_t MaxLen2>
 inline bool GT_WSTRING(const IECWString<MaxLen1>& s1, const IECWString<MaxLen2>& s2) noexcept {
@@ -661,18 +754,18 @@ inline size_t LEN(const S& s) noexcept {
 
 template<typename S, typename = detail::if_wstring<S>>
 inline detail::wstring_value_t<S> LEFT(const S& s, size_t len) noexcept {
-    return WLEFT(detail::wvalue(s), len);
+    return detail::wleft(detail::wvalue(s), len);
 }
 
 template<typename S, typename = detail::if_wstring<S>>
 inline detail::wstring_value_t<S> RIGHT(const S& s, size_t len) noexcept {
-    return WRIGHT(detail::wvalue(s), len);
+    return detail::wright(detail::wvalue(s), len);
 }
 
 /** MID(IN, L, P): L characters starting at position P, counted from 1. */
 template<typename S, typename = detail::if_wstring<S>>
 inline detail::wstring_value_t<S> MID(const S& s, size_t len, size_t pos) noexcept {
-    return WMID(detail::wvalue(s), pos, len);
+    return detail::wmid(detail::wvalue(s), pos, len);
 }
 
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
@@ -702,7 +795,7 @@ inline detail::joined_wstring<A, B> INSERT(const A& s1, const B& s2, size_t pos)
 
 template<typename S, typename = detail::if_wstring<S>>
 inline detail::wstring_value_t<S> DELETE_STR(const S& s, size_t len, size_t pos) noexcept {
-    return WDELETE(detail::wvalue(s), len, pos);
+    return detail::wdelete(detail::wvalue(s), len, pos);
 }
 
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
@@ -715,7 +808,29 @@ inline detail::joined_wstring<A, B> REPLACE(const A& s1, const B& s2, size_t len
 
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
 inline size_t FIND(const A& s1, const B& s2) noexcept {
-    return WFIND(detail::wvalue(s1), detail::wvalue(s2));
+    return detail::wfind(detail::wvalue(s1), detail::wvalue(s2));
 }
+
+/** What the code of a library compiled by an earlier version calls. */
+namespace legacy {
+template<typename S, typename = detail::if_wstring<S>>
+inline size_t WLEN(const S& s) noexcept { return LEN(s); }
+template<typename S, typename = detail::if_wstring<S>>
+inline detail::wstring_value_t<S> WLEFT(const S& s, size_t len) noexcept { return LEFT(s, len); }
+template<typename S, typename = detail::if_wstring<S>>
+inline detail::wstring_value_t<S> WRIGHT(const S& s, size_t len) noexcept { return RIGHT(s, len); }
+template<typename S, typename = detail::if_wstring<S>>
+inline detail::wstring_value_t<S> WMID(const S& s, size_t pos, size_t len) noexcept { return MID(s, len, pos); }
+template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
+inline auto WCONCAT(const A& a, const B& b) noexcept { return CONCAT(a, b); }
+template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
+inline auto WINSERT(const A& a, const B& b, size_t pos) noexcept { return INSERT(a, b, pos); }
+template<typename S, typename = detail::if_wstring<S>>
+inline detail::wstring_value_t<S> WDELETE(const S& s, size_t len, size_t pos) noexcept { return DELETE_STR(s, len, pos); }
+template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
+inline auto WREPLACE(const A& a, const B& b, size_t len, size_t pos) noexcept { return REPLACE(a, b, len, pos); }
+template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
+inline size_t WFIND(const A& a, const B& b) noexcept { return FIND(a, b); }
+}  // namespace legacy
 
 } // namespace strucpp

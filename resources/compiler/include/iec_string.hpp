@@ -86,6 +86,10 @@ public:
         assign(other.c_str(), other.length());
     }
 
+    /** From a variable of another length (a parameter of an alias type). */
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    IECString(const IECStringVar<OtherLen>& other) noexcept;
+
     IECString(const IECString&) = default;
     IECString(IECString&&) = default;
     IECString& operator=(const IECString&) = default;
@@ -105,6 +109,12 @@ public:
     // Cross-type assignment from IECStringVar (defined after IECStringVar class)
     template<size_t OtherLen>
     inline IECString& operator=(const IECStringVar<OtherLen>& other) noexcept;
+
+    /**
+     * Store `v` up to its terminator, for a REFERENCE TO of another length:
+     * nothing past it is written, as the variable may be shorter.
+     */
+    void store(const IECString& v) noexcept { assign(v.c_str(), v.length()); }
 
     /** Characters before the first NUL, at most MaxLen. */
     size_t length() const noexcept {
@@ -494,7 +504,78 @@ inline IECStringVar<MaxLen>& iec_var_at(IECStringVar<MaxLen>& target) noexcept {
     return target;
 }
 
+/** The BYTEs of a string, counted from 0 up to its declared length, its end mark included. */
+template<size_t MaxLen, bool Const>
+class IECStringUnits {
+    using string_type = std::conditional_t<Const, const IECString<MaxLen>, IECString<MaxLen>>;
+    using unit_type = std::conditional_t<Const, const IECVar<BYTE_t>, IECVar<BYTE_t>>;
+    string_type* text_;
+
+public:
+    explicit IECStringUnits(string_type& text) noexcept : text_(&text) {}
+    unit_type& at(int64_t index) const {
+        static_assert(sizeof(IECVar<BYTE_t>) == sizeof(char) && alignof(IECVar<BYTE_t>) == alignof(char),
+                      "a BYTE must have the layout of a character");
+        if (index < 0 || static_cast<uint64_t>(index) > MaxLen) {
+            iec_string_index_fault();
+        }
+        return reinterpret_cast<unit_type&>(text_->data()[index]);
+    }
+};
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, false> iec_string_units(IECString<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, false>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, true> iec_string_units(const IECString<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, true>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, false> iec_string_units(IECStringVar<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, false>(reinterpret_cast<IECString<MaxLen>&>(text));
+}
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, true> iec_string_units(const IECStringVar<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, true>(reinterpret_cast<const IECString<MaxLen>&>(text));
+}
+/** The same of a string value (a shared string read, a PROPERTY), which it keeps. */
+template<size_t MaxLen>
+class IECStringUnitsOf {
+    IECString<MaxLen> text_;
+
+public:
+    explicit IECStringUnitsOf(const IECString<MaxLen>& text) noexcept : text_(text) {}
+    IECVar<BYTE_t> at(int64_t index) const { return IECStringUnits<MaxLen, true>(text_).at(index); }
+};
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(IECString<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(const IECString<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(IECStringVar<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(reinterpret_cast<const IECString<MaxLen>&>(text));
+}
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(const IECStringVar<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(reinterpret_cast<const IECString<MaxLen>&>(text));
+}
+
+/** What is no string is indexed as it is. */
+template<typename T>
+inline T&& iec_string_units(T&& value) noexcept {
+    return static_cast<T&&>(value);
+}
+
 using STRING_VAR = IECStringVar<254>;
+
+template<size_t MaxLen>
+template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int>>
+inline IECString<MaxLen>::IECString(const IECStringVar<OtherLen>& other) noexcept
+    : IECString(other.get()) {}
 
 // Deferred definition: IECString::operator=(const IECStringVar<OtherLen>&)
 // Template deduction doesn't consider user-defined conversions, so we need
@@ -637,6 +718,20 @@ inline bool operator>=(const IECString<Len1>& a, const IECStringVar<Len2>& b) no
 template<size_t Len1, size_t Len2>
 inline bool operator>=(const IECStringVar<Len1>& a, const IECString<Len2>& b) noexcept {
     return !(a < b);
+}
+
+/** `p^ := v` or `r := v`: up to its terminator only, as the variable behind the address may be a shorter one. */
+template<size_t N, typename V>
+inline void iec_store_string(IECStringVar<N>& target, const V& v) noexcept {
+    IECStringVar<N> value;
+    value = v;
+    target.raw_ptr()->store(value.get());
+}
+template<size_t N, typename V>
+inline void iec_store_string(IECString<N>& target, const V& v) noexcept {
+    IECString<N> value;
+    value = v;
+    target.store(value);
 }
 
 // Non-template alias for codegen: IEC_STRING = IECStringVar<254>

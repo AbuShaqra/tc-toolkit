@@ -31,10 +31,11 @@ const { ensureLocalStub, scanLocalStubs, localDependencies, localStubStale } = r
 /** Where the packs are published (a public repository's latest release). */
 const DEFAULT_INDEX_URL = 'https://github.com/AbuShaqra/tc-toolkit-stubs/releases/latest/download/index.json';
 /**
- * The `.stlib` formats the bundled compiler reads: 2 has globals under another C++ name, 3 has `ANY` inputs. A pack
+ * The `.stlib` formats the bundled compiler reads: 2 has globals under another C++ name, 3 has `ANY` inputs, 4 has a
+ * STRUCT with `BIT` members. A pack
  * of another format is not used. test_stub_packs.js compares this with the compiler.
  */
-const STLIB_FORMATS = [1, 2, 3];
+const STLIB_FORMATS = [1, 2, 3, 4];
 /** How long a fetched index is trusted before it is fetched again. */
 const INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15000;

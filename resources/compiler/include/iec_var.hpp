@@ -675,6 +675,22 @@ using IEC_LONG_TIME_OF_DAY = IEC_LTOD;
 using IEC_LONG_DATE_AND_TIME = IEC_LDT;
 
 // =============================================================================
+// Calls
+// =============================================================================
+
+/** Runs F when its scope is left: the copy of a call's outputs to the caller's variables. */
+template<typename F>
+class on_return {
+public:
+    explicit on_return(F f) : f_(std::move(f)) {}
+    ~on_return() { f_(); }
+    on_return(const on_return&) = delete;
+    on_return& operator=(const on_return&) = delete;
+private:
+    F f_;
+};
+
+// =============================================================================
 // Layout: every elementary wrapper is exactly its value
 // =============================================================================
 

@@ -806,6 +806,25 @@ inline detail::iec_str_common_t<T, U, Args...> MUX(
         detail::iec_str_as<R>(rest)...);
 }
 
+/** The first POINTER TO among the inputs of a MUX. */
+template<typename T, typename... Rest>
+struct first_pointer : first_pointer<Rest...> {};
+template<typename T, typename... Rest>
+struct first_pointer<IEC_Ptr<T>, Rest...> {
+    using type = IEC_Ptr<T>;
+};
+
+/** `MUX(k, p, n)` of POINTER TO values and integers taken as addresses; a selector out of range takes the last input. */
+template<typename... Args>
+inline typename first_pointer<std::decay_t<Args>...>::type mux_address(
+    IEC_INT k, const Args&... inputs) noexcept {
+    using P = typename first_pointer<std::decay_t<Args>...>::type;
+    const P values[] = {static_cast<P>(inputs)...};
+    const auto i = iec_unwrap(k);
+    const auto last = static_cast<std::remove_const_t<decltype(i)>>(sizeof...(Args) - 1);
+    return values[i < 0 || i > last ? last : i];
+}
+
 // =============================================================================
 // Comparison Functions (ANY_ELEMENTARY -> BOOL)
 // =============================================================================
@@ -1964,6 +1983,27 @@ inline IEC_LWORD TO_LWORD(const IECWStringVar<N>& s) noexcept {
     return TO_LWORD(s.get());
 }
 
+// A string literal arrives as a C string: read as the STRING or WSTRING it is
+#define strucpp_literal_conversion(Target) \
+    inline IEC_##Target TO_##Target(const char* s) noexcept { return TO_##Target(IECString<254>(s)); } \
+    inline IEC_##Target TO_##Target(const char16_t* s) noexcept { return TO_##Target(IECWString<254>(s)); }
+strucpp_literal_conversion(BOOL)
+strucpp_literal_conversion(SINT)
+strucpp_literal_conversion(INT)
+strucpp_literal_conversion(DINT)
+strucpp_literal_conversion(LINT)
+strucpp_literal_conversion(USINT)
+strucpp_literal_conversion(UINT)
+strucpp_literal_conversion(UDINT)
+strucpp_literal_conversion(ULINT)
+strucpp_literal_conversion(REAL)
+strucpp_literal_conversion(LREAL)
+strucpp_literal_conversion(BYTE)
+strucpp_literal_conversion(WORD)
+strucpp_literal_conversion(DWORD)
+strucpp_literal_conversion(LWORD)
+#undef strucpp_literal_conversion
+
 // =============================================================================
 // Time Utilities
 // =============================================================================
@@ -2408,6 +2448,24 @@ inline auto MAX(T first, T second, U third, Args... rest) noexcept {
     return MAX(MAX(first, second), third, rest...);
 }
 
+// First two arguments of different types: all are compared in their common type
+template<typename T, typename V, typename U, typename... Args,
+    std::enable_if_t<!std::is_same<std::decay_t<T>, std::decay_t<V>>::value, int> = 0,
+    enable_if_not_all_str<T, V, U, Args...> = 0,
+    std::enable_if_t<!detail::iec_one_enum<T, V>::value, int> = 0>
+inline auto MAX(T first, V second, U third, Args... rest) noexcept
+    -> std::common_type_t<decltype(iec_unwrap(first)), decltype(iec_unwrap(second)),
+        decltype(iec_unwrap(third)), decltype(iec_unwrap(rest))...> {
+    using CT = std::common_type_t<decltype(iec_unwrap(first)), decltype(iec_unwrap(second)),
+        decltype(iec_unwrap(third)), decltype(iec_unwrap(rest))...>;
+    CT result = static_cast<CT>(iec_unwrap(first));
+    for (CT value : {static_cast<CT>(iec_unwrap(second)), static_cast<CT>(iec_unwrap(third)),
+                     static_cast<CT>(iec_unwrap(rest))...}) {
+        if (value > result) result = value;
+    }
+    return result;
+}
+
 /**
  * MIN - Minimum (variadic)
  * Input: ANY_ELEMENTARY, Output: ANY_ELEMENTARY (same type)
@@ -2420,6 +2478,24 @@ inline auto MAX(T first, T second, U third, Args... rest) noexcept {
 template<typename T, typename U, typename... Args, enable_if_any_elementary<T> = 0>
 inline auto MIN(T first, T second, U third, Args... rest) noexcept {
     return MIN(MIN(first, second), third, rest...);
+}
+
+// First two arguments of different types: all are compared in their common type
+template<typename T, typename V, typename U, typename... Args,
+    std::enable_if_t<!std::is_same<std::decay_t<T>, std::decay_t<V>>::value, int> = 0,
+    enable_if_not_all_str<T, V, U, Args...> = 0,
+    std::enable_if_t<!detail::iec_one_enum<T, V>::value, int> = 0>
+inline auto MIN(T first, V second, U third, Args... rest) noexcept
+    -> std::common_type_t<decltype(iec_unwrap(first)), decltype(iec_unwrap(second)),
+        decltype(iec_unwrap(third)), decltype(iec_unwrap(rest))...> {
+    using CT = std::common_type_t<decltype(iec_unwrap(first)), decltype(iec_unwrap(second)),
+        decltype(iec_unwrap(third)), decltype(iec_unwrap(rest))...>;
+    CT result = static_cast<CT>(iec_unwrap(first));
+    for (CT value : {static_cast<CT>(iec_unwrap(second)), static_cast<CT>(iec_unwrap(third)),
+                     static_cast<CT>(iec_unwrap(rest))...}) {
+        if (value < result) result = value;
+    }
+    return result;
 }
 
 // Three or more STRING (or WSTRING) arguments, literals included: compared by
@@ -2614,6 +2690,14 @@ template<typename T>
 struct iec_size_of_type<IECVar<T>> {
     static constexpr UDINT_t value = static_cast<UDINT_t>(sizeof(T));
 };
+/** A REFERENCE TO is as large as the variable it refers to, bound or not. */
+template<typename T>
+struct iec_size_of_type<IEC_REFERENCE_TO<T>>
+    : iec_size_of_type<typename IEC_REFERENCE_TO<T>::target_type> {};
+template<typename T>
+inline IEC_UDINT IEC_SIZEOF(const IEC_REFERENCE_TO<T>&) noexcept {
+    return iec_size_of_type<IEC_REFERENCE_TO<T>>::value;
+}
 
 /**
  * MEMCPY(dest, src, n) - Copies n bytes from src to dest.

@@ -117,7 +117,7 @@ async function libraryScenario(tmp, setup, gppPath) {
     fs.writeFileSync(path.join(ws, 'library-signatures.xml'), SIGNATURES);
     fs.writeFileSync(path.join(projectDir, 'SynLib.tmc'), TMC);
     const decl = ['PROGRAM P_LibUse', 'VAR', '\tfbAxis : FB_SynAxis;', '\tfbLog : SynMotion.FB_SynLogger;', '\tfbTimer : SynMotion.TON;',
-        '\tstPos : ST_SynPos;', '\tsName : T_SynName;', '\tnSum : DINT;', '\tfDist : LREAL;', '\tbOk : BOOL;', '\taBuf : ARRAY [0..15] OF INT;', 'END_VAR'].join('\r\n');
+        '\tfbChild : FB_LibChild;', '\tstPos : ST_SynPos;', '\tsName : T_SynName;', '\tnSum : DINT;', '\tfDist : LREAL;', '\tbOk : BOOL;', '\taBuf : ARRAY [0..15] OF INT;', 'END_VAR'].join('\r\n');
     const impl = (extra) => ['nSum := F_SynAdd(nA := 1, nB := 2);', 'fDist := SynMotion.F_SynDistance(stFrom := stPos, stTo := stPos, bValid => bOk);',
         'fbAxis(bExecute := TRUE, fTarget := 10.0, sAxisName := sName, stPos := stPos);', 'bOk := fbAxis.MSynReset(bHard := FALSE);',
         'nSum := fbAxis.nSynCount;', "fbLog(sMessage := 'synthetic');", 'fbTimer(IN := bOk, PT := T#1S);', 'stPos.fX := cSynGain;',
