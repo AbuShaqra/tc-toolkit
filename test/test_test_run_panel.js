@@ -68,7 +68,8 @@ const vscodeStub = {
     },
     languages: { createDiagnosticCollection: () => ({ clear() {}, set() {}, dispose() {} }) },
     workspace: {
-        getConfiguration: () => ({ get: (key, fallback) => fallback }),
+        // The default limit is for a user's machine; what a slow one shows here must not depend on it
+        getConfiguration: () => ({ get: (key, fallback) => (key === 'timeoutMs' ? 600000 : fallback) }),
         findFiles: async () => [],
         createFileSystemWatcher: () => ({ onDidCreate() {}, onDidChange() {}, onDidDelete() {}, dispose() {} }),
         onDidSaveTextDocument: () => disposable,

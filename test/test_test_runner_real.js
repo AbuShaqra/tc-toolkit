@@ -12,6 +12,7 @@ const os = require('os');
 const path = require('path');
 const { exportProjectSources, runCompiler, runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
+const { compilerNode } = require('./_compilerNode');
 
 const ROOT = path.join(__dirname, '..');
 const PROJECT = path.join(ROOT, 'sample/TcToolkitSample/TcToolkitSample_PLC');
@@ -30,6 +31,7 @@ function ok(msg) {
 }
 
 async function main() {
+    const node = await compilerNode();
     if (!fs.existsSync(PROJECT)) {
         console.log('[SKIP] the sample project is absent (CI checkout); the real run is a local gate');
         return;
@@ -52,7 +54,7 @@ async function main() {
         const { result } = await runProjectTests(
             { dir: PROJECT, plcprojPath: path.join(PROJECT, 'TcToolkitSample_PLC.plcproj'), objectFiles },
             [listed],
-            { extensionRoot: ROOT, compilerPath: COMPILER, nodePath: process.execPath, mode: ['--list-tests'], timeoutMs: 120000 }
+            { extensionRoot: ROOT, compilerPath: COMPILER, nodePath: node, mode: ['--list-tests'], timeoutMs: 120000 }
         );
         const entry = (result.report?.files ?? []).find((f) => path.resolve(f.path) === path.resolve(listed));
         assert(result.exitCode === 0 && entry !== undefined
@@ -82,7 +84,7 @@ async function main() {
         const result = await runCompiler(
             {
                 compilerPath: COMPILER,
-                nodePath: process.execPath,
+                nodePath: node,
                 dialectFile: DIALECT,
                 cxxFlags: `-I "${INCLUDE}"`,
                 gppPath: gpp.path,
@@ -155,7 +157,7 @@ END_TEST
         const run2 = await runCompiler(
             {
                 compilerPath: COMPILER,
-                nodePath: process.execPath,
+                nodePath: node,
                 dialectFile: DIALECT,
                 cxxFlags: `-I "${INCLUDE}"`,
                 gppPath: gpp.path,
