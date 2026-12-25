@@ -762,6 +762,16 @@ var FEATURES = Object.freeze(withIds({
     docs: "no `LTIME` preset `PT` of a `TIME` timer: `ton1(PT := LTIME#1s)`, which IEC 61131-3 allows (Table 46), is refused, as TwinCAT does; `LTP`, `LTON` and `LTOF` take one ([below](#ltime-presets))",
     summary: "no LTIME preset PT of the timers TP, TON and TOF",
     constructs: ["LTIME preset of TP, TON or TOF"]
+  },
+  required_function_inputs: {
+    docs: "every input without an initial value is given in the call of a `FUNCTION`: `F(a := 1)` without `b`, which IEC 61131-3 allows (6.6.1.4: `b` has its initial value), is refused, as TwinCAT does ([below](#inputs-left-out-of-a-call))",
+    summary: "no input left out in the call of a FUNCTION",
+    constructs: ["call of a FUNCTION without one of its inputs"]
+  },
+  constant_bit_access: {
+    docs: "a bit selected by the name of a constant: `w.K` with `K : INT := 3` is `w.3`; IEC 61131-3 takes an integer literal only (Table 17)",
+    summary: "a bit selected by a constant's name (w.K)",
+    constructs: ["bit selected by a constant"]
   }
 }));
 var KNOWN_FEATURES = Object.freeze(Object.keys(FEATURES));
@@ -13525,7 +13535,9 @@ var DEFAULT_PROFILE_FEATURE_IDS = [
   "bit_conversions_by_value",
   "no_first_falling_edge",
   "empty_constructs",
-  "task_without_priority"
+  "task_without_priority",
+  "required_function_inputs",
+  "constant_bit_access"
 ];
 var DEFAULT_PROFILE = {
   id: "default",
@@ -32057,6 +32069,66 @@ function sourceDeclaredNames(ast, withLists = true) {
   return names;
 }
 
+// dist/library/cpp-words.js
+var RUNTIME_IEC_NAMES = /* @__PURE__ */ new Set([
+  "IEC_ARRAY_1D",
+  "IEC_ARRAY_2D",
+  "IEC_ARRAY_3D",
+  "IEC_BOOL",
+  "IEC_BYTE",
+  "IEC_CHAR",
+  "IEC_DATE",
+  "IEC_DATE_AND_TIME",
+  "IEC_DINT",
+  "IEC_DT",
+  "IEC_DWORD",
+  "IEC_ENUM",
+  "IEC_INOUT",
+  "IEC_INT",
+  "IEC_ITF",
+  "IEC_KIND_DATE",
+  "IEC_KIND_DT",
+  "IEC_KIND_TIME",
+  "IEC_KIND_TOD",
+  "IEC_LDATE",
+  "IEC_LDT",
+  "IEC_LINT",
+  "IEC_LONG_DATE_AND_TIME",
+  "IEC_LONG_TIME_OF_DAY",
+  "IEC_LREAL",
+  "IEC_LTIME",
+  "IEC_LTOD",
+  "IEC_LWORD",
+  "IEC_NS_PER_DAY",
+  "IEC_NULL",
+  "IEC_RANGE_CHECK",
+  "IEC_RAW",
+  "IEC_REAL",
+  "IEC_REFERENCE_TO",
+  "IEC_REF_TO",
+  "IEC_SECONDS_PER_DAY",
+  "IEC_SINT",
+  "IEC_SIZEOF",
+  "IEC_STRING",
+  "IEC_SUBRANGE",
+  "IEC_TIME",
+  "IEC_TIME_OF_DAY",
+  "IEC_TOD",
+  "IEC_UDINT",
+  "IEC_UINT",
+  "IEC_ULINT",
+  "IEC_USINT",
+  "IEC_WCHAR",
+  "IEC_WORD",
+  "IEC_WSTRING",
+  "IEC_XWORD",
+  "IEC___SYSTEM_ANYTYPE",
+  "IEC___SYSTEM_TYPE_CLASS"
+]);
+function isRuntimeWord(word) {
+  return !/[A-Z]/.test(word) || RUNTIME_IEC_NAMES.has(word) || word.startsWith("IEC_") && /[a-z]/.test(word);
+}
+
 // dist/library/clash-renames.js
 function clashRenamedName(name, library) {
   return `${name.toUpperCase()}__${stNamespaceOfName(library).toUpperCase()}`;
@@ -32449,6 +32521,8 @@ function applyRenamings(archives, all) {
         const names = new Map(cppNamesOf(r.cpp, r.newCpp, r.kind, r.header, declared3));
         for (const tok of `${chunk.header}
 ${chunk.cpp}`.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []) {
+          if (isRuntimeWord(tok))
+            continue;
           const out = names.get(tok.toUpperCase());
           if (out === void 0)
             continue;
@@ -57206,6 +57280,21 @@ function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__
     }
     return void 0;
   };
+  const characterConstant = (expr, type2) => {
+    let value = expr;
+    for (let depth = 0; value !== void 0 && depth < 32; depth++) {
+      while (value.kind === "ParenthesizedExpression")
+        value = value.expression;
+      if (value.kind === "LiteralExpression") {
+        return depth > 0 && characterLiteral(value) !== void 0 ? { ...value, sourceSpan: expr.sourceSpan } : void 0;
+      }
+      if (value.kind !== "VariableExpression" || value.fieldAccess.length > 0 || value.subscripts.length > 0 || value.isDereference || resolver.nonIntegerType(value) !== type2) {
+        return void 0;
+      }
+      value = globalConstantInitializer(value.name);
+    }
+    return void 0;
+  };
   const localConstant = (name, scope) => {
     const upper = name.toUpperCase();
     for (let i = scope.length - 1; i >= 0; i--) {
@@ -57492,6 +57581,9 @@ function resolveArrayBounds(unit, supplied = {}, libraryConstants = /* @__PURE__
         continue;
       }
       last2 = void 0;
+      if (characters) {
+        member2.value = characterConstant(member2.value, stored) ?? member2.value;
+      }
       const text = characters ? characterLiteral(member2.value) : void 0;
       if (text !== void 0) {
         const { units } = charLiteralUnits(text);
@@ -69060,6 +69152,10 @@ var TypeChecker = class _TypeChecker {
       this.reportMemberOnce(`A bit is selected by a number or an integer constant, not by '${name}' of type ${type2.name}`, name, expr);
       return;
     }
+    if (!hasFeature(this.features, FEATURES.constant_bit_access)) {
+      this.addError(`A bit selected by the constant '${name}' needs the feature constant_bit_access; write the number of the bit`, expr.sourceSpan.startLine, expr.sourceSpan.startCol, expr.sourceSpan.file);
+      this.hint(FEATURES.constant_bit_access);
+    }
     const value = sym.kind === "constant" && sym.isInput === true ? void 0 : foldIntegerConstant({
       kind: "VariableExpression",
       sourceSpan: expr.sourceSpan,
@@ -73178,7 +73274,7 @@ var TypeChecker = class _TypeChecker {
     } else if (expr.operator === "*" && this.durationTimesNumber(leftType, rightType) !== void 0) {
       type2 = this.durationTimesNumber(leftType, rightType);
     } else if (["+", "-", "*", "/", "MOD", "**"].includes(expr.operator)) {
-      type2 = expr.addressArithmetic === true && this.isAddressValue(expr, scope) ? ELEMENTARY_TYPES["__XWORD"] : this.xwordOffsetType(expr, leftType, rightType) ?? this.numberBesideLongTemporal(expr, leftType, rightType) ?? this.untypedWithBitString(expr, leftType, rightType) ?? this.untypedWithInteger(expr, leftType, rightType) ?? this.usintWithSigned(expr, leftType, rightType) ?? getCommonType(leftType, rightType) ?? getCommonType(this.numberBaseOf(leftType), this.numberBaseOf(rightType)) ?? leftType;
+      type2 = expr.addressArithmetic === true && this.isAddressValue(expr, scope) ? ELEMENTARY_TYPES["__XWORD"] : this.xwordOffsetType(expr, leftType, rightType) ?? this.numberBesideLongTemporal(expr, leftType, rightType) ?? this.untypedWithBitString(expr, leftType, rightType) ?? this.untypedWithInteger(expr, leftType, rightType) ?? this.usintWithSigned(expr, leftType, rightType) ?? this.lintWithUlint(leftType, rightType) ?? getCommonType(leftType, rightType) ?? getCommonType(this.numberBaseOf(leftType), this.numberBaseOf(rightType)) ?? leftType;
     } else {
       type2 = leftType;
     }
@@ -73194,6 +73290,11 @@ var TypeChecker = class _TypeChecker {
       expr.resolvedType = type2;
     this.markUnsignedDifference(expr);
     return type2;
+  }
+  /** LINT for a ULINT and a LINT in either order: no type holds both. */
+  lintWithUlint(left, right) {
+    const names = [left, right].map((t) => this.integerOrBitBase(t));
+    return names.includes("LINT") && names.includes("ULINT") ? ELEMENTARY_TYPES["LINT"] : void 0;
   }
   /**
    * The canonical elementary type of a date and time function's argument:
@@ -96855,6 +96956,7 @@ var TypeChecker = class _TypeChecker {
       return;
     this.reportMissingInputs(expr, kind, name, missing, {
       positional: positional.length > 0 && !mixed,
+      unnamed: positional.length > 0 || args.length === 0,
       strict
     });
   }
@@ -96912,12 +97014,13 @@ var TypeChecker = class _TypeChecker {
   }
   /** The inputs a call leaves out (a FUNCTION's: checkRequiredFunctionInputs of the analyzer). */
   reportMissingInputs(expr, kind, name, missing, call) {
-    if (kind === "FUNCTION")
+    if (kind === "FUNCTION" && (call.unnamed || hasFeature(this.features, FEATURES.required_function_inputs))) {
       return;
+    }
     const { startLine, startCol, file } = expr.sourceSpan;
     const several = missing.length > 1;
     const list = missing.map((p) => `'${p.name}'`).join(", ");
-    if (kind === "METHOD") {
+    if (kind === "METHOD" || kind === "FUNCTION") {
       if (call.positional) {
         this.addError(`'${name}' is missing required input${several ? "s" : ""}: ${missing.map((p) => p.name).join(", ")}`, startLine, startCol, file);
       } else if (!this.inOutErrors) {
@@ -108184,24 +108287,24 @@ var SemanticAnalyzer = class {
                 address: decl.address,
                 ...block.isConstant && block.blockType === "VAR_IN_OUT" ? { isInOutConstant: true } : {}
               });
-              if (decl.address && !isWildcardAddress(decl.address) && !LOCATABLE_BLOCK_TYPES.has(block.blockType)) {
-                this.addError(`Variable '${name}' in ${block.blockType} cannot have a location ('AT ${decl.address}'). Only VAR and VAR_GLOBAL declarations may be located.` + (block.blockType === "VAR_EXTERNAL" ? ` A VAR_EXTERNAL references storage owned by a CONFIGURATION VAR_GLOBAL \u2014 declare the address on that VAR_GLOBAL and drop it here.` : ` Move '${name}' to a VAR block, or to CONFIGURATION VAR_GLOBAL if other POUs need it.`), decl.sourceSpan.startLine, decl.sourceSpan.startCol, decl.sourceSpan.file);
-              } else if (decl.address && !isWildcardAddress(decl.address)) {
-                const parsed = parseAddress(decl.address);
-                if (parsed) {
-                  this.locatedVars.push({
-                    name,
-                    address: decl.address,
-                    parsed,
-                    typeName: decl.type.name,
-                    scopeType,
-                    scopeName,
-                    ...methodName !== void 0 ? { methodName } : {},
-                    declaration: decl
-                  });
-                } else {
-                  this.addError(unusableAddressMessage(decl), decl.sourceSpan.startLine, decl.sourceSpan.startCol, decl.sourceSpan.file);
-                }
+            }
+            if (decl.address && !isWildcardAddress(decl.address) && !LOCATABLE_BLOCK_TYPES.has(block.blockType)) {
+              this.addError(`Variable '${name}' in ${block.blockType} cannot have a location ('AT ${decl.address}'). Only VAR and VAR_GLOBAL declarations may be located.` + (block.blockType === "VAR_EXTERNAL" ? ` A VAR_EXTERNAL references storage owned by a CONFIGURATION VAR_GLOBAL \u2014 declare the address on that VAR_GLOBAL and drop it here.` : ` Move '${name}' to a VAR block, or to CONFIGURATION VAR_GLOBAL if other POUs need it.`), decl.sourceSpan.startLine, decl.sourceSpan.startCol, decl.sourceSpan.file);
+            } else if (decl.address && !isWildcardAddress(decl.address)) {
+              const parsed = parseAddress(decl.address);
+              if (parsed) {
+                this.locatedVars.push({
+                  name,
+                  address: decl.address,
+                  parsed,
+                  typeName: decl.type.name,
+                  scopeType,
+                  scopeName,
+                  ...methodName !== void 0 ? { methodName } : {},
+                  declaration: decl
+                });
+              } else {
+                this.addError(unusableAddressMessage(decl), decl.sourceSpan.startLine, decl.sourceSpan.startCol, decl.sourceSpan.file);
               }
             }
           } catch (err) {
@@ -111575,10 +111678,10 @@ var SemanticAnalyzer = class {
     return true;
   }
   /**
-   * Option A: every input without an initial value is mandatory. Resolve the
-   * call's named/positional arguments to parameter slots (mirroring the
-   * codegen's argument reordering) and error if any mandatory input is left
-   * unsupplied.
+   * The inputs without an initial value that a call leaves out: an error in a
+   * list with positional arguments and with
+   * required_function_inputs, else a formal list may be incomplete (Ed. 3,
+   * 6.6.1.4). The slots are resolved as codegen reorders the arguments.
    */
   checkRequiredFunctionInputs(expr, sym, userArgs, misnamed = 0) {
     const inputParams = this.functionInputParams(sym);
@@ -111606,8 +111709,11 @@ var SemanticAnalyzer = class {
       pi++;
     }
     const missing = required.filter((p) => !satisfied.has(p.name)).map((p) => p.name);
+    const implicit = this.implicitParameterNames(sym);
+    if (userArgs.length > 0 && positional.length === 0 && !hasFeature(this.features, FEATURES.required_function_inputs) && !missing.some((n) => implicit.has(n))) {
+      return;
+    }
     if (missing.length > misnamed) {
-      const implicit = this.implicitParameterNames(sym);
       this.addError(`'${expr.functionName.toUpperCase()}' is missing required input${missing.length > 1 ? "s" : ""}: ${missing.join(", ")}${implicitParameterHint(missing.filter((n) => implicit.has(n)))}`, expr.sourceSpan.startLine, expr.sourceSpan.startCol, expr.sourceSpan.file);
     }
   }
@@ -146485,9 +146591,10 @@ function listedGlobalName(upper, use) {
 function typesNamedInCpp(code, ownership, own) {
   const names = /* @__PURE__ */ new Set();
   for (const [, cast, word] of code.matchAll(/"(?:\\.|[^"\\])*"|\/\/.*|static_cast<(\w+)>|\b([A-Za-z_]\w*)\b/g)) {
-    const named2 = (cast ?? word)?.toUpperCase();
-    if (named2 === void 0)
+    const written2 = cast ?? word;
+    if (written2 === void 0 || isRuntimeWord(written2))
       continue;
+    const named2 = written2.toUpperCase();
     const type2 = named2.startsWith("IEC_") ? named2.slice(4) : named2;
     if (cast === void 0 && type2 === named2 && !type2.includes("__"))
       continue;
