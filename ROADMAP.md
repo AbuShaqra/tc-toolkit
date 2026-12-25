@@ -188,9 +188,8 @@ Two ways around it:
 3.1.4024/3.1.4026 by the user; dev-host green. Container and views renamed TC Toolkit / PLC Objects / PLC Libraries
 in PR #33. Templates: `scripts/build-project-templates.js` → `resources/templates/tc3.1.4024/`, `tc3.1.4026/`
 (inventory in DEVELOPMENT.md "Project templates").
-- **TODO — phase 2:** decision 1's XAE automation — *Create New Project* drives XAE (as
-  `scripts/Create sample PLC project/build-sample-solution.ps1` does) where TwinCAT is installed. Not
-  started; listed in the Backlog.
+- **No phase 2 (user, 2026-12-25):** creating the project through XAE is dropped; the templates do the job, with or
+  without TwinCAT installed.
 
 ### R3.5 — Compile Project: compiler at release I, conditional pragmas, `.plcproj` compiler defines
 
@@ -452,8 +451,6 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
   NetId if another system answers at it through a route. Unlikely; a check against the router's route list would close it.
 - **R14 phase 2** (each needs a Windows probe): remote targets (routes), build one project of a multi-project solution,
   and the Build-pane line numbering inside methods/actions ("approximate" today). The boot project shipped with R15.
-- **R2 phase 2: Create New Project through XAE** where TwinCAT is installed (as
-  `scripts/Create sample PLC project/build-sample-solution.ps1` does); the XAE Shell path settings it needs exist. Not started.
 - **Double-click on a Problems row** opens a `.TcPOU` without jumping (VS Code gives a custom editor no position); the code
   link jumps. Look for a supported way, else say so in the README.
 - **R12b informational branch state:** evaluate the `.plcproj` defines in the language server for a hover on `{IF}` and

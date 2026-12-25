@@ -434,8 +434,8 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   `projectMap.js`; `test_objects_tree_ids.js` pins 396 ids / 301 reveal chains (a required gate); suite 84/84 FULL.
   Intended fix: grouped-mode reveal chains now show the tree's own project label (86 mismatches gone). **MERGED** — PR #30 squash `d97cec3`
   into `dev` 2026-11-09 after the dev-host gate passed on Windows; the session branch was restarted from `dev`. and R3.2 full scope (7 d). Next roadmap item: R4.
-- **R2 sidebar/start page + project creation:** shipped (PR #31, 2026-11-10); the XAE-automation phase 2 is still
-  TODO in ROADMAP R2. The `.xtv` `TmcHash` is kept stale on purpose (XAE recomputes it).
+- **R2 sidebar/start page + project creation:** shipped (PR #31, 2026-11-10); creating one through XAE (phase 2) was
+  dropped by the user on 2026-12-25. The `.xtv` `TmcHash` is kept stale on purpose (XAE recomputes it).
 - **Licence AGPL-3.0-or-later** since v0.11.0 (user's call 2026-11-09; ≤ 0.10.1 stay MIT): `LICENSE` is the verbatim
   gnu.org text (sha256 `0d96a4ff…abcb0`), shipped in the VSIX. Monaco keeps its MIT notice. Optional, not done: SPDX headers.
 - **Compiler name in the UI (user ruling 2026-11-09):** the extension's UI and user-facing README name no compiler
