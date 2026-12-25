@@ -474,6 +474,85 @@ STRUCPP_TYPED_TRUNC(UDINT)
 STRUCPP_TYPED_TRUNC(ULINT)
 #undef STRUCPP_TYPED_TRUNC
 
+namespace detail {
+/** Whether every hexadecimal digit of `v` is a decimal one. */
+inline bool iec_bcd_valid(uint64_t v) noexcept {
+    for (; v != 0u; v >>= 4) {
+        if ((v & 0xFu) > 9u) return false;
+    }
+    return true;
+}
+/** The number whose decimal digits are the hexadecimal ones of `v`; 0 when one is no decimal digit. */
+inline uint64_t iec_from_bcd(uint64_t v) noexcept {
+    uint64_t result = 0u;
+    for (uint64_t weight = 1u; v != 0u; v >>= 4, weight *= 10u) {
+        const uint64_t digit = v & 0xFu;
+        if (digit > 9u) return 0u;
+        result += digit * weight;
+    }
+    return result;
+}
+/** The low decimal digits of `v`, as many as the bit string Bits holds, one per 4 bits. */
+template<typename Bits>
+inline Bits iec_to_bcd(uint64_t v) noexcept {
+    uint64_t result = 0u;
+    for (unsigned shift = 0u; shift < sizeof(Bits) * 8u; shift += 4u, v /= 10u) {
+        result |= (v % 10u) << shift;
+    }
+    return static_cast<Bits>(result);
+}
+}  // namespace detail
+
+/**
+ * BCD conversions (IEC 61131-3 Ed. 3, Table 22) between BYTE, WORD, DWORD, LWORD
+ * and USINT, UINT, UDINT, ULINT. An invalid digit gives 0; a number too large
+ * for the integer keeps its low bits, for the bit string its low digits.
+ */
+#define STRUCPP_BCD_PAIR(BITS, UINTEGER)                                            \
+    template<typename T>                                                            \
+    inline IEC_##UINTEGER BITS##_BCD_TO_##UINTEGER(T value) noexcept {              \
+        return IEC_##UINTEGER(static_cast<UINTEGER##_t>(                            \
+            detail::iec_from_bcd(static_cast<BITS##_t>(iec_unwrap(value)))));       \
+    }                                                                               \
+    template<typename T>                                                            \
+    inline IEC_##BITS UINTEGER##_TO_BCD_##BITS(T value) noexcept {                  \
+        return IEC_##BITS(detail::iec_to_bcd<BITS##_t>(                             \
+            static_cast<UINTEGER##_t>(iec_unwrap(value))));                         \
+    }
+#define STRUCPP_BCD_OF(BITS, UINTEGER)                                              \
+    STRUCPP_BCD_PAIR(BITS, USINT)                                                   \
+    STRUCPP_BCD_PAIR(BITS, UINT)                                                    \
+    STRUCPP_BCD_PAIR(BITS, UDINT)                                                   \
+    STRUCPP_BCD_PAIR(BITS, ULINT)                                                   \
+    template<typename T>                                                            \
+    inline IEC_##BITS TO_BCD_##BITS(T value) noexcept {                             \
+        return IEC_##BITS(detail::iec_to_bcd<BITS##_t>(                             \
+            static_cast<uint64_t>(iec_unwrap(value))));                             \
+    }                                                                               \
+    template<typename T>                                                            \
+    inline IEC_##UINTEGER BCD_TO_##UINTEGER(T value) noexcept {                     \
+        return IEC_##UINTEGER(static_cast<UINTEGER##_t>(                            \
+            detail::iec_from_bcd(static_cast<uint64_t>(iec_unwrap(value)))));       \
+    }
+STRUCPP_BCD_OF(BYTE, USINT)
+STRUCPP_BCD_OF(WORD, UINT)
+STRUCPP_BCD_OF(DWORD, UDINT)
+STRUCPP_BCD_OF(LWORD, ULINT)
+#undef STRUCPP_BCD_OF
+#undef STRUCPP_BCD_PAIR
+
+/** IS_VALID_BCD (Table 39): every digit of the BYTE, WORD, DWORD or LWORD is 0 to 9. */
+template<typename T>
+inline IEC_BOOL IS_VALID_BCD(T value) noexcept {
+    return IEC_BOOL(detail::iec_bcd_valid(static_cast<uint64_t>(iec_unwrap(value))));
+}
+
+/** IS_VALID (Table 39): the REAL or LREAL is neither NaN nor infinite. */
+template<typename T, enable_if_any_real<T> = 0>
+inline IEC_BOOL IS_VALID(T value) noexcept {
+    return IEC_BOOL(std::isfinite(iec_unwrap(value)));
+}
+
 /**
  * ROUND - Round to nearest integer
  * Input: ANY_REAL, Output: ANY_REAL
@@ -911,10 +990,16 @@ constexpr bool iec_cmp_ne(X x, Y y) noexcept { return x != y; }
 template<typename X, typename Y, detail::if_cmp_mixed<X, Y> = 0>
 constexpr bool iec_cmp_ne(X x, Y y) noexcept { return !detail::iec_mixed_equal(x, y); }
 
+namespace detail {
+/** An elementary value, or a 64-bit constant of the C++ type no IECVar holds. */
+template<typename T>
+struct iec_comparable : std::integral_constant<bool,
+    is_any_elementary<T>::value || iec_cmp_int<T>::value> {};
+}  // namespace detail
 template<typename A, typename B>
 using enable_if_two_elementary = std::enable_if_t<
-    is_any_elementary_v<iec_underlying_type_t<std::decay_t<A>>> &&
-        is_any_elementary_v<iec_underlying_type_t<std::decay_t<B>>>,
+    detail::iec_comparable<iec_underlying_type_t<std::decay_t<A>>>::value &&
+        detail::iec_comparable<iec_underlying_type_t<std::decay_t<B>>>::value,
     int>;
 
 /**
@@ -1322,6 +1407,16 @@ inline auto CONVERT(From value) noexcept
     return To(iec_convert_value<typename To::value_type>(value));
 }
 
+/** The bits of `value` as a From, taken as a To of the same size (IEC 61131-3 Table 24: REAL and DWORD, LREAL and LWORD). */
+template<typename To, typename From, typename T>
+inline IECVar<To> iec_copy_bits(T value) noexcept {
+    static_assert(sizeof(To) == sizeof(From), "a copy of the bits keeps the size");
+    const From from = static_cast<From>(detail::iec_conversion_source(iec_unwrap(value)));
+    To to;
+    std::memcpy(&to, &from, sizeof(To));
+    return IECVar<To>(to);
+}
+
 // Specific conversion functions (aliases for clarity)
 template<typename T> inline IEC_BOOL TO_BOOL(T v) noexcept { return CONVERT<IEC_BOOL>(v); }
 template<typename T> inline IEC_SINT TO_SINT(T v) noexcept { return CONVERT<IEC_SINT>(v); }
@@ -1440,13 +1535,14 @@ template<size_t N> inline IEC_WCHAR TO_WCHAR(const IECWStringVar<N>& s) noexcept
 // the textual IEC literal (used by e.g. OSCAT's TIMER_EVENT_DECODE). Formats,
 // each with an optional `PREFIX#`:
 //   TIME : [T#]  (<num>(d|h|m|s|ms|us|ns))+        -> nanoseconds
-//   TOD  : [TOD#] HH:MM[:SS[.fff]]                 -> ns since midnight
-//   DATE : [D#] YYYY-MM-DD                         -> days since 1970-01-01
+//   TOD  : [TOD#] [-]HH:MM[:SS[.fff]]              -> ns since midnight
+//   DATE : [D#] [-]YYYY-MM-DD                      -> days since 1970-01-01
 //   DT   : [DT#] YYYY-MM-DD-HH:MM[:SS[.fff]]       -> ns since the Unix epoch
 // Lenient and exception-free (AVR-safe), with no undefined behaviour on any
 // input: text holding no number yields 0; other characters it does not expect
 // are skipped, and a value beyond the type's range wraps modulo 2^64.
-// Fractions are read digit by digit, exactly to the nanosecond.
+// Fractions are read digit by digit, exactly to the nanosecond. A single `_`
+// between two digits of a duration or a fraction is skipped, as in a literal.
 namespace iec_strparse {
 
 // Skip a leading `IDENT#` literal prefix (e.g. "T#", "TOD#") if present.
@@ -1464,10 +1560,9 @@ inline const char* skip_literal_prefix(const char* s) noexcept {
 /** The digits after a '.', exactly, as a count of `unit / 10^k` (digits past `unit`'s precision are dropped). */
 inline uint64_t read_fraction(const char*& s, uint64_t unit) noexcept {
     uint64_t value = 0;
-    while (*s >= '0' && *s <= '9') {
+    for (; is_digit(*s); next_digit(s)) {
         unit /= 10u;
         value += static_cast<uint64_t>(*s - '0') * unit;
-        ++s;
     }
     return value;
 }
@@ -1483,15 +1578,12 @@ inline int64_t parse_time_ns(const char* s) noexcept {
     // The magnitude, unsigned: the LTIME minimum's is 2^63
     uint64_t total = 0;
     while (*s) {
-        if (!(*s >= '0' && *s <= '9') && *s != '.') { ++s; continue; }
+        if (!is_digit(*s) && *s != '.') { ++s; continue; }
         uint64_t whole = 0;
-        while (*s >= '0' && *s <= '9') {
-            whole = whole * 10u + static_cast<uint64_t>(*s - '0');
-            ++s;
-        }
+        for (; is_digit(*s); next_digit(s)) whole = whole * 10u + static_cast<uint64_t>(*s - '0');
         const char* frac_start = nullptr;
         if (*s == '.') frac_start = ++s;
-        while (*s >= '0' && *s <= '9') ++s;  // the fraction, read once its unit is known
+        while (is_digit(*s)) next_digit(s);  // the fraction, read once its unit is known
         const char u0 = (*s >= 'A' && *s <= 'Z') ? static_cast<char>(*s + 32) : *s;
         const char u1 = *s == '\0' ? '\0'
             : (s[1] >= 'A' && s[1] <= 'Z') ? static_cast<char>(s[1] + 32) : s[1];
@@ -1516,63 +1608,71 @@ inline void read_int(const char*& s, long long& out) noexcept {
     if (end != s) s = end;
 }
 
-inline int64_t parse_tod_ns(const char* s) noexcept {
-    s = skip_literal_prefix(s);
+/** `[HH][:MM[:SS[.fff]]]` as nanoseconds, modulo 2^64. */
+inline uint64_t read_clock_ns(const char*& s) noexcept {
     long long hh = 0, mm = 0, ss = 0;
     read_int(s, hh);
     if (*s == ':') { ++s; read_int(s, mm); }
     if (*s == ':') { ++s; read_int(s, ss); }
     uint64_t frac_ns = 0;
     if (*s == '.') { ++s; frac_ns = read_fraction(s, 1000000000u); }
-    return static_cast<int64_t>(
-        static_cast<uint64_t>(hh) * 3600000000000u + static_cast<uint64_t>(mm) * 60000000000u +
-        static_cast<uint64_t>(ss) * 1000000000u + frac_ns);
+    return static_cast<uint64_t>(hh) * 3600000000000u + static_cast<uint64_t>(mm) * 60000000000u +
+           static_cast<uint64_t>(ss) * 1000000000u + frac_ns;
 }
 
-// Days from 1970-01-01 for a proleptic-Gregorian date (Hinnant's algorithm).
+inline int64_t parse_tod_ns(const char* s) noexcept {
+    s = skip_literal_prefix(s);
+    // A sign applies to the whole time: LTOD#-01:30:00 is 90 minutes before midnight
+    const bool negative = skip_sign(s);
+    const uint64_t ns = read_clock_ns(s);
+    return static_cast<int64_t>(negative ? 0u - ns : ns);
+}
+
+/** Days from 1970-01-01 for a proleptic-Gregorian date (Hinnant's algorithm), modulo 2^64. */
 inline int64_t days_from_civil(long long y, long long m, long long d) noexcept {
+    // Fields far out of range are clamped, so that no step overflows
+    const auto clamp = [](long long v, long long most) noexcept {
+        return v < -most ? -most : v > most ? most : v;
+    };
+    y = clamp(y, 4000000000000000000LL);
+    m = clamp(m, 1000000000LL);
+    d = clamp(d, 1000000000LL);
     y -= (m <= 2);
     const long long era = (y >= 0 ? y : y - 399) / 400;
     const long long yoe = y - era * 400;
     const long long doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
     const long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    return era * 146097 + doe - 719468;
+    return static_cast<int64_t>(static_cast<uint64_t>(era) * 146097u + static_cast<uint64_t>(doe) - 719468u);
 }
 
-inline int64_t parse_date_days(const char* s) noexcept {
-    s = skip_literal_prefix(s);
+/** `[-]YYYY[-MM[-DD]]` as days since 1970-01-01, a sign being the year's; false when no number stands there. */
+inline bool read_date_days(const char*& s, int64_t& days) noexcept {
+    const bool negative = skip_sign(s);
+    if (!is_digit(*s)) return false;
     long long y = 0, mo = 0, d = 0;
     read_int(s, y);
     if (*s == '-') { ++s; read_int(s, mo); }
     if (*s == '-') { ++s; read_int(s, d); }
-    return days_from_civil(y, mo ? mo : 1, d ? d : 1);
+    days = days_from_civil(negative ? -y : y, mo ? mo : 1, d ? d : 1);
+    return true;
+}
+
+inline int64_t parse_date_days(const char* s) noexcept {
+    s = skip_literal_prefix(s);
+    int64_t days = 0;
+    read_date_days(s, days);
+    return days;
 }
 
 inline int64_t parse_dt_ns(const char* s) noexcept {
     s = skip_literal_prefix(s);
-    if (!(*s >= '0' && *s <= '9')) return 0;  // no date: 0, as for no number
-    long long y = 0, mo = 0, d = 0, hh = 0, mm = 0, ss = 0;
-    read_int(s, y);
-    if (*s == '-') { ++s; read_int(s, mo); }
-    if (*s == '-') { ++s; read_int(s, d); }
-    if (*s == '-') { ++s; read_int(s, hh); }
-    if (*s == ':') { ++s; read_int(s, mm); }
-    if (*s == ':') { ++s; read_int(s, ss); }
-    // A fraction of a second, to the nanosecond: DT#1969-12-31-23:59:59.5
-    uint64_t frac_ns = 0;
-    if (*s == '.') { ++s; frac_ns = read_fraction(s, 1000000000u); }
+    int64_t days = 0;
+    if (!read_date_days(s, days)) return 0;
+    uint64_t clock_ns = 0;
+    if (*s == '-') { ++s; clock_ns = read_clock_ns(s); }
     // Modulo 2^64: the LDT minimum's day count times ns-per-day overflows
     // int64 before the time of day brings it back in range
-    // Date fields far out of range are clamped, so the day count cannot overflow
-    const auto clamp = [](long long v) noexcept {
-        return v < -1000000000LL ? -1000000000LL : v > 1000000000LL ? 1000000000LL : v;
-    };
-    const uint64_t days = static_cast<uint64_t>(
-        days_from_civil(clamp(y), mo ? clamp(mo) : 1, d ? clamp(d) : 1));
-    return static_cast<int64_t>(
-        days * 86400000000000u + static_cast<uint64_t>(hh) * 3600000000000u +
-        static_cast<uint64_t>(mm) * 60000000000u + static_cast<uint64_t>(ss) * 1000000000u +
-        frac_ns);
+    return static_cast<int64_t>(static_cast<uint64_t>(days) * 86400000000000u + clock_ns);
 }
 
 } // namespace iec_strparse
@@ -1695,9 +1795,13 @@ inline void append_fraction(IECString<254>& out, int64_t ns) noexcept {
 
 /** Days since 1970-01-01 to year, month, day (proleptic Gregorian). */
 inline void civil_from_days(int64_t z, int64_t& y, int64_t& m, int64_t& d) noexcept {
-    z += 719468;
-    const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
-    const int64_t doe = z - era * 146097;
+    // The 400-year period first, so that no day count overflows
+    int64_t era = z / 146097;
+    int64_t doe = z % 146097;
+    if (doe < 0) { doe += 146097; --era; }
+    doe += 719468;
+    era += doe / 146097;
+    doe %= 146097;
     const int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     const int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     const int64_t mp = (5 * doy + 2) / 153;
@@ -1706,24 +1810,30 @@ inline void civil_from_days(int64_t z, int64_t& y, int64_t& m, int64_t& d) noexc
     y = yoe + era * 400 + (m <= 2 ? 1 : 0);
 }
 
+/** `YYYY-MM-DD`, with a sign in front of a year below 0. */
 inline void append_date(IECString<254>& out, int64_t days) noexcept {
     int64_t y, m, d;
     civil_from_days(days, y, m, d);
-    append_padded(out, y, 4);
+    if (y < 0) out.append('-');
+    append_padded(out, y < 0 ? -y : y, 4);
     out.append('-');
     append_padded(out, m, 2);
     out.append('-');
     append_padded(out, d, 2);
 }
 
+/** `HH:MM:SS.fff`, with a sign in front of a time below 0. */
 inline void append_clock(IECString<254>& out, int64_t ns_of_day) noexcept {
-    const int64_t s = ns_of_day / 1000000000LL;
+    // The magnitude, unsigned: the LTOD minimum's is 2^63
+    const uint64_t ns = ns_of_day < 0 ? 0u - static_cast<uint64_t>(ns_of_day) : static_cast<uint64_t>(ns_of_day);
+    const int64_t s = static_cast<int64_t>(ns / 1000000000u);
+    if (ns_of_day < 0) out.append('-');
     append_padded(out, s / 3600, 2);
     out.append(':');
     append_padded(out, (s / 60) % 60, 2);
     out.append(':');
     append_padded(out, s % 60, 2);
-    append_fraction(out, ns_of_day % 1000000000LL);
+    append_fraction(out, static_cast<int64_t>(ns % 1000000000u));
 }
 
 }  // namespace iec_literal_text
@@ -1896,8 +2006,7 @@ inline IEC_LDT TO_LDT(const char16_t* s) noexcept { return TO_LDT(WSTRING_TO_STR
 // WSTRING_TO_STRING (lossy narrow-to-ASCII; same caveat the standard
 // transcoding helpers document) and then reuse the STRING parsers
 // already defined in iec_string.hpp.  This keeps the parsing semantics
-// (strtoul / strtol / strtod) byte-identical between the STRING and
-// WSTRING surfaces, and the narrow conversion is correct for the
+// identical between the STRING and WSTRING surfaces, and the narrow conversion is correct for the
 // numeric ASCII / Latin-1 subset users actually write into STRING
 // literals.
 
@@ -2095,9 +2204,9 @@ inline T NEG(T value) noexcept {
     return T(iec_neg<V>(iec_unwrap(value)));
 }
 
-// Integers of different C++ types, as a computed operand and a variable have
-// (`unsigned int`, IEC_LINT): all are taken in their common type. Only for calls
-// the one-type templates do not take.
+// Numbers of different C++ types, as a computed operand and a variable have
+// (`unsigned int` and IEC_LINT, `double` and IEC_REAL): all are taken in their
+// common type. Only for calls the one-type templates do not take.
 namespace detail {
 template<typename... T>
 struct all_integers : std::true_type {};
@@ -2107,32 +2216,53 @@ struct all_integers<T, Rest...> : std::integral_constant<bool,
     !std::is_same<iec_underlying_type_t<T>, bool>::value &&
     all_integers<Rest...>::value> {};
 template<typename... T>
+struct all_numbers : std::true_type {};
+template<typename T, typename... Rest>
+struct all_numbers<T, Rest...> : std::integral_constant<bool,
+    (all_integers<T>::value || std::is_floating_point<iec_underlying_type_t<T>>::value) &&
+    all_numbers<Rest...>::value> {};
+template<typename... T>
 struct all_raw : std::true_type {};
 template<typename T, typename... Rest>
 struct all_raw<T, Rest...> : std::integral_constant<bool,
     std::is_same<T, iec_underlying_type_t<T>>::value && all_raw<Rest...>::value> {};
+/** `T`, or for an integer no IECVar holds (`long long` where int64_t is `long`) the one of its size. */
+template<typename T>
+using iec_number_t = std::conditional_t<!std::is_integral<T>::value || is_any_num<T>::value, T,
+    std::conditional_t<sizeof(T) == 8,
+        std::conditional_t<std::is_signed<T>::value, int64_t, uint64_t>,
+        std::conditional_t<std::is_signed<T>::value, int32_t, uint32_t>>>;
 template<bool Applies, typename... T>
-struct common_integer {};
+struct common_number {};
 template<typename... T>
-struct common_integer<true, T...> {
-    using raw = std::common_type_t<iec_underlying_type_t<T>...>;
+struct common_number<true, T...> {
+    using raw = iec_number_t<std::common_type_t<iec_underlying_type_t<T>...>>;
     using type = std::conditional_t<all_raw<T...>::value, raw, IECVar<raw>>;
 };
+/** Whether the one-type templates do not take a call with the first arguments `A` and `B`. */
+template<typename A, typename B>
+struct types_differ : std::integral_constant<bool,
+    !std::is_same<A, B>::value || !is_any_num<A>::value> {};
 template<typename A, typename B, typename... Rest>
-using common_integer_t = typename common_integer<
-    !std::is_same<A, B>::value && all_integers<A, B, Rest...>::value, A, B, Rest...>::type;
+using common_integer_t = typename common_number<
+    types_differ<A, B>::value && all_integers<A, B, Rest...>::value, A, B, Rest...>::type;
+template<typename A, typename B, typename... Rest>
+using common_number_t = typename common_number<
+    types_differ<A, B>::value && all_numbers<A, B, Rest...>::value, A, B, Rest...>::type;
 template<typename To, typename From>
-inline To as_common_integer(From value) noexcept {
+inline To as_common_number(From value) noexcept {
     return To(static_cast<iec_underlying_type_t<To>>(iec_unwrap(value)));
 }
 }  // namespace detail
 
 template<typename A, typename B, typename... Rest>
-inline detail::common_integer_t<A, B, Rest...> ADD(A a, B b, Rest... rest) noexcept;
+inline detail::common_number_t<A, B, Rest...> ADD(A a, B b, Rest... rest) noexcept;
 template<typename A, typename B, typename... Rest>
-inline detail::common_integer_t<A, B, Rest...> MUL(A a, B b, Rest... rest) noexcept;
+inline detail::common_number_t<A, B, Rest...> MUL(A a, B b, Rest... rest) noexcept;
 template<typename A, typename B>
-inline detail::common_integer_t<A, B> SUB(A a, B b) noexcept;
+inline detail::common_number_t<A, B> SUB(A a, B b) noexcept;
+template<typename A, typename B>
+inline detail::common_number_t<A, B> DIV(A a, B b) noexcept;
 template<typename A, typename B>
 inline detail::common_integer_t<A, B> MOD(A a, B b) noexcept;
 template<typename A, typename B, typename... Rest>
@@ -2301,6 +2431,16 @@ inline T iec_subrange_store(const V& value, T lo, T hi, const char* name, iec_si
     (void)lo; (void)hi; (void)name; (void)site;
 #endif
     return static_cast<T>(v);
+}
+
+/**
+ * As iec_subrange_store, for a value of type `S` computed as a wrapped unsigned
+ * difference: converted to the subrange's base type first when that is as wide.
+ */
+template<typename S, typename T, typename V>
+inline T iec_subrange_store_wrapped(const V& value, T lo, T hi, const char* name, iec_site site) {
+    using C = std::conditional_t<(sizeof(S) <= sizeof(T)), T, std::decay_t<decltype(iec_unwrap(value))>>;
+    return iec_subrange_store(static_cast<C>(iec_unwrap(value)), lo, hi, name, site);
 }
 
 /** The bit a constant selects in a value of `width` bits, or a run-time fault when it has no such bit. */
@@ -2629,46 +2769,51 @@ inline T XOR(T first, T second, Args... rest) noexcept {
     return XOR(XOR(first, second), rest...);
 }
 
-// The integers of different types declared before ADD
+// The numbers of different types declared before ADD
 template<typename A, typename B, typename... Rest>
-inline detail::common_integer_t<A, B, Rest...> ADD(A a, B b, Rest... rest) noexcept {
-    using T = detail::common_integer_t<A, B, Rest...>;
-    return ADD(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
-        detail::as_common_integer<T>(rest)...);
+inline detail::common_number_t<A, B, Rest...> ADD(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_number_t<A, B, Rest...>;
+    return ADD(detail::as_common_number<T>(a), detail::as_common_number<T>(b),
+        detail::as_common_number<T>(rest)...);
 }
 template<typename A, typename B, typename... Rest>
-inline detail::common_integer_t<A, B, Rest...> MUL(A a, B b, Rest... rest) noexcept {
-    using T = detail::common_integer_t<A, B, Rest...>;
-    return MUL(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
-        detail::as_common_integer<T>(rest)...);
+inline detail::common_number_t<A, B, Rest...> MUL(A a, B b, Rest... rest) noexcept {
+    using T = detail::common_number_t<A, B, Rest...>;
+    return MUL(detail::as_common_number<T>(a), detail::as_common_number<T>(b),
+        detail::as_common_number<T>(rest)...);
 }
 template<typename A, typename B>
-inline detail::common_integer_t<A, B> SUB(A a, B b) noexcept {
-    using T = detail::common_integer_t<A, B>;
-    return SUB(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b));
+inline detail::common_number_t<A, B> SUB(A a, B b) noexcept {
+    using T = detail::common_number_t<A, B>;
+    return SUB(detail::as_common_number<T>(a), detail::as_common_number<T>(b));
+}
+template<typename A, typename B>
+inline detail::common_number_t<A, B> DIV(A a, B b) noexcept {
+    using T = detail::common_number_t<A, B>;
+    return DIV(detail::as_common_number<T>(a), detail::as_common_number<T>(b));
 }
 template<typename A, typename B>
 inline detail::common_integer_t<A, B> MOD(A a, B b) noexcept {
     using T = detail::common_integer_t<A, B>;
-    return MOD(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b));
+    return MOD(detail::as_common_number<T>(a), detail::as_common_number<T>(b));
 }
 template<typename A, typename B, typename... Rest>
 inline detail::common_integer_t<A, B, Rest...> AND(A a, B b, Rest... rest) noexcept {
     using T = detail::common_integer_t<A, B, Rest...>;
-    return AND(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
-        detail::as_common_integer<T>(rest)...);
+    return AND(detail::as_common_number<T>(a), detail::as_common_number<T>(b),
+        detail::as_common_number<T>(rest)...);
 }
 template<typename A, typename B, typename... Rest>
 inline detail::common_integer_t<A, B, Rest...> OR(A a, B b, Rest... rest) noexcept {
     using T = detail::common_integer_t<A, B, Rest...>;
-    return OR(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
-        detail::as_common_integer<T>(rest)...);
+    return OR(detail::as_common_number<T>(a), detail::as_common_number<T>(b),
+        detail::as_common_number<T>(rest)...);
 }
 template<typename A, typename B, typename... Rest>
 inline detail::common_integer_t<A, B, Rest...> XOR(A a, B b, Rest... rest) noexcept {
     using T = detail::common_integer_t<A, B, Rest...>;
-    return XOR(detail::as_common_integer<T>(a), detail::as_common_integer<T>(b),
-        detail::as_common_integer<T>(rest)...);
+    return XOR(detail::as_common_number<T>(a), detail::as_common_number<T>(b),
+        detail::as_common_number<T>(rest)...);
 }
 
 // =============================================================================
@@ -2766,6 +2911,70 @@ template<typename T>
 inline T MOVE(T value) noexcept {
     return value;
 }
+
+namespace detail {
+/** Whether the target stores the most significant byte first. */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+constexpr bool iec_host_big_endian = true;
+#else
+constexpr bool iec_host_big_endian = false;
+#endif
+
+/** Reverse the bytes of a one-value argument. */
+template<typename T, std::enable_if_t<std::is_integral<T>::value, int> = 0>
+inline void iec_swap_bytes(T& value) noexcept {
+    const uint64_t from = static_cast<uint64_t>(value);
+    uint64_t to = 0u;
+    for (unsigned i = 0u; i < sizeof(T); ++i) {
+        to = (to << 8) | ((from >> (8u * i)) & 0xFFu);
+    }
+    value = static_cast<T>(to);
+}
+template<int K>
+inline void iec_swap_bytes(IecTemporal32<K>& value) noexcept {
+    iec_swap_bytes(value.raw);
+}
+template<typename T>
+inline void iec_swap_bytes(IECVar<T>& value) noexcept {
+    T raw = value.get();
+    iec_swap_bytes(raw);
+    value.set(raw);
+}
+/** Reverse the bytes of each element of an ARRAY, nested ones too. */
+template<typename A>
+inline auto iec_swap_bytes(A& array) noexcept -> decltype(array.begin(), array.data(), void()) {
+    for (auto& element : array) iec_swap_bytes(element);
+}
+
+/** `value` with `swap` run on it when the byte order Big is not the target's. */
+template<bool Big, typename V, typename Swap>
+inline V iec_in_byte_order(V value, Swap swap) noexcept {
+    if (Big != iec_host_big_endian) swap(value);
+    return value;
+}
+}  // namespace detail
+
+/**
+ * The byte order functions (IEC 61131-3 Ed. 3, Table 37). Input and output
+ * are of one type: an integer, a bit string, CHAR, WCHAR, a date or time or an
+ * ARRAY of them; each value has its own bytes reversed. For a type that holds
+ * a STRUCT the generated code passes `swap`, which reverses its members.
+ */
+#define STRUCPP_BYTE_ORDER(NAME, BIG)                                               \
+    template<typename V, typename Swap>                                             \
+    inline V NAME(V value, Swap swap) noexcept {                                    \
+        return detail::iec_in_byte_order<BIG>(value, swap);                         \
+    }                                                                               \
+    template<typename V>                                                            \
+    inline V NAME(V value) noexcept {                                               \
+        return detail::iec_in_byte_order<BIG>(                                      \
+            value, [](V& v) { detail::iec_swap_bytes(v); });                        \
+    }
+STRUCPP_BYTE_ORDER(TO_BIG_ENDIAN, true)
+STRUCPP_BYTE_ORDER(FROM_BIG_ENDIAN, true)
+STRUCPP_BYTE_ORDER(TO_LITTLE_ENDIAN, false)
+STRUCPP_BYTE_ORDER(FROM_LITTLE_ENDIAN, false)
+#undef STRUCPP_BYTE_ORDER
 
 // =============================================================================
 // Scan-Cycle Time (CODESYS/MatIEC-compatible)

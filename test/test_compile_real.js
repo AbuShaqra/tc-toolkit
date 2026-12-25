@@ -452,7 +452,7 @@ function assert(cond, msg) {
             'LIB: a wrong argument type on a library function call IS reported, in MAIN\'s implementation pane');
         r = await runSynth(plantMain('nSum := F_SynAdd(nA := 1, nC := 2);'));
         le = libErrs(r);
-        assert(le.length === 1 && le[0].line === plantLine && /NC/.test(le[0].message), 'LIB: an unknown parameter on a library call IS reported');
+        assert(le.length === 1 && le[0].line === plantLine && /\bnC\b/i.test(le[0].message), 'LIB: an unknown parameter on a library call IS reported');
         r = await runSynth(plantMain('nSum := SynMotion.F_SynAdd(nA := 1, nB := 2) + F_SynArchiveOnly(3);'));
         le = libErrs(r);
         assert(le.length === 0 && r.result.filteredLibraryDiagnostics > ok.result.filteredLibraryDiagnostics,
@@ -462,7 +462,7 @@ function assert(cond, msg) {
         assert(le.length === 1 && le[0].line === plantLine && le[0].column === 1 && /'nSumm'/.test(le[0].message), 'LIB: a user typo is still reported, at its line and column, spelled as written');
         r = await runSynth(plantMain('fbAxis.ActSynHomeX();'));
         le = libErrs(r);
-        assert(le.length === 1 && /ACTSYNHOMEX/.test(le[0].message), 'LIB: a typo in a member of a library function block is still reported');
+        assert(le.length === 1 && /ActSynHomeX/i.test(le[0].message), 'LIB: a typo in a member of a library function block is still reported');
         const qualified = 'nSum := SynMotion.F_SynNope(1);';
         r = await runSynth(plantMain(qualified));
         le = libErrs(r);
@@ -732,7 +732,7 @@ function assert(cond, msg) {
         const roundN = { signatures: before1('F_SynAdd', libFn('ROUND', [['in', 'REAL'], ['N', 'INT']], 'REAL')) };
         clean(await libRun('\tfR : REAL;', 'fR := ROUND(in := fR, N := 2);\r\nfR := ROUND(fR, N := 2);\r\nfR := ROUND(fR, 2);', roundN), 3, 'ROUND with its named input N is accepted');
         reports(await libRun('\tfR : REAL;', 'fR := ROUND(in := fR, N := 2);'), /'ROUND'/, 'the same without the library');
-        reports(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', marked), /'ROUND' has no parameter named 'NDIGITS'/, 'a call that leaves out an input the library function requires');
+        reports(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', marked), /'ROUND' has no parameter named 'nDigits'/i, 'a call that leaves out an input the library function requires');
         clean(await libRun('\tfR : REAL;', 'fR := ROUND(\r\n\tnDigits := 2);', marked), 1, 'the same over two lines, which is not read, is filtered');
         clean(await libRun('\tfR : REAL;', 'fR := ROUND(nDigits := 2);', rounds), 1, 'the same while the defaults are not known is filtered');
         reports(await libRun('\tfR : REAL;', 'fR := ROUND();', marked), /'ROUND' requires 1 argument\(s\), got 0/, 'a call with no argument to a function whose inputs have no default');

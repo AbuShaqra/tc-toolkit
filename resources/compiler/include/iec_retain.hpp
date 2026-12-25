@@ -43,10 +43,10 @@
  * hash disagrees is refused rather than unpacked into the wrong variables.
  *
  * WIDTHS COME FROM THE RUNTIME, NEVER FROM A MANIFEST. `size_of(arr, elem)`
- * reports what the debug transport actually moves for that leaf, which is not
- * the declared width: a STRING is a fixed 127 bytes regardless of `STRING(20)`.
- * Sizing the payload from anything else desynchronises it from what the target
- * can read and write.
+ * reports what the debug transport moves for a scalar leaf. A STRING or WSTRING
+ * does not go through that transport, whose window holds 126 characters only:
+ * it is packed here from its own storage, every character it can hold
+ * (`debug_retain_string`, generated beside the tables).
  */
 
 #pragma once
@@ -56,6 +56,12 @@
 #include <string.h>
 
 #include "debug_table.hpp"
+#include "iec_force.hpp"
+
+#ifdef __AVR__
+// retain_vars[] is in flash there (STRUCPP_DEBUG_FLASH)
+#include <avr/pgmspace.h>
+#endif
 
 namespace strucpp {
 namespace retain {
@@ -70,21 +76,32 @@ namespace retain {
 //     2     1  format        FORMAT_VERSION
 //     3     1  flags         reserved, must be 0
 //     4     4  layout_hash   strucpp::debug::retain_layout_hash
-//     8     2  payload_len   packed value bytes that follow
-//    10     4  crc32         over bytes [0,10) + payload
+//     8     4  payload_len   packed value bytes that follow
+//    12     4  crc32         over bytes [0,12) + payload
 //   ---  ----  -----------------------------------------------------------
-//    14     N  payload       values in retain_vars[] order, natural width,
-//                            no padding and no per-entry addressing
+//    16     N  payload       values in retain_vars[] order, natural width,
+//                            no padding and no per-entry addressing; a
+//                            STRING(n) is its n characters, a WSTRING(n) its n
+//                            little-endian code units, zero past the value
 //
-// Fourteen bytes of overhead, once. Everything after it is payload — no paths,
+// The first four bytes are the same in every format, so a blob of another
+// format is told by its version (LoadResult::BadFormat) whatever its length.
+//
+// Sixteen bytes of overhead, once. Everything after it is payload — no paths,
 // no indices, no type tags. The mapping from byte range to variable lives in
 // the compiled program, where storage is free, and not in the retain region,
 // where it is scarce: a 4 KB EEPROM holds around a thousand retained DINTs.
 
 constexpr uint16_t MAGIC          = 0x4F52;
 // 2: TIME, DATE, TOD and DT are 4 bytes (they were 8 in format 1).
-constexpr uint8_t  FORMAT_VERSION = 2;
-constexpr uint16_t HEADER_SIZE    = 14;
+// 3: a 32-bit payload length, strings in full, and a layout hash that covers
+//    string lengths, subrange bounds and enumeration values.
+constexpr uint8_t  FORMAT_VERSION = 3;
+constexpr uint16_t HEADER_SIZE    = 16;
+/** Header bytes the crc covers: all before the crc field. */
+constexpr uint16_t CRC_OFFSET     = 12;
+/** Bytes that name the format: magic, version, flags. */
+constexpr uint16_t FORMAT_PREFIX  = 4;
 
 /** Outcome of a load. Anything other than `Ok` leaves every variable at its
  *  declared initial value, which is the correct cold-start behaviour. */
@@ -94,7 +111,7 @@ enum class LoadResult : uint8_t {
     Empty,
     /** Not a retain blob (or a torn write that lost the header). */
     BadMagic,
-    /** Written by a different format version. */
+    /** Written by a different format version, such as an older runtime. */
     BadFormat,
     /** Header and payload disagree — a torn or corrupted write. */
     BadCrc,
@@ -181,11 +198,38 @@ inline uint32_t get_u32(const uint8_t* p) noexcept {
 // Sizing
 // =============================================================================
 
+/** retain_vars[i], read as read_entry() (debug_dispatch.hpp) reads its tables; `i` must be in range. */
+inline debug::RetainVar read_retain_var(uint32_t i) noexcept {
+#ifdef __AVR__
+    debug::RetainVar v{0, 0};
+#ifdef RAMPZ
+    const uint32_t at = pgm_get_far_address(debug::retain_vars) + i * sizeof(debug::RetainVar);
+    v.arr  = pgm_read_byte_far(at + offsetof(debug::RetainVar, arr));
+    v.elem = pgm_read_word_far(at + offsetof(debug::RetainVar, elem));
+#else
+    const debug::RetainVar* at = &debug::retain_vars[i];
+    v.arr  = pgm_read_byte(&at->arr);
+    v.elem = pgm_read_word(&at->elem);
+#endif
+    return v;
+#else
+    return debug::retain_vars[i];
+#endif
+}
+
+/** Packed bytes of retained leaf `i`: a string's whole capacity, else its transport width. */
+inline size_t leaf_width(uint32_t i, SizeLeaf size_of) noexcept {
+    const debug::RetainString s = debug::debug_retain_string(i);
+    if (s.ptr != nullptr) return static_cast<size_t>(s.capacity) * s.unit;
+    const debug::RetainVar v = read_retain_var(i);
+    return size_of(v.arr, v.elem);
+}
+
 /** Packed payload size for this program's retained leaves. */
 inline size_t payload_size(SizeLeaf size_of) noexcept {
     size_t total = 0;
-    for (uint16_t i = 0; i < debug::retain_var_count; ++i) {
-        total += size_of(debug::retain_vars[i].arr, debug::retain_vars[i].elem);
+    for (uint32_t i = 0; i < debug::retain_var_count; ++i) {
+        total += leaf_width(i, size_of);
     }
     return total;
 }
@@ -197,6 +241,68 @@ inline size_t payload_size(SizeLeaf size_of) noexcept {
 inline size_t blob_size(SizeLeaf size_of) noexcept {
     if (debug::retain_var_count == 0) return 0;
     return HEADER_SIZE + payload_size(size_of);
+}
+
+// =============================================================================
+// Strings
+// =============================================================================
+
+/** Holds the lock of the shared global leaf `i` lives in; a no-op for any other leaf. */
+class StringGuard {
+public:
+#ifdef STRUCPP_THREADED
+    explicit StringGuard(uint32_t i) noexcept {
+        const debug::RetainVar v = read_retain_var(i);
+        lock_ = static_cast<std::recursive_mutex*>(debug::debug_leaf_lock(v.arr, v.elem));
+        if (lock_ != nullptr) lock_->lock();
+    }
+    ~StringGuard() {
+        if (lock_ != nullptr) lock_->unlock();
+    }
+    StringGuard(const StringGuard&) = delete;
+    StringGuard& operator=(const StringGuard&) = delete;
+
+private:
+    std::recursive_mutex* lock_;
+#else
+    explicit StringGuard(uint32_t) noexcept {}
+#endif
+};
+
+/** Pack string `s`: its characters up to the NUL (a forced string's forced ones), then zeros. */
+inline void pack_string(const debug::RetainString& s, uint8_t* out) noexcept {
+    memset(out, 0, static_cast<size_t>(s.capacity) * s.unit);
+    uint16_t bytes = 0;
+    const void* forced = force::value_ptr(s.ptr, &bytes);
+    const uint8_t* src = static_cast<const uint8_t*>(forced != nullptr ? forced : s.ptr);
+    for (uint16_t i = 0; i < s.capacity; ++i) {
+        if (s.unit == 1) {
+            if (src[i] == 0) return;
+            out[i] = src[i];
+        } else {
+            char16_t c;
+            memcpy(&c, src + static_cast<size_t>(i) * 2u, sizeof c);
+            if (c == 0) return;
+            put_u16(out + static_cast<size_t>(i) * 2u, static_cast<uint16_t>(c));
+        }
+    }
+}
+
+/** Restore string `s`, NUL-terminated and zero past its value; a forced one is left alone. */
+inline void unpack_string(const debug::RetainString& s, const uint8_t* in) noexcept {
+    if (force::is_forced(s.ptr)) return;
+    memset(s.ptr, 0, (static_cast<size_t>(s.capacity) + 1u) * s.unit);
+    uint8_t* dst = static_cast<uint8_t*>(s.ptr);
+    for (uint16_t i = 0; i < s.capacity; ++i) {
+        if (s.unit == 1) {
+            if (in[i] == 0) return;
+            dst[i] = in[i];
+        } else {
+            const char16_t c = static_cast<char16_t>(get_u16(in + static_cast<size_t>(i) * 2u));
+            if (c == 0) return;
+            memcpy(dst + static_cast<size_t>(i) * 2u, &c, sizeof c);
+        }
+    }
 }
 
 // =============================================================================
@@ -218,15 +324,21 @@ inline size_t pack(uint8_t* out, size_t cap, ReadLeaf read_leaf, SizeLeaf size_o
     if (out == nullptr || cap < total) return 0;
 
     size_t at = HEADER_SIZE;
-    for (uint16_t i = 0; i < debug::retain_var_count; ++i) {
-        const uint8_t  arr   = debug::retain_vars[i].arr;
-        const uint16_t elem  = debug::retain_vars[i].elem;
-        const uint16_t width = size_of(arr, elem);
+    for (uint32_t i = 0; i < debug::retain_var_count; ++i) {
+        const debug::RetainString s = debug::debug_retain_string(i);
+        if (s.ptr != nullptr) {
+            StringGuard guard(i);
+            pack_string(s, out + at);
+            at += static_cast<size_t>(s.capacity) * s.unit;
+            continue;
+        }
+        const debug::RetainVar v = read_retain_var(i);
+        const uint16_t width = size_of(v.arr, v.elem);
         if (width == 0) continue;
         // A short read leaves that leaf's bytes zeroed rather than aborting the
         // whole save: one unreadable leaf must not cost every other retained
         // value in the blob.
-        if (read_leaf(arr, elem, out + at) != width) {
+        if (read_leaf(v.arr, v.elem, out + at) != width) {
             memset(out + at, 0, width);
         }
         at += width;
@@ -236,12 +348,12 @@ inline size_t pack(uint8_t* out, size_t cap, ReadLeaf read_leaf, SizeLeaf size_o
     out[2] = FORMAT_VERSION;
     out[3] = 0;  // flags, reserved
     put_u32(out + 4, debug::retain_layout_hash);
-    put_u16(out + 8, static_cast<uint16_t>(payload));
+    put_u32(out + 8, static_cast<uint32_t>(payload));
     // crc covers the header so far plus the payload; the crc field itself
-    // (offset 10..13) is excluded, which is why it sits last in the header.
-    uint32_t crc = crc32(out, 10);
+    // is excluded, which is why it sits last in the header.
+    uint32_t crc = crc32(out, CRC_OFFSET);
     crc          = crc32(out + HEADER_SIZE, payload, crc);
-    put_u32(out + 10, crc ^ 0xFFFFFFFFu);
+    put_u32(out + CRC_OFFSET, crc ^ 0xFFFFFFFFu);
 
     return total;
 }
@@ -264,22 +376,23 @@ inline LoadResult unpack(const uint8_t* blob,
                          SizeLeaf        size_of) noexcept {
     if (debug::retain_var_count == 0) return LoadResult::Ok;  // nothing to do
     if (blob == nullptr || len == 0) return LoadResult::Empty;
-    if (len < HEADER_SIZE) return LoadResult::Truncated;
+    if (len < FORMAT_PREFIX) return LoadResult::Truncated;
 
     if (get_u16(blob) != MAGIC) return LoadResult::BadMagic;
+    // Before the header's length, which differs between formats
     if (blob[2] != FORMAT_VERSION) return LoadResult::BadFormat;
+    if (len < HEADER_SIZE) return LoadResult::Truncated;
 
-    const uint16_t payload = get_u16(blob + 8);
-    // `len - HEADER_SIZE`, not `HEADER_SIZE + payload`: `len` is already known
-    // >= HEADER_SIZE above, so the subtraction can't underflow, but the addition
-    // can overflow on a 16-bit size_t (avr-gcc) when `payload` is corrupted
-    // close to 65535 — which would wrap this check to true and let the crc32
-    // call below read tens of KB past `blob`.
-    if (len - HEADER_SIZE < payload) return LoadResult::Truncated;
+    const uint32_t stored = get_u32(blob + 8);
+    // `len - HEADER_SIZE`, not `HEADER_SIZE + stored`: the subtraction cannot
+    // underflow after the check above, while the addition could wrap on a
+    // corrupted length and let the crc32 call below read past `blob`.
+    if (len - HEADER_SIZE < stored) return LoadResult::Truncated;
+    const size_t payload = static_cast<size_t>(stored);
 
-    uint32_t crc = crc32(blob, 10);
+    uint32_t crc = crc32(blob, CRC_OFFSET);
     crc          = crc32(blob + HEADER_SIZE, payload, crc);
-    if ((crc ^ 0xFFFFFFFFu) != get_u32(blob + 10)) return LoadResult::BadCrc;
+    if ((crc ^ 0xFFFFFFFFu) != get_u32(blob + CRC_OFFSET)) return LoadResult::BadCrc;
 
     // Checked AFTER the crc: a stale-layout answer only means something once
     // the bytes are known to be intact, and reporting StaleLayout for a torn
@@ -290,15 +403,20 @@ inline LoadResult unpack(const uint8_t* blob,
     if (payload != payload_size(size_of)) return LoadResult::Truncated;
 
     size_t at = HEADER_SIZE;
-    for (uint16_t i = 0; i < debug::retain_var_count; ++i) {
-        const uint8_t  arr   = debug::retain_vars[i].arr;
-        const uint16_t elem  = debug::retain_vars[i].elem;
-        const uint16_t width = size_of(arr, elem);
+    for (uint32_t i = 0; i < debug::retain_var_count; ++i) {
+        const debug::RetainString s = debug::debug_retain_string(i);
+        if (s.ptr != nullptr) {
+            StringGuard guard(i);
+            unpack_string(s, blob + at);
+            at += static_cast<size_t>(s.capacity) * s.unit;
+            continue;
+        }
+        const debug::RetainVar v = read_retain_var(i);
+        const uint16_t width = size_of(v.arr, v.elem);
         if (width == 0) continue;
-        // A refused write is tolerated, not fatal: a leaf that became read-only
-        // (declared CONSTANT since, with the layout otherwise unchanged) must
-        // not stop the remaining values from being restored.
-        write_leaf(arr, elem, blob + at, width);
+        // A refused write is tolerated, not fatal: one leaf must not stop the
+        // remaining values from being restored.
+        write_leaf(v.arr, v.elem, blob + at, width);
         at += width;
     }
     return LoadResult::Ok;

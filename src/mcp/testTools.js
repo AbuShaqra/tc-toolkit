@@ -17,7 +17,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { discoverTestFiles, reportSummary, runProjectTests: runTestsInProject } = require('../core/testRunner');
+const { discoverTestFiles, reportMessages, reportSummary, runProjectTests: runTestsInProject } = require('../core/testRunner');
 const { testsInSource } = require('../core/testFiles');
 const { checkCompileSetup } = require('../core/compile');
 const { resolveGpp, thisMachine } = require('../gpp');
@@ -123,17 +123,16 @@ async function listProjectTestsJson(root, project, settings, env, ctx) {
     );
     const report = result.report;
     if (result.outcome === 'cancelled') return fallback('The listing was cancelled.');
-    if (!report || !Array.isArray(report.files)
-        || (report.files.length === 0 && (report.diagnostics ?? []).length > 0)) {
-        const reason = [...(report?.diagnostics ?? []).map((d) => `${d.file ?? ''}:${d.line ?? 0}: ${d.message}`), result.stderr.trim()]
+    const messages = reportMessages(report);
+    if (!report || !Array.isArray(report.files) || (report.files.length === 0 && messages.errors.length > 0)) {
+        const reason = [...messages.errorLines, result.stderr.trim()]
             .filter(Boolean).join('\n');
         return fallback(`The compiler could not list the tests: ${reason || `exit code ${result.exitCode}`}`);
     }
     return {
         project: project.name,
         source: 'compiler',
-        ...report,
-        files: report.files.map((entry) => ({ ...entry, path: displayPath(root, path.resolve(entry.path)) }))
+        ...reportWithPaths(root, report)
     };
 }
 
@@ -195,12 +194,9 @@ async function runProjectTests(root, project, settings, env, ctx) {
     const lines = [];
     const report = result.report;
     if (result.outcome === 'cancelled') return [`${project.name}: cancelled.`];
-    if (!report || !Array.isArray(report.files)
-        || (report.files.length === 0 && (report.diagnostics ?? []).length > 0)) {
-        lines.push(`${project.name}: could not run the tests.`);
-        for (const diagnostic of report?.diagnostics ?? []) {
-            lines.push(`- ${diagnostic.file ?? ''}:${diagnostic.line ?? 0}: ${diagnostic.message}`);
-        }
+    const messages = reportMessages(report);
+    if (!report || !Array.isArray(report.files) || (report.files.length === 0 && messages.errors.length > 0)) {
+        lines.push(`${project.name}: could not run the tests.`, ...messages.errorLines.map((line) => `- ${line}`));
         const stderr = result.stderr.trim();
         if (stderr !== '') lines.push(...stderr.split(/\r?\n/).slice(0, 20));
         return lines;
@@ -218,17 +214,17 @@ async function runProjectTests(root, project, settings, env, ctx) {
             }
         }
     }
-    for (const diagnostic of report.diagnostics ?? []) {
-        lines.push(`Diagnostic: ${diagnostic.file ?? ''}:${diagnostic.line ?? 0}: ${diagnostic.message}`);
-    }
+    lines.push(...[...messages.errorLines, ...messages.warningLines].map((line) => `Diagnostic: ${line}`));
     lines.push(`JSON report (${project.name}):`, JSON.stringify(reportWithPaths(root, report)));
     return lines;
 }
 
-/** The compiler's report with test-file paths relative to the workspace root. */
+/** The compiler's report with test-file paths relative to the workspace root, without the notes on ignored pragmas. */
 function reportWithPaths(root, report) {
+    const { errors, warnings } = reportMessages(report);
     return {
         ...report,
+        ...(Array.isArray(report.diagnostics) ? { diagnostics: [...errors, ...warnings] } : {}),
         files: report.files.map((entry) => ({ ...entry, path: displayPath(root, path.resolve(entry.path)) }))
     };
 }

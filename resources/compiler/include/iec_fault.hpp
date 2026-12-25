@@ -415,10 +415,20 @@ inline auto iec_ref_read(const R& r, const char* name, iec_site site)
     return iec_ref_lock(r, name, site, [&](auto*) { return r.get(); });
 }
 
+namespace detail {
+template<typename R, typename P, typename V>
+inline void ref_store(R& r, P*, const V& v, std::true_type) { r.set(v); }
+/** A TIME, DATE, TOD or DT into its long form: the target converts it. */
+template<typename R, typename P, typename V>
+inline void ref_store(R&, P* target, const V& v, std::false_type) { *target = v; }
+}  // namespace detail
+
 /** Write `v` into the target of `r` under its shared global's lock (iec_ref_lock). */
 template<typename R, typename V>
 inline void iec_ref_store(R r, const char* name, iec_site site, const V& v) {
-    iec_ref_lock(r, name, site, [&](auto*) { r.set(v); });
+    iec_ref_lock(r, name, site, [&](auto* target) {
+        detail::ref_store(r, target, v, std::is_convertible<const V&, typename R::value_type>{});
+    });
 }
 
 /** An Ed. 3 `s[i]` outside the string's current length (1..LEN). */
