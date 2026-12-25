@@ -2432,9 +2432,11 @@ uses is a warning (`unused_declarations`); a three-part type name is read, so a 
 reported as "No library has the namespace"), `a3c928f7` (2026-12-24; one commit after it, fork #638, no patch: 17 more
 TwinCAT switches, so the profile lists all 102 ids of the fork's own TwinCAT profile; `.stlib` format 5, C++ names a pack
 renamed; a UNION with a STRUCT of another library builds with packs compiled as a group; a library's own name qualifies its
-types; mixed signed and unsigned arithmetic follows TwinCAT's machine code), and `a6a45a34` (2026-12-24;
+types; mixed signed and unsigned arithmetic follows TwinCAT's machine code), `a6a45a34` (2026-12-24;
 fork #639-#641, no patch: calls on the result of a block's own PROPERTY build in g++, a check with many libraries takes half
-the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY).
+the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY), and `d8cbb67c` (2026-12-25;
+fork #642-#652, no patch: ten more TwinCAT switches, 113 ids; messages name a symbol as the code writes it; a program is
+refused when a pack was compiled with a declaration that another pack has otherwise now).
 
 ### C++ generation and the g++ build (roadmap R13)
 
