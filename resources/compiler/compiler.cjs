@@ -693,6 +693,11 @@ var FEATURES = Object.freeze(withIds({
     summary: "a PROPERTY named like an inherited METHOD",
     constructs: ["PROPERTY named like an inherited METHOD"]
   },
+  method_under_property: {
+    docs: "a `METHOD` or `ACTION` may have the name of a `PROPERTY` its block inherits, with a warning; the name stays the `PROPERTY` and the `METHOD` cannot be called, as in TwinCAT",
+    summary: "a METHOD or ACTION named like an inherited PROPERTY",
+    constructs: ["METHOD or ACTION named like an inherited PROPERTY"]
+  },
   no_new_user_type_arrays: {
     docs: "no `__NEW(T, n)` of a FUNCTION_BLOCK, STRUCT or UNION `T`, of the sources or a library, an alias of one included, as in TwinCAT; an elementary type, an enumeration and an `ARRAY` TYPE are taken. Without the feature `n` objects are created",
     summary: "no __NEW(T, n) of a FUNCTION_BLOCK, STRUCT or UNION",
@@ -2073,6 +2078,14 @@ function withoutParentheses(e) {
   while (inner2.kind === "ParenthesizedExpression")
     inner2 = inner2.expression;
   return inner2;
+}
+function groupedOperand(e) {
+  return e.kind === "BinaryExpression" ? {
+    kind: "ParenthesizedExpression",
+    expression: e,
+    sourceSpan: e.sourceSpan,
+    ...e.resolvedType !== void 0 ? { resolvedType: e.resolvedType } : {}
+  } : e;
 }
 function dividesMixedSigns(expr) {
   switch (expr.kind) {
@@ -5445,8 +5458,18 @@ function clashRenameRefusal(archive, upper, archives, hidden = false) {
   }
   return void 0;
 }
+var codeByArchive = /* @__PURE__ */ new WeakMap();
+function codeOf(archive) {
+  const known = codeByArchive.get(archive);
+  if (known !== void 0 && known.sources === archive.sources) {
+    return known.code;
+  }
+  const code = (archive.sources ?? []).map((f) => replaceStretches(f.source, () => " ")).join("\n");
+  codeByArchive.set(archive, { sources: archive.sources, code });
+  return code;
+}
 function declaredSpelling(archive, upper) {
-  const sources = (archive.sources ?? []).map((f) => replaceStretches(f.source, () => " ")).join("\n");
+  const sources = codeOf(archive);
   const name = upper.replace(/[^A-Za-z0-9_]/g, "");
   const pou = new RegExp(`\\b(?:FUNCTION_BLOCK(?:\\s+(?:ABSTRACT|FINAL|PUBLIC|INTERNAL))*|FUNCTION|TYPE|INTERFACE)\\s+(${name})\\b`, "i").exec(sources)?.[1];
   if (pou !== void 0)
@@ -5817,14 +5840,15 @@ function recordedCppRenames(dependents, archives) {
   return renames2;
 }
 function respellClashRenames(diagnostics, renames2, archives) {
+  if (diagnostics.length === 0)
+    return;
   const shown = /* @__PURE__ */ new Map();
   for (const [lib, names] of renames2) {
     const archive = archives.find((a) => a.manifest.name === lib);
     if (archive === void 0)
       continue;
     for (const upper of names) {
-      const declared3 = declaredSpelling(archive, upper);
-      shown.set(clashRenamedName(upper, lib), `${libraryStNamespace(archive)}.${declared3}`);
+      shown.set(clashRenamedName(upper, lib), () => `${libraryStNamespace(archive)}.${declaredSpelling(archive, upper)}`);
     }
   }
   for (const archive of archives) {
@@ -5833,14 +5857,14 @@ function respellClashRenames(diagnostics, renames2, archives) {
       const renamed2 = clashRenamedName(name, lib);
       if (cppName !== renamed2 || shown.has(renamed2))
         continue;
-      shown.set(renamed2, `${libraryStNamespace(archive)}.${declaredSpelling(archive, name.toUpperCase())}`);
+      shown.set(renamed2, () => `${libraryStNamespace(archive)}.${declaredSpelling(archive, name.toUpperCase())}`);
     }
   }
   if (shown.size === 0)
     return;
   const re = new RegExp(`\\b(${[...shown.keys()].join("|")})\\b`, "g");
   for (const d of diagnostics) {
-    d.message = d.message.replace(re, (m) => shown.get(m) ?? m);
+    d.message = d.message.replace(re, (m) => shown.get(m)?.() ?? m);
   }
 }
 
@@ -10810,7 +10834,12 @@ var ASTBuilder = class {
         kind: "UnaryExpression",
         sourceSpan,
         operator: "NOT",
-        operand: value
+        // Code generation writes only the parentheses the tree holds
+        operand: {
+          kind: "ParenthesizedExpression",
+          sourceSpan: value.sourceSpan,
+          expression: value
+        }
       }
     };
     return {
@@ -69274,7 +69303,7 @@ var TypeChecker = class _TypeChecker {
       return void 0;
     }
     const operands = args.map((a) => a.value);
-    const binary = operands.reduce((left, right) => ({
+    const binary = operands.map(groupedOperand).reduce((left, right) => ({
       kind: "BinaryExpression",
       operator,
       left,
@@ -71077,10 +71106,7 @@ var TypeChecker = class _TypeChecker {
     if (objType.typeKind === "elementary") {
       objTypeName = objType.name;
     } else if (expr.object.kind === "VariableExpression") {
-      const sym = scope.lookup(expr.object.name);
-      if (sym?.kind === "variable") {
-        objTypeName = sym.declaration?.type?.name;
-      }
+      objTypeName = this.callHeadType(expr.object.name, scope)?.name;
     }
     if (!objTypeName)
       return void 0;
@@ -71149,11 +71175,10 @@ var TypeChecker = class _TypeChecker {
         return void 0;
       return this.libraryChainMethod(owner, parts[1]) ?? this.libraryMethodOf(owner, parts[1])?.method;
     }
-    const sym = scope.lookup(parts[0]);
-    if (sym?.kind !== "variable")
+    const typeName2 = this.blockThroughAliases(this.callHeadType(parts[0], scope)?.name);
+    if (typeName2 === void 0)
       return void 0;
-    const typeName2 = this.blockThroughAliases(sym.declaration?.type.name);
-    return this.libraryMethod(typeName2, parts[1]) ?? (typeName2 === void 0 ? void 0 : this.libraryMethodOf(typeName2, parts[1])?.method);
+    return this.libraryMethod(typeName2, parts[1]) ?? this.libraryMethodOf(typeName2, parts[1])?.method;
   }
   /** A method of a library function block or of one of its bases. */
   libraryMethod(typeName2, methodName) {
@@ -71210,12 +71235,12 @@ var TypeChecker = class _TypeChecker {
       base = name === void 0 ? void 0 : { name, referenceKind: "none" };
     } else {
       const sym = scope.lookup(object.name);
-      base = sym?.kind === "variable" || sym?.kind === "constant" ? sym.declaration?.type : void 0;
+      base = sym?.kind === "constant" ? sym.declaration?.type : this.callHeadType(object.name, scope);
       base ??= this.ownResultType(object.name, scope);
     }
     if (!base)
       return void 0;
-    return this.referredType(resolveAccessType(base, object, this.accessLookup));
+    return this.referredType(resolveAccessType(base, object, this.accessLookup) ?? resolveAccessType(base, object, this.memberOrPropertyLookup));
   }
   /** `Oth.f.a` of a variable in PROGRAM `Oth`: `f`'s type and the access from it. */
   programVariableAccess(object, scope) {
@@ -71289,7 +71314,7 @@ var TypeChecker = class _TypeChecker {
       };
     } else {
       const sym = scope.lookup(prefix2);
-      type2 = this.ownResultType(prefix2, scope) ?? (sym === void 0 ? this.inheritedMemberType(prefix2) : sym.kind === "variable" || sym.kind === "constant" ? sym.declaration?.type : void 0);
+      type2 = this.ownResultType(prefix2, scope) ?? this.callHeadType(prefix2, scope) ?? (sym?.kind === "constant" ? sym.declaration?.type : void 0);
     }
     if (!type2)
       return;
@@ -71305,7 +71330,7 @@ var TypeChecker = class _TypeChecker {
       return;
     }
     const upper = this.aliasBase(type2.name);
-    if (kind !== "value" && this.lookupChainMethod(upper, methodName) !== "missing") {
+    if (kind !== "value" && this.lookupChainMethod(upper, methodName) !== "missing" && !this.isLibraryValueProperty(upper, methodName)) {
       return;
     }
     const direct = type2.arrayDimensions === void 0 && (type2.referenceKind === "none" || type2.referenceKind === "reference_to");
@@ -71339,8 +71364,9 @@ var TypeChecker = class _TypeChecker {
     if (blockNamed(this.ast, upper) !== void 0 === true) {
       return;
     }
-    if (this.resolveFieldTypeAnywhere(upper, methodName) !== void 0)
+    if (this.resolveFieldTypeAnywhere(upper, methodName) !== void 0 && !this.isLibraryValueProperty(upper, methodName)) {
       return;
+    }
     const methodUpper = methodName.toUpperCase();
     const seen = /* @__PURE__ */ new Set();
     let lib = this.symbolTables.lookupFunctionBlock(upper);
@@ -71361,6 +71387,15 @@ var TypeChecker = class _TypeChecker {
     }
     const owner = this.symbolTables.lookupFunctionBlock(upper)?.name ?? upper;
     this.addError(`Function block '${owner}' has no method '${methodName}'`, span.startLine, span.startCol, span.file);
+  }
+  /** Whether `name` of block `owner` is a PROPERTY of a library block that holds no block, and no METHOD. */
+  isLibraryValueProperty(owner, name) {
+    if (typeof this.lookupChainMethod(owner, name) === "object")
+      return false;
+    if (this.libraryChainHasMethod(owner, name))
+      return false;
+    const property2 = this.fbPropertyType(owner, name);
+    return property2 !== void 0 && this.callTargetKind(property2) === "value";
   }
   /**
    * What a declared type is as a call target: "value" when it surely has no
@@ -71439,8 +71474,8 @@ var TypeChecker = class _TypeChecker {
         const sym = scope.lookup(parts[0]);
         if (sym?.kind === "program") {
           owner = sym.name;
-        } else if (sym?.kind === "variable") {
-          const type2 = sym.declaration?.type;
+        } else {
+          const type2 = this.callHeadType(parts[0], scope);
           if (type2 !== void 0 && type2.arrayDimensions === void 0 && (type2.referenceKind === "none" || type2.referenceKind === "reference_to")) {
             owner = this.aliasBase(type2.name);
           }
@@ -71795,8 +71830,12 @@ var TypeChecker = class _TypeChecker {
       }
       return void 0;
     }
-    const found = this.lookupChainMethod(upper, expr.methodName);
+    const found = this.isLibraryValueProperty(upper, expr.methodName) ? "missing" : this.lookupChainMethod(upper, expr.methodName);
     if (found === "missing") {
+      const property2 = this.fbPropertyType(owner.name, expr.methodName);
+      if (property2 !== void 0 && this.callTargetKind(property2) === "fb") {
+        return void 0;
+      }
       error6(`${isFb ? "Function block" : "Interface"} '${owner.name}' has no method '${expr.methodName}'`, expr.methodNameSpan ?? expr.sourceSpan);
       return void 0;
     }
@@ -88109,8 +88148,7 @@ var TypeChecker = class _TypeChecker {
    */
   argumentInputs(expr, scope) {
     const parts = expr.functionName.split(".");
-    const sym = parts.length === 2 && expr.instance === void 0 ? scope.lookup(parts[0]) : void 0;
-    const typeName2 = sym?.kind === "variable" ? sym.declaration?.type.name : void 0;
+    const typeName2 = parts.length === 2 && expr.instance === void 0 ? this.callHeadType(parts[0], scope)?.name : void 0;
     return this.callInputs(expr, scope) ?? this.dottedMethodInputs(expr.functionName, scope) ?? this.anyCallInputs(expr, scope) ?? this.libraryShapedFunctionInputs(expr, scope) ?? (typeName2 !== void 0 ? this.libraryMethodInputs(typeName2, parts[1]) : void 0);
   }
   /**
@@ -88815,8 +88853,7 @@ var TypeChecker = class _TypeChecker {
    */
   stringInOutInputs(expr, scope) {
     const parts = expr.functionName.split(".");
-    const sym = parts.length === 2 && expr.instance === void 0 ? scope.lookup(parts[0]) : void 0;
-    const typeName2 = sym?.kind === "variable" ? sym.declaration?.type.name : void 0;
+    const typeName2 = parts.length === 2 && expr.instance === void 0 ? this.callHeadType(parts[0], scope)?.name : void 0;
     const library = this.libraryShapedFunctionInputs(expr, scope) ?? (typeName2 !== void 0 ? this.libraryMethodInputs(typeName2, parts[1]) : void 0);
     if (library !== void 0) {
       return this.onlyStringInOuts(this.recordedOnly(library));
@@ -88851,10 +88888,7 @@ var TypeChecker = class _TypeChecker {
     const parts = expr.functionName.split(".");
     if (parts.length !== 2 || expr.instance !== void 0)
       return void 0;
-    const sym = scope.lookup(parts[0]);
-    if (sym?.kind !== "variable")
-      return void 0;
-    const type2 = sym.declaration?.type;
+    const type2 = this.callHeadType(parts[0], scope);
     if (type2 === void 0 || (type2.referenceKind ?? "none") !== "none") {
       return void 0;
     }
@@ -92586,8 +92620,8 @@ var TypeChecker = class _TypeChecker {
     const binary = {
       kind: "BinaryExpression",
       operator,
-      left: cloneAstNode(left, copies),
-      right: cloneAstNode(right, copies),
+      left: groupedOperand(cloneAstNode(left, copies)),
+      right: groupedOperand(cloneAstNode(right, copies)),
       sourceSpan: expr.sourceSpan
     };
     const seen = new Set(this.warnings.map((w) => `${w.file}:${w.line}:${w.column}:${w.message}`));
@@ -92634,7 +92668,7 @@ var TypeChecker = class _TypeChecker {
       return void 0;
     }
     const operands = args.map((a) => a.value);
-    const binary = operands.reduce((left, right) => ({
+    const binary = operands.map(groupedOperand).reduce((left, right) => ({
       kind: "BinaryExpression",
       operator,
       left,
@@ -92718,7 +92752,7 @@ var TypeChecker = class _TypeChecker {
     const negation = {
       kind: "UnaryExpression",
       operator: "-",
-      operand: operand.value,
+      operand: groupedOperand(operand.value),
       sourceSpan: expr.sourceSpan
     };
     const errors = this.errors.length;
@@ -93334,6 +93368,19 @@ var TypeChecker = class _TypeChecker {
       return void 0;
     return this.methodInputsOf(ownerType, member2) ?? this.interfaceMethodInputs(ownerType, member2) ?? this.memberFbInputs(ownerType, member2);
   }
+  /**
+   * The declared type of `head` in `head.M(...)`: a variable's, an inherited
+   * member's or the value type of a PROPERTY of the enclosing block, which
+   * hides a global of its name.
+   */
+  callHeadType(head2, scope) {
+    const sym = scope.lookup(head2);
+    const declared3 = sym?.kind === "variable" ? sym.declaration?.type : void 0;
+    if (sym !== void 0 && sym !== this.symbolTables.globalScope.lookup(head2)) {
+      return declared3;
+    }
+    return this.inheritedMemberType(head2) ?? (this.currentFBName !== void 0 ? this.fbPropertyType(this.currentFBName, head2) : void 0) ?? declared3;
+  }
   /** The type `owner` names in `owner.member(...)`: THIS, SUPER or a variable's type. */
   callOwnerType(owner, scope) {
     const upper = owner.toUpperCase().replace(/\^$/, "");
@@ -93342,10 +93389,7 @@ var TypeChecker = class _TypeChecker {
     if (upper === "SUPER") {
       return blockNamed(this.ast, this.currentFBName?.toUpperCase())?.extends;
     }
-    const sym = scope.lookup(owner);
-    if (sym?.kind !== "variable")
-      return this.inheritedMemberType(owner)?.name;
-    return sym.declaration?.type.name;
+    return this.callHeadType(owner, scope)?.name;
   }
   /** The inputs of method `methodName` of an INTERFACE or one it extends. */
   interfaceMethodInputs(typeName2, methodName, depth = 0) {
@@ -93355,7 +93399,7 @@ var TypeChecker = class _TypeChecker {
     const method = declarationNamed(itf.methods, methodName.toUpperCase());
     if (method) {
       const inputs = callInputsOfBlocks(method.varBlocks);
-      return this.interfaceFromLibrary(typeName2) ? inputs.map((input) => input.readOnly === true && input.library !== true ? { ...input, library: true } : input) : inputs;
+      return this.interfaceFromLibrary(typeName2) ? inputs.map((input) => input.inOut && input.library !== true ? { ...input, library: true } : input) : inputs;
     }
     for (const base of itf.extends ?? []) {
       const found = this.interfaceMethodInputs(base, methodName, depth + 1);
@@ -93381,9 +93425,7 @@ var TypeChecker = class _TypeChecker {
     if (sym?.kind === "program" && hasFeature(this.features, FEATURES.program_methods)) {
       return this.methodInputsOf(sym.name, parts[1]);
     }
-    if (sym?.kind !== "variable")
-      return void 0;
-    return this.methodInputsOf(sym.declaration?.type?.name, parts[1]);
+    return this.methodInputsOf(this.callHeadType(parts[0], scope)?.name, parts[1]);
   }
   /**
    * The inputs of a dotted method call for reference argument validation:
@@ -93408,9 +93450,9 @@ var TypeChecker = class _TypeChecker {
     if (sym?.kind === "program" && hasFeature(this.features, FEATURES.program_methods)) {
       return this.methodInputsOf(sym.name, method);
     }
-    if (sym?.kind !== "variable")
+    const typeName2 = this.callHeadType(parts[0], scope)?.name;
+    if (typeName2 === void 0)
       return void 0;
-    const typeName2 = sym.declaration?.type?.name;
     return this.methodInputsOf(typeName2, method) ?? (typeName2 !== void 0 ? this.libraryMethodInputs(typeName2, method) : void 0);
   }
   /** The inputs of a METHOD call expression for reference validation. */
@@ -93481,9 +93523,7 @@ var TypeChecker = class _TypeChecker {
     if (sym?.kind === "program" && hasFeature(this.features, FEATURES.program_methods)) {
       return this.methodCallArgumentsOf(sym.name, method);
     }
-    if (sym?.kind !== "variable")
-      return void 0;
-    const typeName2 = sym.declaration?.type?.name;
+    const typeName2 = this.callHeadType(parts[0], scope)?.name;
     return typeName2 === void 0 ? void 0 : this.methodCallArgumentsOf(typeName2, method);
   }
   /** All parameters of a method on `fbType`, for the positional argument binding. */
@@ -93496,7 +93536,7 @@ var TypeChecker = class _TypeChecker {
     if (typeof local === "object") {
       const params2 = actionParams(local);
       if (this.interfaceFromLibrary(upper)) {
-        return params2?.map((param) => param.input?.readOnly === true && param.input.library !== true ? { ...param, input: { ...param.input, library: true } } : param);
+        return params2?.map((param) => param.input?.inOut === true && param.input.library !== true ? { ...param, input: { ...param.input, library: true } } : param);
       }
       return params2;
     }
@@ -93585,7 +93625,7 @@ var TypeChecker = class _TypeChecker {
       owner = blockNamed(this.ast, current)?.extends;
     } else {
       const sym = scope.lookup(parts[0]);
-      owner = sym?.kind === "program" ? sym.name : sym?.kind === "variable" ? this.blockThroughAliases(sym.declaration?.type.name) : void 0;
+      owner = sym?.kind === "program" ? sym.name : this.blockThroughAliases(this.callHeadType(parts[0], scope)?.name);
     }
     const method = parts[1].toUpperCase();
     const pending = owner !== void 0 ? [owner.toUpperCase()] : [];
@@ -126478,7 +126518,7 @@ var CodeGenerator = class _CodeGenerator {
         const in1 = named2("IN1") ?? operands[0].value;
         const right = named2("IN2") ?? operands[1].value;
         const widened = expr.temporalWidenLeft;
-        const left = widened === void 0 ? in1 : {
+        const left = widened === void 0 ? groupedOperand(in1) : {
           kind: "FunctionCallExpression",
           functionName: widened,
           arguments: [
@@ -126496,7 +126536,7 @@ var CodeGenerator = class _CodeGenerator {
           kind: "BinaryExpression",
           operator: expr.durationOperator,
           left,
-          right,
+          right: groupedOperand(right),
           sourceSpan: expr.sourceSpan,
           ...expr.resolvedType !== void 0 ? { resolvedType: expr.resolvedType } : {}
         };
@@ -134092,6 +134132,120 @@ function lowerActions(unit, overrides = false, libraryBase) {
   checkInheritance(unit, fbs, overrides, errors, libraryBase);
   return errors;
 }
+
+// dist/semantic/hidden-methods.js
+function inheritedProperty(ast, fb, upper, libraryBlock) {
+  const seen = /* @__PURE__ */ new Set([fb.name.toUpperCase()]);
+  let base = fb.extends;
+  while (base !== void 0) {
+    const own = blockNamed(ast, base.toUpperCase());
+    if (own === void 0)
+      break;
+    if (seen.has(own.name.toUpperCase()))
+      return void 0;
+    seen.add(own.name.toUpperCase());
+    const found = declarationNamed(own.properties, upper);
+    if (found !== void 0 && found.visibility !== "PRIVATE") {
+      return {
+        name: found.name,
+        block: own.name,
+        isAbstract: found.isAbstract === true
+      };
+    }
+    base = own.extends;
+  }
+  let library = base === void 0 ? void 0 : libraryBlock(base);
+  for (let depth = 0; library !== void 0 && depth < 64; depth++) {
+    const found = library.properties?.find((p) => p.name.toUpperCase() === upper);
+    if (found !== void 0 && found.visibility !== "PRIVATE") {
+      return {
+        name: found.name,
+        block: library.name,
+        isAbstract: found.isAbstract === true
+      };
+    }
+    library = library.extends === void 0 ? void 0 : libraryBlock(library.extends, library.library, library.name);
+  }
+  return void 0;
+}
+function renameMethod(method, name) {
+  const upper = method.name.toUpperCase();
+  for (const block of method.varBlocks) {
+    for (const declaration of block.declarations) {
+      declaration.names = declaration.names.map((n) => n.toUpperCase() === upper ? name : n);
+    }
+  }
+  for (const statement of method.fromAction === true ? [] : method.body) {
+    walkAST(statement, (node) => {
+      if (node.kind === "VariableExpression") {
+        const variable = node;
+        if (variable.name.toUpperCase() === upper && variable.globalDot === void 0 && variable.typedLiteral !== true) {
+          variable.name = name;
+        }
+      } else if (node.kind === "ForStatement") {
+        const loop = node;
+        if (loop.controlVariable.toUpperCase() === upper) {
+          loop.controlVariable = name;
+        }
+      } else if (node.kind === "FunctionCallExpression") {
+        const call = node;
+        if (call.functionName.toUpperCase().startsWith(`${upper}.`)) {
+          call.functionName = name + call.functionName.slice(upper.length);
+        }
+      }
+    });
+  }
+  method.name = name;
+}
+var HiddenMethods = class {
+  ast;
+  hidden = [];
+  constructor(ast, libraryBlock, warnings) {
+    this.ast = ast;
+    for (const block of ast.functionBlocks) {
+      for (const method of block.methods) {
+        const upper = method.name.toUpperCase();
+        if (upper === "" || method.fromAccessor === true || method.isAbstract || declarationNamed(block.properties, upper) !== void 0) {
+          continue;
+        }
+        const from = inheritedProperty(ast, block, upper, libraryBlock);
+        if (from === void 0 || from.isAbstract && !block.isAbstract) {
+          continue;
+        }
+        const at2 = method.sourceSpan;
+        warnings.push({
+          message: `${method.fromAction === true ? "ACTION" : "METHOD"} '${method.name}' of FUNCTION_BLOCK '${block.name}' has the name of PROPERTY '${from.name}' it inherits from '${from.block}', which hides it, so it cannot be called; rename one of them`,
+          line: at2.startLine,
+          column: at2.startCol,
+          severity: "warning",
+          ...at2.file ? { file: at2.file } : {}
+        });
+        this.hidden.push({ block, method, declared: method.name });
+        renameMethod(method, `${method.name}__HIDDEN_IN_${block.name}`);
+      }
+    }
+  }
+  /** Leave the METHODs out of what is generated, and name them as declared in `problems`. */
+  finish(...problems) {
+    if (this.hidden.length === 0)
+      return;
+    for (const { block, method } of this.hidden) {
+      block.methods = block.methods.filter((m) => m !== method);
+      const upper = method.name.toUpperCase();
+      this.ast.types = this.ast.types.filter((t) => !t.name.toUpperCase().includes(upper));
+    }
+    const byLength = [...this.hidden].sort((a, b) => b.method.name.length - a.method.name.length);
+    for (const problem of problems.flat()) {
+      for (const { method, declared: declared3 } of byLength) {
+        const internal = new RegExp(method.name, "gi");
+        problem.message = problem.message.replace(internal, () => declared3);
+        if (problem.suggestion !== void 0) {
+          problem.suggestion = problem.suggestion.replace(internal, () => declared3);
+        }
+      }
+    }
+  }
+};
 
 // dist/semantic/lower-edge-inputs.js
 var EDGE_PREFIX = "__EDGE_";
@@ -144517,6 +144671,7 @@ function runPipeline(source, options, continueOnError, unused) {
   const warnings = [];
   let ast;
   let projectModel;
+  let hiddenMethods;
   let symbolTables;
   const allArchives = [];
   let namespaceLibraries = [];
@@ -145042,6 +145197,12 @@ function runPipeline(source, options, continueOnError, unused) {
     const refusedAt = new Set(namespaceErrors.map((e) => `${e.file ?? ""}:${e.line}:${e.column}`));
     const librariesByName = new Map((mergedOptions.libraries ?? []).map((a) => [a.manifest.name.toUpperCase(), a]));
     const baseOwners = /* @__PURE__ */ new Map();
+    const hideMethods = (unit) => {
+      if (hasFeature(dialect.features, FEATURES.method_under_property)) {
+        hiddenMethods = new HiddenMethods(unit, libraryFbFor, warnings);
+      }
+      return [];
+    };
     const libraryFbFor = (name, fromLibrary, fromBlock) => {
       const upper = name.toUpperCase();
       let owner;
@@ -145178,6 +145339,7 @@ function runPipeline(source, options, continueOnError, unused) {
       }), warnings).filter((e) => !refusedAt.has(`${e.file ?? ""}:${e.line}:${e.column}`)),
       ...foldStructFieldDefaults(ast, mergedOptions.globalConstants ?? {}, mergedOptions.libraries ?? [], hasFeature(dialect.features, FEATURES.named_global_lists), typeLayoutOptions(dialect.features, mergedOptions.libraries ?? [], defaultStringLength(dialect.features)), iec3Rules || mergedOptions.strict === true, hasFeature(dialect.features, FEATURES.sibling_field_defaults)),
       ...lowerActions(ast, hasFeature(dialect.features, FEATURES.action_override), libraryFbFor),
+      ...hideMethods(ast),
       ...lowerEdgeInputs(ast, libraryFbFor),
       // After the actions are methods, before any pass reads a member's name
       ...lowerStandardParameterNames(ast, mergedOptions.libraries ?? [], libraryFbFor, Object.keys(mergedOptions.globalConstants ?? {}), hasFeature(dialect.features, FEATURES.repeated_named_args) ? warnings : void 0, hasFeature(dialect.features, FEATURES.standard_parameter_names) ? void 0 : (construct) => featureRefusalMessage(FEATURES.standard_parameter_names, construct, profilesWithFeature(dialect, FEATURES.standard_parameter_names))),
@@ -145475,6 +145637,7 @@ function runPipeline(source, options, continueOnError, unused) {
       severity: "error"
     });
   }
+  hiddenMethods?.finish(errors, warnings);
   if (projectModel !== void 0)
     updateAccumulatorTypes(projectModel, ast);
   if (hasFeature(dialect.features, FEATURES.repeated_named_args)) {

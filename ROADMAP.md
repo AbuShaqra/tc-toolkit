@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-24 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
+**Last updated:** 2026-12-25 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -425,6 +425,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
+- **Scheduled next (user, 2026-12-25), in this order:** the rare false errors left by the library declarations ("Known limits" of PR #196 in HANDOFF.md), then the C++ generation with library types (below).
 - **`qualified_only_attribute` is on since 2026-12-24 (PR #192): the library declarations write the mark for the lists the `.tmc` marks. A bare use of such a list's variable is reported with the name to write (PR #193). History - compiler gap found in pin 51b76e7:** `{attribute 'qualified_only'}` on `VAR_GLOBAL` is honored (fork #562) but a method call through a qualified member (`GVL.f.M()`) is reported as `Undeclared variable 'GVL.f'`, breaking the sample's `GVL_System.fbCylinder.Cyclic()`; so the feature stayed out of `resources/dialects/twincat3.json` until the fork fixed it (pin 39b9762).
 - **C++ generation with library types, follow-up (found 2026-12-24):** the generation still stops on a type of a library with no definitions on this machine (the visualization libraries, a generic library). `HRESULT`, constants without a value and symbols only a stub pack has are declared since 2026-12-24. A published pack does not say which in-outs are `CONSTANT` nor where they stand among the parameters, so its methods that mix them are left out.
 - **Library tools, follow-up (R24):** once packs carry one-line summaries, PLC Libraries can show them as tooltips.
@@ -506,6 +507,7 @@ Newest first; details are in each PR.
 - **Docs, site and changelog for 0.14.0** (2026-12-23) - PR [#183](https://github.com/AbuShaqra/tc-toolkit/pull/183) into `dev`: the next release is 0.14.0; changelog section, guide, README and landing page brought up to date; merged to `main` (#184, #185) so the site is live.
 - **Event Logger names in Build Project** (2026-12-23) - PR [#182](https://github.com/AbuShaqra/tc-toolkit/pull/182) into `dev`: `TC_EVENTS` and `TC_EVENT_CLASSES` are declared from the project's event classes.
 - **Local stubs for a project's own blocks** (2026-12-23) - PR [#181](https://github.com/AbuShaqra/tc-toolkit/pull/181) into `dev`: local stubs carry what a project's blocks use of a library, and are rebuilt when a pack changes.
+- **Compiler pinned at fork `a6a45a34`** (2026-12-25) - PR [#197](https://github.com/AbuShaqra/tc-toolkit/pull/197) into `dev`: fork #639-#641, no patch. C++ for an interface that a PROPERTY returns builds in g++, compiling with many libraries is as fast as before `a3c928f7`, a METHOD may hide an inherited PROPERTY (103 profile ids). Build Project no longer reports a constant or literal for a library's in-out.
 - **More library symbols in Build Project and C++ generation** (2026-12-24) - PR [#196](https://github.com/AbuShaqra/tc-toolkit/pull/196) into `dev`: `HRESULT`, symbols only a downloaded stub pack has and library constants without a value are declared; C++ generation no longer stops on them.
 - **Compiler pinned at fork `a3c928f7`** (2026-12-24) - PR [#195](https://github.com/AbuShaqra/tc-toolkit/pull/195) into `dev`: fork #638, no patch. 17 more TwinCAT switches (102 profile ids), `.stlib` format 5, a UNION with another library's STRUCT builds in packs compiled as a group, a library's own name qualifies its types.
 - **Compiler pinned at fork `39b9762`** (2026-12-24) - into `dev`: re-pin 63 commits after `51b76e7` (fork #575-#637), no patch. Every TwinCAT difference from IEC now has a feature switch, so the `twincat3` profile grows from 55 to 84 ids (all of the fork's TwinCAT set except `qualified_only_attribute`). With it: `.stlib` format 4 (a STRUCT with BIT members) is read; an integer stored into a pointer is a warning as in TwinCAT; an error in a block no PROGRAM uses is a warning; a local stub drops a declaration whose type names an unknown namespace. Full suite 176/176.
