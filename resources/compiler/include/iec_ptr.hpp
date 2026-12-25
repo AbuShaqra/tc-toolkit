@@ -54,8 +54,10 @@ template<>
 struct ptr_alias<bool, false> { typedef IECVar<bool> type; };
 }  // namespace detail
 
+// May alias: a VAR_IN_OUT POINTER TO a base block refers to the caller's
+// POINTER TO a derived one (iec_same_storage).
 template<typename T>
-class IEC_Ptr {
+class STRUCPP_MAY_ALIAS IEC_Ptr {
     void* ptr_;
 public:
     using element_type = T;

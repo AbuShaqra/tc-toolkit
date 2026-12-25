@@ -641,6 +641,15 @@ template<typename T>
 inline IECVar<T>& iec_var_at(IECVar<T>& target) noexcept {
     return target;
 }
+/** The same of a constant, as a PROPERTY's GET sees a member (`P REF= member`). */
+template<typename T, std::enable_if_t<!std::is_enum<T>::value, int> = 0>
+inline const IECVar<T>& iec_var_at(const T& target) noexcept {
+    return iec_var_at(const_cast<T&>(target));
+}
+template<typename T>
+inline const IECVar<T>& iec_var_at(const IECVar<T>& target) noexcept {
+    return target;
+}
 
 // Boolean
 using IEC_BOOL = IECVar<BOOL_t>;

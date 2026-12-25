@@ -404,6 +404,7 @@
             "type": "BOOL"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -430,6 +431,7 @@
             "type": "BOOL"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -449,6 +451,33 @@
         "documentation": "The output produces a single pulse when a falling edge is detected."
       },
       {
+        "name": "F_TRIG__IEC",
+        "inputs": [
+          {
+            "name": "CLK",
+            "type": "BOOL"
+          }
+        ],
+        "initialInputs": [],
+        "outputs": [
+          {
+            "name": "Q",
+            "type": "BOOL"
+          }
+        ],
+        "inouts": [],
+        "methods": [],
+        "properties": [],
+        "locals": [
+          {
+            "name": "M",
+            "type": "BOOL",
+            "retain": true
+          }
+        ],
+        "documentation": "The falling edge detector that takes FALSE in its first call as an edge: what F_TRIG names without the feature no_first_falling_edge."
+      },
+      {
         "name": "SR",
         "inputs": [
           {
@@ -460,6 +489,7 @@
             "type": "BOOL"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q1",
@@ -484,6 +514,7 @@
             "type": "BOOL"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q1",
@@ -508,6 +539,7 @@
             "type": "BOOL"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "BUSY",
@@ -541,6 +573,7 @@
             "type": "INT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -578,6 +611,7 @@
             "type": "INT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -623,6 +657,7 @@
             "type": "INT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "QU",
@@ -668,6 +703,7 @@
             "type": "DINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -705,6 +741,7 @@
             "type": "LINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -742,6 +779,7 @@
             "type": "UDINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -779,6 +817,7 @@
             "type": "ULINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -816,6 +855,7 @@
             "type": "DINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -853,6 +893,7 @@
             "type": "LINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -890,6 +931,7 @@
             "type": "UDINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -927,6 +969,7 @@
             "type": "ULINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -972,6 +1015,7 @@
             "type": "DINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "QU",
@@ -1025,6 +1069,7 @@
             "type": "LINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "QU",
@@ -1078,6 +1123,7 @@
             "type": "UDINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "QU",
@@ -1131,6 +1177,7 @@
             "type": "ULINT"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "QU",
@@ -1176,6 +1223,7 @@
             "type": "WORD"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1213,6 +1261,7 @@
             "type": "WORD"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1258,6 +1307,7 @@
             "type": "WORD"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "QU",
@@ -1299,6 +1349,7 @@
             "type": "TIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1344,6 +1395,7 @@
             "type": "TIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1389,6 +1441,7 @@
             "type": "TIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1434,6 +1487,7 @@
             "type": "LTIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1479,6 +1533,7 @@
             "type": "LTIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1524,6 +1579,7 @@
             "type": "LTIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1569,6 +1625,7 @@
             "type": "TIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1614,6 +1671,7 @@
             "type": "LTIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1659,6 +1717,7 @@
             "type": "TIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1704,6 +1763,7 @@
             "type": "LTIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1749,6 +1809,7 @@
             "type": "TIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1794,6 +1855,7 @@
             "type": "LTIME"
           }
         ],
+        "initialInputs": [],
         "outputs": [
           {
             "name": "Q",
@@ -1859,6 +1921,13 @@
       "deps": []
     },
     {
+      "name": "F_TRIG__IEC",
+      "kind": "functionBlock",
+      "header": "class F_TRIG__IEC {\npublic:\n    // Inputs\n    IEC_BOOL CLK;\n    // Outputs\n    IEC_BOOL Q;\n    // Local variables\n    IEC_BOOL M;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    F_TRIG__IEC();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~F_TRIG__IEC() = default;\n};\n",
+      "cpp": "F_TRIG__IEC::F_TRIG__IEC() {\n    // Initialize variables\n}\n\nvoid F_TRIG__IEC::operator()() {\n    Q = static_cast<bool>((!CLK) & (!M));\n    M = !CLK;\n}\n",
+      "deps": []
+    },
+    {
       "name": "SR",
       "kind": "functionBlock",
       "header": "class SR {\npublic:\n    // Inputs\n    IEC_BOOL S1;\n    IEC_BOOL R;\n    // Outputs\n    IEC_BOOL Q1;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    SR();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~SR() = default;\n};\n",
@@ -1883,21 +1952,21 @@
       "name": "TON",
       "kind": "functionBlock",
       "header": "class TON {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TON() = default;\n};\n",
-      "cpp": "TON::TON() {\n    // Initialize variables\n}\n\nvoid TON::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = TIME_t(0u);\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "cpp": "TON::TON() {\n    // Initialize variables\n}\n\nvoid TON::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = TIME_t(0u);\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (static_cast<bool>((((CURRENT_TIME - START_TIME) >= PT)) | (((CURRENT_TIME - START_TIME) < ET)))) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TOF",
       "kind": "functionBlock",
       "header": "class TOF {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TOF() = default;\n};\n",
-      "cpp": "TOF::TOF() {\n    // Initialize variables\n}\n\nvoid TOF::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = TIME_t(0u);\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "cpp": "TOF::TOF() {\n    // Initialize variables\n}\n\nvoid TOF::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = TIME_t(0u);\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (static_cast<bool>((((CURRENT_TIME - START_TIME) >= PT)) | (((CURRENT_TIME - START_TIME) < ET)))) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
       "name": "TP",
       "kind": "functionBlock",
       "header": "class TP {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TP() = default;\n};\n",
-      "cpp": "TP::TP() {\n    // Initialize variables\n}\n\nvoid TP::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((CURRENT_TIME - START_TIME) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = TIME_t(0u);\n    }\n    PREV_IN = IN;\n}\n",
+      "cpp": "TP::TP() {\n    // Initialize variables\n}\n\nvoid TP::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (static_cast<bool>((((CURRENT_TIME - START_TIME) >= PT)) | (((CURRENT_TIME - START_TIME) < ET)))) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = TIME_t(0u);\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
@@ -1925,7 +1994,7 @@
       "name": "TP_TIME",
       "kind": "functionBlock",
       "header": "class TP_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TP_TIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TP_TIME() = default;\n};\n",
-      "cpp": "TP_TIME::TP_TIME() {\n    // Initialize variables\n}\n\nvoid TP_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (((CURRENT_TIME - START_TIME) >= PT)) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = TIME_t(0u);\n    }\n    PREV_IN = IN;\n}\n",
+      "cpp": "TP_TIME::TP_TIME() {\n    // Initialize variables\n}\n\nvoid TP_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = true;\n        START_TIME = CURRENT_TIME;\n    } else if ((STATE == 1)) {\n        if (static_cast<bool>((((CURRENT_TIME - START_TIME) >= PT)) | (((CURRENT_TIME - START_TIME) < ET)))) {\n            STATE = 2;\n            Q = false;\n            ET = PT;\n        } else {\n            ET = CURRENT_TIME - START_TIME;\n        }\n    }\n    if ((static_cast<bool>((NOT(IN)) & ((STATE == 2))))) {\n        STATE = 0;\n        ET = TIME_t(0u);\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
@@ -1939,7 +2008,7 @@
       "name": "TON_TIME",
       "kind": "functionBlock",
       "header": "class TON_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TON_TIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TON_TIME() = default;\n};\n",
-      "cpp": "TON_TIME::TON_TIME() {\n    // Initialize variables\n}\n\nvoid TON_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = TIME_t(0u);\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "cpp": "TON_TIME::TON_TIME() {\n    // Initialize variables\n}\n\nvoid TON_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (NOT(PREV_IN)))) & (IN)))) {\n        STATE = 1;\n        Q = false;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((NOT(IN))) {\n            ET = TIME_t(0u);\n            Q = false;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (static_cast<bool>((((CURRENT_TIME - START_TIME) >= PT)) | (((CURRENT_TIME - START_TIME) < ET)))) {\n                STATE = 2;\n                Q = true;\n                ET = PT;\n            } else {\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
@@ -1953,7 +2022,7 @@
       "name": "TOF_TIME",
       "kind": "functionBlock",
       "header": "class TOF_TIME {\npublic:\n    // Inputs\n    IEC_BOOL IN;\n    IEC_TIME PT;\n    // Outputs\n    IEC_BOOL Q;\n    IEC_TIME ET;\n    // Local variables\n    IEC_SINT STATE;\n    IEC_BOOL PREV_IN;\n    IEC_TIME CURRENT_TIME;\n    IEC_TIME START_TIME;\n\n    // Implicit IEC 61131-3 ENO pin (mirrors EN)\n    IEC_BOOL ENO = true;\n\n    // Constructor\n    TOF_TIME();\n\n    // Execute function block\n    virtual void operator()();\n\n    virtual ~TOF_TIME() = default;\n};\n",
-      "cpp": "TOF_TIME::TOF_TIME() {\n    // Initialize variables\n}\n\nvoid TOF_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = TIME_t(0u);\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (((CURRENT_TIME - START_TIME) >= PT)) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
+      "cpp": "TOF_TIME::TOF_TIME() {\n    // Initialize variables\n}\n\nvoid TOF_TIME::operator()() {\n    CURRENT_TIME = TIME();\n    if ((static_cast<bool>((static_cast<bool>(((STATE == 0)) & (PREV_IN))) & (NOT(IN))))) {\n        STATE = 1;\n        START_TIME = CURRENT_TIME;\n    } else {\n        if ((IN)) {\n            ET = TIME_t(0u);\n            Q = true;\n            STATE = 0;\n        } else if ((STATE == 1)) {\n            if (static_cast<bool>((((CURRENT_TIME - START_TIME) >= PT)) | (((CURRENT_TIME - START_TIME) < ET)))) {\n                STATE = 2;\n                Q = false;\n                ET = PT;\n            } else {\n                Q = true;\n                ET = CURRENT_TIME - START_TIME;\n            }\n        }\n    }\n    PREV_IN = IN;\n}\n",
       "deps": []
     },
     {
@@ -2225,35 +2294,35 @@
       "name": "SPLIT_DATE",
       "kind": "function",
       "header": "IEC_BOOL SPLIT_DATE(IEC_DATE IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY);",
-      "cpp": "IEC_BOOL SPLIT_DATE(IEC_DATE IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY) {\n    IEC_BOOL SPLIT_DATE_result;\n    auto& __out_YEAR = YEAR;\n    auto& __out_MONTH = MONTH;\n    auto& __out_DAY = DAY;\n    {\n    IEC_UINT YEAR;\n    IEC_USINT MONTH;\n    IEC_USINT DAY;\n    IEC_LINT Z;\n    IEC_LINT ERA;\n    IEC_LINT DOE;\n    IEC_LINT YOE;\n    IEC_LINT DOY;\n    IEC_LINT MP;\n    IEC_LINT Y;\n    IEC_LINT M;\n    const strucpp::on_return __copy_out([&] { __out_YEAR = YEAR; __out_MONTH = MONTH; __out_DAY = DAY; });\n    Z = strucpp::iec_add<LINT_t>({TO_LINT(DATE_TO_SECONDS(IN)) / 86400, 719468});\n    if (Z >= 0) {\n        ERA = Z / 146097;\n    } else {\n        ERA = (strucpp::iec_sub<LINT_t>({Z, 146096})) / 146097;\n    }\n    DOE = strucpp::iec_sub<LINT_t>({Z, strucpp::iec_mul<LINT_t>({ERA, 146097})});\n    YOE = (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOE, DOE / 1460}), DOE / 36524}), DOE / 146096})) / 365;\n    DOY = strucpp::iec_sub<LINT_t>({DOE, (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({365, YOE}), YOE / 4}), YOE / 100}))});\n    MP = (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({5, DOY}), 2})) / 153;\n    DAY = TO_USINT(strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOY, (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({153, MP}), 2})) / 5}), 1}));\n    if (MP < 10) {\n        M = strucpp::iec_add<LINT_t>({MP, 3});\n    } else {\n        M = strucpp::iec_sub<LINT_t>({MP, 9});\n    }\n    Y = strucpp::iec_add<LINT_t>({YOE, strucpp::iec_mul<LINT_t>({ERA, 400})});\n    if (M <= 2) {\n        Y = strucpp::iec_add<LINT_t>({Y, 1});\n    }\n    MONTH = TO_USINT(M);\n    YEAR = TO_UINT(Y);\n    SPLIT_DATE_result = true;\n    }\n    return SPLIT_DATE_result;\n}\n",
+      "cpp": "IEC_BOOL SPLIT_DATE(IEC_DATE IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY) {\n    IEC_BOOL SPLIT_DATE_result;\n    auto& __out_YEAR = YEAR;\n    auto& __out_MONTH = MONTH;\n    auto& __out_DAY = DAY;\n    {\n    IEC_UINT YEAR;\n    IEC_USINT MONTH;\n    IEC_USINT DAY;\n    IEC_LINT Z;\n    IEC_LINT ERA;\n    IEC_LINT DOE;\n    IEC_LINT YOE;\n    IEC_LINT DOY;\n    IEC_LINT MP;\n    IEC_LINT Y;\n    IEC_LINT M;\n    const auto __copy = [&] { __out_YEAR = YEAR; __out_MONTH = MONTH; __out_DAY = DAY; };\n    const strucpp::on_return<decltype(__copy)> __copy_out(__copy);\n    Z = strucpp::iec_add<LINT_t>({TO_LINT(DATE_TO_SECONDS(IN)) / 86400, 719468});\n    if (Z >= 0) {\n        ERA = Z / 146097;\n    } else {\n        ERA = (strucpp::iec_sub<LINT_t>({Z, 146096})) / 146097;\n    }\n    DOE = strucpp::iec_sub<LINT_t>({Z, strucpp::iec_mul<LINT_t>({ERA, 146097})});\n    YOE = (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOE, DOE / 1460}), DOE / 36524}), DOE / 146096})) / 365;\n    DOY = strucpp::iec_sub<LINT_t>({DOE, (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({365, YOE}), YOE / 4}), YOE / 100}))});\n    MP = (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({5, DOY}), 2})) / 153;\n    DAY = TO_USINT(strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOY, (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({153, MP}), 2})) / 5}), 1}));\n    if (MP < 10) {\n        M = strucpp::iec_add<LINT_t>({MP, 3});\n    } else {\n        M = strucpp::iec_sub<LINT_t>({MP, 9});\n    }\n    Y = strucpp::iec_add<LINT_t>({YOE, strucpp::iec_mul<LINT_t>({ERA, 400})});\n    if (M <= 2) {\n        Y = strucpp::iec_add<LINT_t>({Y, 1});\n    }\n    MONTH = TO_USINT(M);\n    YEAR = TO_UINT(Y);\n    SPLIT_DATE_result = true;\n    }\n    return SPLIT_DATE_result;\n}\n",
       "deps": []
     },
     {
       "name": "SPLIT_TOD",
       "kind": "function",
       "header": "IEC_BOOL SPLIT_TOD(IEC_TOD IN, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND);",
-      "cpp": "IEC_BOOL SPLIT_TOD(IEC_TOD IN, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_TOD_result;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT MS;\n    const strucpp::on_return __copy_out([&] { __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; });\n    MS = TO_LINT(TOD_TO_MS(IN));\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_TOD_result = true;\n    }\n    return SPLIT_TOD_result;\n}\n",
+      "cpp": "IEC_BOOL SPLIT_TOD(IEC_TOD IN, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_TOD_result;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT MS;\n    const auto __copy = [&] { __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; };\n    const strucpp::on_return<decltype(__copy)> __copy_out(__copy);\n    MS = TO_LINT(TOD_TO_MS(IN));\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_TOD_result = true;\n    }\n    return SPLIT_TOD_result;\n}\n",
       "deps": []
     },
     {
       "name": "SPLIT_LTOD",
       "kind": "function",
       "header": "IEC_BOOL SPLIT_LTOD(IEC_LTOD IN, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND);",
-      "cpp": "IEC_BOOL SPLIT_LTOD(IEC_LTOD IN, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_LTOD_result;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT MS;\n    const strucpp::on_return __copy_out([&] { __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; });\n    MS = TO_LINT(IN) / 1000000;\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_LTOD_result = true;\n    }\n    return SPLIT_LTOD_result;\n}\n",
+      "cpp": "IEC_BOOL SPLIT_LTOD(IEC_LTOD IN, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_LTOD_result;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT MS;\n    const auto __copy = [&] { __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; };\n    const strucpp::on_return<decltype(__copy)> __copy_out(__copy);\n    MS = TO_LINT(IN) / 1000000;\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_LTOD_result = true;\n    }\n    return SPLIT_LTOD_result;\n}\n",
       "deps": []
     },
     {
       "name": "SPLIT_LDT",
       "kind": "function",
       "header": "IEC_BOOL SPLIT_LDT(IEC_LDT IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND);",
-      "cpp": "IEC_BOOL SPLIT_LDT(IEC_LDT IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_LDT_result;\n    auto& __out_YEAR = YEAR;\n    auto& __out_MONTH = MONTH;\n    auto& __out_DAY = DAY;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_UINT YEAR;\n    IEC_USINT MONTH;\n    IEC_USINT DAY;\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT NS;\n    IEC_LINT DAYS;\n    IEC_LINT MS;\n    IEC_LINT Z;\n    IEC_LINT ERA;\n    IEC_LINT DOE;\n    IEC_LINT YOE;\n    IEC_LINT DOY;\n    IEC_LINT MP;\n    IEC_LINT Y;\n    IEC_LINT M;\n    const strucpp::on_return __copy_out([&] { __out_YEAR = YEAR; __out_MONTH = MONTH; __out_DAY = DAY; __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; });\n    NS = TO_LINT(IN);\n    DAYS = NS / 86400000000000;\n    if (static_cast<bool>((NS < 0) & (strucpp::iec_mul<LINT_t>({DAYS, 86400000000000}) != NS))) {\n        DAYS = strucpp::iec_sub<LINT_t>({DAYS, 1});\n    }\n    Z = strucpp::iec_add<LINT_t>({DAYS, 719468});\n    if (Z >= 0) {\n        ERA = Z / 146097;\n    } else {\n        ERA = (strucpp::iec_sub<LINT_t>({Z, 146096})) / 146097;\n    }\n    DOE = strucpp::iec_sub<LINT_t>({Z, strucpp::iec_mul<LINT_t>({ERA, 146097})});\n    YOE = (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOE, DOE / 1460}), DOE / 36524}), DOE / 146096})) / 365;\n    DOY = strucpp::iec_sub<LINT_t>({DOE, (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({365, YOE}), YOE / 4}), YOE / 100}))});\n    MP = (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({5, DOY}), 2})) / 153;\n    DAY = TO_USINT(strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOY, (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({153, MP}), 2})) / 5}), 1}));\n    if (MP < 10) {\n        M = strucpp::iec_add<LINT_t>({MP, 3});\n    } else {\n        M = strucpp::iec_sub<LINT_t>({MP, 9});\n    }\n    Y = strucpp::iec_add<LINT_t>({YOE, strucpp::iec_mul<LINT_t>({ERA, 400})});\n    if (M <= 2) {\n        Y = strucpp::iec_add<LINT_t>({Y, 1});\n    }\n    MONTH = TO_USINT(M);\n    YEAR = TO_UINT(Y);\n    MS = (strucpp::iec_sub<LINT_t>({NS, strucpp::iec_mul<LINT_t>({DAYS, 86400000000000})})) / 1000000;\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_LDT_result = true;\n    }\n    return SPLIT_LDT_result;\n}\n",
+      "cpp": "IEC_BOOL SPLIT_LDT(IEC_LDT IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_LDT_result;\n    auto& __out_YEAR = YEAR;\n    auto& __out_MONTH = MONTH;\n    auto& __out_DAY = DAY;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_UINT YEAR;\n    IEC_USINT MONTH;\n    IEC_USINT DAY;\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT NS;\n    IEC_LINT DAYS;\n    IEC_LINT MS;\n    IEC_LINT Z;\n    IEC_LINT ERA;\n    IEC_LINT DOE;\n    IEC_LINT YOE;\n    IEC_LINT DOY;\n    IEC_LINT MP;\n    IEC_LINT Y;\n    IEC_LINT M;\n    const auto __copy = [&] { __out_YEAR = YEAR; __out_MONTH = MONTH; __out_DAY = DAY; __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; };\n    const strucpp::on_return<decltype(__copy)> __copy_out(__copy);\n    NS = TO_LINT(IN);\n    DAYS = NS / 86400000000000;\n    if (static_cast<bool>((NS < 0) & (strucpp::iec_mul<LINT_t>({DAYS, 86400000000000}) != NS))) {\n        DAYS = strucpp::iec_sub<LINT_t>({DAYS, 1});\n    }\n    Z = strucpp::iec_add<LINT_t>({DAYS, 719468});\n    if (Z >= 0) {\n        ERA = Z / 146097;\n    } else {\n        ERA = (strucpp::iec_sub<LINT_t>({Z, 146096})) / 146097;\n    }\n    DOE = strucpp::iec_sub<LINT_t>({Z, strucpp::iec_mul<LINT_t>({ERA, 146097})});\n    YOE = (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOE, DOE / 1460}), DOE / 36524}), DOE / 146096})) / 365;\n    DOY = strucpp::iec_sub<LINT_t>({DOE, (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({365, YOE}), YOE / 4}), YOE / 100}))});\n    MP = (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({5, DOY}), 2})) / 153;\n    DAY = TO_USINT(strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOY, (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({153, MP}), 2})) / 5}), 1}));\n    if (MP < 10) {\n        M = strucpp::iec_add<LINT_t>({MP, 3});\n    } else {\n        M = strucpp::iec_sub<LINT_t>({MP, 9});\n    }\n    Y = strucpp::iec_add<LINT_t>({YOE, strucpp::iec_mul<LINT_t>({ERA, 400})});\n    if (M <= 2) {\n        Y = strucpp::iec_add<LINT_t>({Y, 1});\n    }\n    MONTH = TO_USINT(M);\n    YEAR = TO_UINT(Y);\n    MS = (strucpp::iec_sub<LINT_t>({NS, strucpp::iec_mul<LINT_t>({DAYS, 86400000000000})})) / 1000000;\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_LDT_result = true;\n    }\n    return SPLIT_LDT_result;\n}\n",
       "deps": []
     },
     {
       "name": "SPLIT_DT",
       "kind": "function",
       "header": "IEC_BOOL SPLIT_DT(IEC_DT IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND);",
-      "cpp": "IEC_BOOL SPLIT_DT(IEC_DT IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_DT_result;\n    auto& __out_YEAR = YEAR;\n    auto& __out_MONTH = MONTH;\n    auto& __out_DAY = DAY;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_UINT YEAR;\n    IEC_USINT MONTH;\n    IEC_USINT DAY;\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT NS;\n    IEC_LINT DAYS;\n    IEC_LINT MS;\n    IEC_LINT Z;\n    IEC_LINT ERA;\n    IEC_LINT DOE;\n    IEC_LINT YOE;\n    IEC_LINT DOY;\n    IEC_LINT MP;\n    IEC_LINT Y;\n    IEC_LINT M;\n    const strucpp::on_return __copy_out([&] { __out_YEAR = YEAR; __out_MONTH = MONTH; __out_DAY = DAY; __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; });\n    NS = TO_LINT(TO_LDT(IEC_LDT(iec_long_value(static_cast<DT_t>(IN)))));\n    DAYS = NS / 86400000000000;\n    if (static_cast<bool>((NS < 0) & (strucpp::iec_mul<LINT_t>({DAYS, 86400000000000}) != NS))) {\n        DAYS = strucpp::iec_sub<LINT_t>({DAYS, 1});\n    }\n    Z = strucpp::iec_add<LINT_t>({DAYS, 719468});\n    if (Z >= 0) {\n        ERA = Z / 146097;\n    } else {\n        ERA = (strucpp::iec_sub<LINT_t>({Z, 146096})) / 146097;\n    }\n    DOE = strucpp::iec_sub<LINT_t>({Z, strucpp::iec_mul<LINT_t>({ERA, 146097})});\n    YOE = (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOE, DOE / 1460}), DOE / 36524}), DOE / 146096})) / 365;\n    DOY = strucpp::iec_sub<LINT_t>({DOE, (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({365, YOE}), YOE / 4}), YOE / 100}))});\n    MP = (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({5, DOY}), 2})) / 153;\n    DAY = TO_USINT(strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOY, (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({153, MP}), 2})) / 5}), 1}));\n    if (MP < 10) {\n        M = strucpp::iec_add<LINT_t>({MP, 3});\n    } else {\n        M = strucpp::iec_sub<LINT_t>({MP, 9});\n    }\n    Y = strucpp::iec_add<LINT_t>({YOE, strucpp::iec_mul<LINT_t>({ERA, 400})});\n    if (M <= 2) {\n        Y = strucpp::iec_add<LINT_t>({Y, 1});\n    }\n    MONTH = TO_USINT(M);\n    YEAR = TO_UINT(Y);\n    MS = (strucpp::iec_sub<LINT_t>({NS, strucpp::iec_mul<LINT_t>({DAYS, 86400000000000})})) / 1000000;\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_DT_result = true;\n    }\n    return SPLIT_DT_result;\n}\n",
+      "cpp": "IEC_BOOL SPLIT_DT(IEC_DT IN, IEC_UINT& YEAR, IEC_USINT& MONTH, IEC_USINT& DAY, IEC_USINT& HOUR, IEC_USINT& MINUTE, IEC_USINT& SECOND, IEC_UINT& MILLISECOND) {\n    IEC_BOOL SPLIT_DT_result;\n    auto& __out_YEAR = YEAR;\n    auto& __out_MONTH = MONTH;\n    auto& __out_DAY = DAY;\n    auto& __out_HOUR = HOUR;\n    auto& __out_MINUTE = MINUTE;\n    auto& __out_SECOND = SECOND;\n    auto& __out_MILLISECOND = MILLISECOND;\n    {\n    IEC_UINT YEAR;\n    IEC_USINT MONTH;\n    IEC_USINT DAY;\n    IEC_USINT HOUR;\n    IEC_USINT MINUTE;\n    IEC_USINT SECOND;\n    IEC_UINT MILLISECOND;\n    IEC_LINT NS;\n    IEC_LINT DAYS;\n    IEC_LINT MS;\n    IEC_LINT Z;\n    IEC_LINT ERA;\n    IEC_LINT DOE;\n    IEC_LINT YOE;\n    IEC_LINT DOY;\n    IEC_LINT MP;\n    IEC_LINT Y;\n    IEC_LINT M;\n    const auto __copy = [&] { __out_YEAR = YEAR; __out_MONTH = MONTH; __out_DAY = DAY; __out_HOUR = HOUR; __out_MINUTE = MINUTE; __out_SECOND = SECOND; __out_MILLISECOND = MILLISECOND; };\n    const strucpp::on_return<decltype(__copy)> __copy_out(__copy);\n    NS = TO_LINT(TO_LDT(IEC_LDT(iec_long_value(static_cast<DT_t>(IN)))));\n    DAYS = NS / 86400000000000;\n    if (static_cast<bool>((NS < 0) & (strucpp::iec_mul<LINT_t>({DAYS, 86400000000000}) != NS))) {\n        DAYS = strucpp::iec_sub<LINT_t>({DAYS, 1});\n    }\n    Z = strucpp::iec_add<LINT_t>({DAYS, 719468});\n    if (Z >= 0) {\n        ERA = Z / 146097;\n    } else {\n        ERA = (strucpp::iec_sub<LINT_t>({Z, 146096})) / 146097;\n    }\n    DOE = strucpp::iec_sub<LINT_t>({Z, strucpp::iec_mul<LINT_t>({ERA, 146097})});\n    YOE = (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOE, DOE / 1460}), DOE / 36524}), DOE / 146096})) / 365;\n    DOY = strucpp::iec_sub<LINT_t>({DOE, (strucpp::iec_sub<LINT_t>({strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({365, YOE}), YOE / 4}), YOE / 100}))});\n    MP = (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({5, DOY}), 2})) / 153;\n    DAY = TO_USINT(strucpp::iec_add<LINT_t>({strucpp::iec_sub<LINT_t>({DOY, (strucpp::iec_add<LINT_t>({strucpp::iec_mul<LINT_t>({153, MP}), 2})) / 5}), 1}));\n    if (MP < 10) {\n        M = strucpp::iec_add<LINT_t>({MP, 3});\n    } else {\n        M = strucpp::iec_sub<LINT_t>({MP, 9});\n    }\n    Y = strucpp::iec_add<LINT_t>({YOE, strucpp::iec_mul<LINT_t>({ERA, 400})});\n    if (M <= 2) {\n        Y = strucpp::iec_add<LINT_t>({Y, 1});\n    }\n    MONTH = TO_USINT(M);\n    YEAR = TO_UINT(Y);\n    MS = (strucpp::iec_sub<LINT_t>({NS, strucpp::iec_mul<LINT_t>({DAYS, 86400000000000})})) / 1000000;\n    HOUR = TO_USINT(MS / 3600000);\n    MINUTE = TO_USINT(MS / 60000 % 60);\n    SECOND = TO_USINT(MS / 1000 % 60);\n    MILLISECOND = TO_UINT(MS % 1000);\n    SPLIT_DT_result = true;\n    }\n    return SPLIT_DT_result;\n}\n",
       "deps": []
     },
     {
@@ -2268,7 +2337,7 @@
   "sources": [
     {
       "fileName": "edge_detection.st",
-      "source": "(* IEC 61131-3 Standard Function Blocks: Edge Detection *)\r\n\r\nFUNCTION_BLOCK R_TRIG\r\n  VAR_INPUT CLK : BOOL; END_VAR\r\n  VAR_OUTPUT Q : BOOL; END_VAR\r\n  VAR RETAIN M : BOOL; END_VAR\r\n  Q := CLK AND NOT M;\r\n  M := CLK;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK F_TRIG\r\n  VAR_INPUT CLK : BOOL; END_VAR\r\n  VAR_OUTPUT Q : BOOL; END_VAR\r\n  VAR RETAIN M : BOOL := TRUE; END_VAR\r\n  Q := NOT CLK AND NOT M;\r\n  M := NOT CLK;\r\nEND_FUNCTION_BLOCK\r\n"
+      "source": "(* IEC 61131-3 Standard Function Blocks: Edge Detection *)\r\n\r\nFUNCTION_BLOCK R_TRIG\r\n  VAR_INPUT CLK : BOOL; END_VAR\r\n  VAR_OUTPUT Q : BOOL; END_VAR\r\n  VAR RETAIN M : BOOL; END_VAR\r\n  Q := CLK AND NOT M;\r\n  M := CLK;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK F_TRIG\r\n  VAR_INPUT CLK : BOOL; END_VAR\r\n  VAR_OUTPUT Q : BOOL; END_VAR\r\n  VAR RETAIN M : BOOL := TRUE; END_VAR\r\n  Q := NOT CLK AND NOT M;\r\n  M := NOT CLK;\r\nEND_FUNCTION_BLOCK\r\n\r\n(* What F_TRIG names without the feature no_first_falling_edge *)\r\nFUNCTION_BLOCK F_TRIG__IEC\r\n  VAR_INPUT CLK : BOOL; END_VAR\r\n  VAR_OUTPUT Q : BOOL; END_VAR\r\n  VAR RETAIN M : BOOL; END_VAR\r\n  Q := NOT CLK AND NOT M;\r\n  M := NOT CLK;\r\nEND_FUNCTION_BLOCK\r\n"
     },
     {
       "fileName": "bistable.st",
@@ -2284,7 +2353,7 @@
     },
     {
       "fileName": "timer.st",
-      "source": "(* IEC 61131-3 Standard Function Blocks: Timers *)\r\n(* Uses TIME() (LTIME() for the LTIME timers) for the current time. The\r\n   elapsed time CURRENT_TIME - START_TIME stays right when TIME() wraps\r\n   after T#49d17h2m47s295ms. *)\r\n\r\nFUNCTION_BLOCK TON\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := T#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TOF\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := T#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TP\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := T#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\n(* LTIME variants: preset and elapsed time are LTIME (64-bit nanoseconds) *)\r\n\r\nFUNCTION_BLOCK LTON\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := LTIME#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK LTOF\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := LTIME#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK LTP\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := LTIME#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\n(* The typed names of Table 46: TP_TIME, TON_TIME, TOF_TIME on TIME and\r\n   TP_LTIME, TON_LTIME, TOF_LTIME on LTIME *)\r\n\r\nFUNCTION_BLOCK TP_TIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := T#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TP_LTIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := LTIME#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TON_TIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := T#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TON_LTIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := LTIME#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TOF_TIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := T#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TOF_LTIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := LTIME#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n"
+      "source": "(* IEC 61131-3 Standard Function Blocks: Timers *)\r\n(* Uses TIME() (LTIME() for the LTIME timers) for the current time. The\r\n   elapsed time CURRENT_TIME - START_TIME stays right when TIME() wraps\r\n   after T#49d17h2m47s295ms. It wraps itself when a TIME preset is less than\r\n   a cycle below that maximum: an elapsed time below ET, that of the call\r\n   before, is past every preset. *)\r\n\r\nFUNCTION_BLOCK TON\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := T#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) OR ((CURRENT_TIME - START_TIME) < ET) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TOF\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := T#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) OR ((CURRENT_TIME - START_TIME) < ET) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TP\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) OR ((CURRENT_TIME - START_TIME) < ET) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := T#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\n(* LTIME variants: preset and elapsed time are LTIME (64-bit nanoseconds) *)\r\n\r\nFUNCTION_BLOCK LTON\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := LTIME#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK LTOF\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := LTIME#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK LTP\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := LTIME#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\n(* The typed names of Table 46: TP_TIME, TON_TIME, TOF_TIME on TIME and\r\n   TP_LTIME, TON_LTIME, TOF_LTIME on LTIME *)\r\n\r\nFUNCTION_BLOCK TP_TIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) OR ((CURRENT_TIME - START_TIME) < ET) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := T#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TP_LTIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := TRUE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSIF (STATE = 1) THEN\r\n    IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n      STATE := 2;\r\n      Q := FALSE;\r\n      ET := PT;\r\n    ELSE\r\n      ET := CURRENT_TIME - START_TIME;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  IF (NOT(IN) AND (STATE = 2)) THEN\r\n    STATE := 0;\r\n    ET := LTIME#0s;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TON_TIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := T#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) OR ((CURRENT_TIME - START_TIME) < ET) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TON_LTIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND NOT(PREV_IN) AND IN) THEN\r\n    STATE := 1;\r\n    Q := FALSE;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (NOT(IN)) THEN\r\n      ET := LTIME#0s;\r\n      Q := FALSE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := TRUE;\r\n        ET := PT;\r\n      ELSE\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TOF_TIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : TIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : TIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : TIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := TIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := T#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) OR ((CURRENT_TIME - START_TIME) < ET) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n\r\nFUNCTION_BLOCK TOF_LTIME\r\n  VAR_INPUT\r\n    IN : BOOL;\r\n    PT : LTIME;\r\n  END_VAR\r\n  VAR_OUTPUT\r\n    Q : BOOL;\r\n    ET : LTIME;\r\n  END_VAR\r\n  VAR\r\n    STATE : SINT;\r\n    PREV_IN : BOOL;\r\n    CURRENT_TIME, START_TIME : LTIME;\r\n  END_VAR\r\n\r\n  CURRENT_TIME := LTIME();\r\n\r\n  IF ((STATE = 0) AND PREV_IN AND NOT(IN)) THEN\r\n    STATE := 1;\r\n    START_TIME := CURRENT_TIME;\r\n  ELSE\r\n    IF (IN) THEN\r\n      ET := LTIME#0s;\r\n      Q := TRUE;\r\n      STATE := 0;\r\n    ELSIF (STATE = 1) THEN\r\n      IF ((CURRENT_TIME - START_TIME) >= PT) THEN\r\n        STATE := 2;\r\n        Q := FALSE;\r\n        ET := PT;\r\n      ELSE\r\n        Q := TRUE;\r\n        ET := CURRENT_TIME - START_TIME;\r\n      END_IF;\r\n    END_IF;\r\n  END_IF;\r\n\r\n  PREV_IN := IN;\r\nEND_FUNCTION_BLOCK\r\n"
     },
     {
       "fileName": "time_functions.st",
