@@ -17,7 +17,7 @@ const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
 const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, stubLibraryVersion, STLIB_FORMATS } = require('../src/core/stubPacks');
-const { stlibTypes, withStubTypes, fillTypes, catalogLibraryNames } = require('../src/core/stubCatalog');
+const { stlibTypes, withStubTypes, fillTypes, catalogLibraryNames, catalogLibraryVersions } = require('../src/core/stubCatalog');
 const { runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
 const { compilerNode } = require('./_compilerNode');
@@ -156,7 +156,7 @@ async function unit() {
         assert(virtualOff.dirs.length === 0 && virtualOff.used.length === 0, '`off` still passes nothing, virtual pack or not');
         const virtualFolder = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v4'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles), folder: own });
         assert(virtualFolder.dirs.length === 1 && virtualFolder.used[0] === 'Mine', 'a custom folder still passes exactly its own .stlib files');
-        const referencedOnly = await stubPacksFor(new Set(['LIBA']), { cacheDir: path.join(temp, 'v5'), indexUrl: INDEX_URL, now,
+        const referencedOnly = await stubPacksFor(new Set(['LIBA']), { cacheDir: path.join(temp, 'older5'), indexUrl: INDEX_URL, now,
             fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))], [`${base}LibA.stlib`, packA]])) });
         assert(JSON.stringify(referencedOnly.used) === '["LibA"]' && !referencedOnly.used.some((name) => /^Tc3_GlobalTypes_/i.test(name)),
             'an index with no virtual pack behaves exactly as before');
@@ -220,6 +220,35 @@ async function unit() {
         assert(referencedLibraries(path.join(temp, 'Demo.plcproj')).has('MYFORK'), 'the library the project puts in its place is referenced too, as the editor has it');
         assert(await overridden('MyFork, 8.0.0 (Acme)') === '', 'the version of another library, put in its place, is not compared');
         assert(stubLibraryVersion({ libraryVersion: '**3**' }) === '' && stubLibraryVersion({}) === '' && stubLibraryVersion(null) === '', 'a version the index does not give, or not as a version, is not shown');
+        // A library with a pack for each of several versions (index `olderVersions`): the project's version decides.
+        const packOld = Buffer.from('{"formatVersion":1,"manifest":{"name":"LibB","version":"old"}}');
+        const packC = Buffer.from('{"formatVersion":1,"manifest":{"name":"LibC"}}');
+        const oldEntry = { libraryVersion: '3.3.40.0', file: 'LibB.3.3.40.0.LibB.stlib', sha256: sha(packOld), dependencies: [], stlibFormatVersion: 1 };
+        const several = (extra) => ({ ...versioned, libraries: { ...versioned.libraries, LibB: { ...versioned.libraries.LibB, olderVersions: [{ ...oldEntry, ...extra }] },
+            LibC: { file: 'LibC.stlib', sha256: sha(packC), dependencies: ['LibB'], stlibFormatVersion: 1 } } });
+        const pick = async (cache, libs, version, extra = {}) => stubPackDirs(plcproj(temp, libs, version), { cacheDir: path.join(temp, cache), indexUrl: INDEX_URL, now,
+            fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(several(extra)))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB], [`${base}LibC.stlib`, packC], [`${base}${oldEntry.file}`, packOld]])) });
+        const content = (result) => fs.readFileSync(path.join(result.dirs[result.used.indexOf('LibB')], 'LibB.stlib')).toString();
+        let chosen = await pick('older1', ['LibB'], '3.3.40');
+        assert(content(chosen) === packOld.toString() && chosen.notes.length === 0, `the pack of the version the project pins is used, without a note (${chosen.notes.join(' ')})`);
+        assert(!chosen.used.includes('LibA'), 'with the dependencies of that version');
+        const newestToo = await pick('older1', ['LibB'], '3.3.75.0');
+        assert(content(newestToo) === packB.toString() && content(chosen) === packOld.toString(), 'both versions stay in the cache side by side');
+        assert(content(await pick('older1', ['LibB'], '*')) === packB.toString(), 'the latest installed takes the newest pack');
+        chosen = await pick('older1', ['LibB'], '3.3.50.0');
+        assert(content(chosen) === packB.toString() && /stub 3\.3\.75\.0, project 3\.3\.50\.0/.test(chosen.notes.join(' ')), 'a version without a pack takes the newest, with the note');
+        chosen = await pick('older2', ['LibC', 'LibB'], '3.3.40.0', { conflictsWith: ['LibC'] });
+        assert(content(chosen) === packB.toString() && chosen.used.includes('LibC') && /stub 3\.3\.75\.0, project 3\.3\.40\.0/.test(chosen.notes.join(' ')), `beside a pack it cannot be loaded with, the newest is used, with the note (${chosen.notes.join(' ')})`);
+        assert(content(await pick('older3', ['LibB'], '3.3.40.0', { conflictsWith: ['LibC'] })) === packOld.toString(), 'and the older one where that pack is not loaded');
+        assert(content(await pick('older4', ['LibB'], '3.3.40.0', { stlibFormatVersion: 99 })) === packB.toString(), 'an older pack of a format the compiler does not read is not used');
+        for (const olderVersions of ['x', [null, 3, { libraryVersion: '../..' }]]) {
+            const malformed = { ...versioned, libraries: { ...versioned.libraries, LibB: { ...versioned.libraries.LibB, olderVersions } } };
+            const got = await stubPackDirs(plcproj(temp, ['LibB'], '3.3.40.0'), { cacheDir: path.join(temp, 'older5'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(malformed))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
+            assert(content(got) === packB.toString(), 'a malformed list of older versions is ignored');
+        }
+        const pinned = (...list) => catalogLibraryVersions(list.map(([title, version]) => ({ title, include: title, namespace: title, version })));
+        assert([...pinned(['LibB', '3.3.40.0'], ['LibA', '*'])].join(' ') === 'LIBB,3.3.40.0 LIBA,*', 'the versions of a catalog');
+        assert(!pinned(['LibB', '3.3.40.0'], ['LibB', '3.3.75.0']).has('LIBB') && pinned(['LibB', '3.3.40.0'], ['LibB', '3.3.40']).has('LIBB'), 'projects that pin different versions share one view: it shows the newest');
         const versions = (await stubPacksFor(new Set(['LIBB']), { cacheDir: path.join(temp, 'c5'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(new Map()) })).versions;
         assert(versions.get('LIBB') === '3.3.75.0' && !versions.has('LIBA'), 'stubPacksFor gives the versions the index knows');
         plcproj(temp, ['LibB', 'Unrelated']);

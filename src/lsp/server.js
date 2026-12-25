@@ -460,7 +460,7 @@ connection.onRequest('custom/libraryNames', async () => {
     try {
         await workspaceState.settledAll();
         return Array.from(currentWorkspace().indexes.values()).flatMap((index) => getLibraryCatalog(index)
-            .map(({ title, include, namespace }) => ({ title, include, namespace })));
+            .map(({ title, include, namespace, version }) => ({ title, include, namespace, version })));
     } catch (e) {
         log.error('library-names-request-failed', { error: e });
         return [];

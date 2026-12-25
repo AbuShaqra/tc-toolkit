@@ -127,6 +127,93 @@ function stubVersionRelation(projectVersion, stubVersion) {
 }
 
 /**
+ * The version a project uses of each library it references, by the library's own name: a reference found by the
+ * placeholder's name or the namespace only may be of another library than the one the project resolves it to.
+ * @param {string} plcprojPath
+ * @returns {Map<string, string>} Upper-cased title → the version as the project writes it (`*`: the latest installed).
+ */
+function projectVersions(plcprojPath) {
+    /** @type {Map<string, string>} */
+    const versions = new Map();
+    let xml;
+    try {
+        xml = fs.readFileSync(plcprojPath, 'utf8').replace(/^\uFEFF/, '');
+    } catch {
+        return versions;
+    }
+    for (const block of parseLibraryReferences(maskXmlComments(xml))) {
+        try {
+            const reference = referencedVersion(xml, { kind: block.kind, include: block.include });
+            versions.set(reference.title.trim().toUpperCase(), reference.version);
+        } catch {
+            continue; // written in a form we do not read: nothing to compare
+        }
+    }
+    return versions;
+}
+
+/**
+ * The versions several projects (or references) agree on. A library they use in different versions is left out: what
+ * they share, such as the Libraries view, then shows the newest.
+ * @param {Iterable<[string, string]>} pairs Library name and version.
+ * @returns {Map<string, string>} Upper-cased name → version.
+ */
+function agreedVersions(pairs) {
+    /** @type {Map<string, string>} */
+    const versions = new Map();
+    /** @type {Set<string>} */
+    const differing = new Set();
+    for (const [name, version] of pairs) {
+        const key = String(name || '').trim().toUpperCase();
+        const other = versions.get(key);
+        if (other !== undefined && other !== version && stubVersionRelation(other, version) !== 'same') differing.add(key);
+        else if (key && other === undefined) versions.set(key, version);
+    }
+    for (const key of differing) versions.delete(key);
+    return versions;
+}
+
+/**
+ * The index as one project needs it: where the project pins an older version of a library that has a pack of its
+ * own (`olderVersions`), that pack's entry stands in the place of the newest version's. An older pack is not used
+ * beside a pack of its `conflictsWith`, which is compiled with declarations of the newest version that the older one
+ * has otherwise: the compiler refuses the two together.
+ * @param {any} index
+ * @param {Iterable<string>} names The libraries the project references (any case).
+ * @param {Map<string, string>} versions Upper-cased library name → the version the project uses.
+ * @returns {any} `index` itself when nothing changes.
+ */
+function indexForVersions(index, names, versions) {
+    const libraries = (index && index.libraries) || {};
+    const byUpper = new Map(Object.keys(libraries).map((name) => [name.toUpperCase(), name]));
+    /** @type {Map<string, any>} */
+    const chosen = new Map();
+    for (const [title, version] of versions) {
+        const name = byUpper.get(title.toUpperCase());
+        const entry = name && libraries[name];
+        if (!name || !entry || !Array.isArray(entry.olderVersions) || stubVersionRelation(version, stubLibraryVersion(entry)) !== 'other') continue;
+        const older = entry.olderVersions.find((/** @type {any} */ o) => stubVersionRelation(version, stubLibraryVersion(o)) === 'same' && readablePack(o));
+        if (older) chosen.set(name, { ...older, ...(entry.category ? { category: entry.category } : {}), olderVersion: true });
+    }
+    const start = [...Object.keys(libraries).filter((name) => VIRTUAL_PACK.test(name)), ...[...names].map((n) => byUpper.get(String(n).toUpperCase()) || '')];
+    for (;;) {
+        if (chosen.size === 0) return index;
+        /** @type {Set<string>} what is loaded, with the entries chosen so far */
+        const loaded = new Set();
+        const queue = start.filter(Boolean);
+        for (let name = queue.pop(); name; name = queue.pop()) {
+            if (loaded.has(name)) continue;
+            loaded.add(name);
+            const { dependencies } = chosen.get(name) || libraries[name] || {};
+            for (const dep of Array.isArray(dependencies) ? dependencies : []) queue.push(byUpper.get(String(dep).toUpperCase()) || '');
+        }
+        const refused = [...chosen].filter(([, o]) => Array.isArray(o.conflictsWith) && o.conflictsWith.some((/** @type {any} */ n) => loaded.has(byUpper.get(String(n).toUpperCase()) || '')));
+        if (refused.length === 0) return { ...index, libraries: { ...libraries, ...Object.fromEntries(chosen) } };
+        for (const [name] of refused) chosen.delete(name);
+    }
+}
+
+/**
  * One note for the libraries a project pins to another version than the used stubs describe.
  * @param {string} plcprojPath
  * @param {string[]} used Pack names.
@@ -135,26 +222,12 @@ function stubVersionRelation(projectVersion, stubVersion) {
  */
 function versionNotes(plcprojPath, used, versions) {
     if (versions.size === 0) return [];
-    let xml;
-    try {
-        xml = fs.readFileSync(plcprojPath, 'utf8').replace(/^\uFEFF/, '');
-    } catch {
-        return [];
-    }
     /** @type {Set<string>} */
     const differing = new Set();
-    for (const block of parseLibraryReferences(maskXmlComments(xml))) {
-        let reference;
-        try {
-            reference = referencedVersion(xml, { kind: block.kind, include: block.include });
-        } catch {
-            continue; // written in a form we do not read: nothing to compare
-        }
-        // By the library's own name: a pack found by the placeholder's name or the namespace only may be of
-        // another library than the one the project resolves it to.
-        const name = used.find((u) => u.toUpperCase() === reference.title.trim().toUpperCase());
-        const stub = name && versions.get(name.toUpperCase());
-        if (stub && stubVersionRelation(reference.version, stub) === 'other') differing.add(`${name} (stub ${stub}, project ${reference.version})`);
+    for (const [title, version] of projectVersions(plcprojPath)) {
+        const name = used.find((u) => u.toUpperCase() === title);
+        const stub = name && versions.get(title);
+        if (stub && stubVersionRelation(version, stub) === 'other') differing.add(`${name} (stub ${stub}, project ${version})`);
     }
     if (differing.size === 0) return [];
     return [`Library stubs of another version than the project uses: ${[...differing].join(', ')}. Declarations that changed between them may not match.`];
@@ -222,8 +295,8 @@ async function loadIndex(cacheDir, indexUrl, fetchImpl, now, onFetch, force = fa
 }
 
 /**
- * The folder one pack is cached in (`<cacheDir>/<packVersion>/<name>`), refusing a name or version
- * that is not a plain path component.
+ * The folder one pack is cached in (`<cacheDir>/<packVersion>/<name>`, `…/<name>@<libraryVersion>` for the pack of an
+ * older version, see indexForVersions), refusing a name or version that is not a plain path component.
  * @param {any} index
  * @param {string} name The index's spelling.
  * @param {string} cacheDir
@@ -232,7 +305,9 @@ async function loadIndex(cacheDir, indexUrl, fetchImpl, now, onFetch, force = fa
 function packFolder(index, name, cacheDir) {
     const version = String(index.packVersion || '0');
     if (!PACK_NAME.test(name) || !safeComponent(version)) throw new Error(`unexpected pack name ${String(name)} or version ${version}`);
-    return path.join(cacheDir, version, name);
+    const entry = index.libraries && index.libraries[name];
+    const older = entry && entry.olderVersion ? stubLibraryVersion(entry) : '';
+    return path.join(cacheDir, version, older ? `${name}@${older}` : name);
 }
 
 /** Whether the cached pack of `name` exists and matches the index's SHA-256. */
@@ -324,8 +399,9 @@ function readCachedIndex(cacheDir, indexUrl) {
  * The stub packs for a set of library names: each name that has a pack, plus that pack's dependencies.
  * @param {Set<string>} names Upper-cased library names (Include, resolution head or namespace).
  * @param {{mode?: string, folder?: string, cacheDir?: string, indexUrl?: string, fetchImpl?: typeof fetch,
- *   now?: number, complete?: boolean, localStubs?: Object,
+ *   now?: number, complete?: boolean, localStubs?: Object, versions?: Map<string, string>,
  *   onProgress?: (event: {phase: 'index'|'pack'|'local', name?: string, current?: number, total?: number}) => void}} [options]
+ *   `versions`: upper-cased library name → the version the project uses; an older one with a pack of its own gets it.
  *   `complete`: leave out a library that needs a pack that is missing. `mode`: `download` (default) or `off`.
  *   `folder`: a folder of `.stlib` files to use instead of downloading (all of them are passed). `onProgress`:
  *   called before each network fetch (the index, each pack) and before a local stub is prepared; a listener's
@@ -364,7 +440,7 @@ async function stubPacksFor(names, options = {}) {
     };
     const { index: liveIndex, note } = await loadIndex(cacheDir, indexUrl, fetchImpl, options.now ?? Date.now(), () => notify({ phase: 'index' }));
     if (note) notes.push(note);
-    const index = liveIndex || { formatVersion: 1, libraries: {} };
+    const index = indexForVersions(liveIndex || { formatVersion: 1, libraries: {} }, names, options.versions || new Map());
     /** @type {Map<string, string>} upper-cased name → the index's spelling */
     const byUpper = new Map(Object.keys(index.libraries).map((name) => [name.toUpperCase(), name]));
     const wanted = [];
@@ -516,11 +592,11 @@ async function stubPacksFor(names, options = {}) {
 async function stubPackDirs(plcprojPath, options = {}) {
     const mode = String(options.mode || 'download');
     const names = mode === 'off' || String(options.folder || '').trim() ? new Set() : referencedLibraries(plcprojPath);
-    const { dirs, used, notes, versions } = await stubPacksFor(names, { ...options, complete: true });
+    const { dirs, used, notes, versions } = await stubPacksFor(names, { ...options, versions: projectVersions(plcprojPath), complete: true });
     return { dirs, used, notes: [...notes, ...versionNotes(plcprojPath, used, versions)] };
 }
 
 module.exports = {
     stubPackDirs, stubPacksFor, referencedLibraries, defaultCacheDir, DEFAULT_INDEX_URL, STLIB_FORMATS, readablePack,
-    stubLibraryVersion, stubVersionRelation, loadIndex, packFolder, ensurePack, ensureDocs, readCachedIndex
+    stubLibraryVersion, stubVersionRelation, projectVersions, agreedVersions, indexForVersions, loadIndex, packFolder, ensurePack, ensureDocs, readCachedIndex
 };
