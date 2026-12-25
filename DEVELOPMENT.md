@@ -2443,9 +2443,11 @@ types; mixed signed and unsigned arithmetic follows TwinCAT's machine code), `a6
 fork #639-#641, no patch: calls on the result of a block's own PROPERTY build in g++, a check with many libraries takes half
 the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY), `d8cbb67c` (2026-12-25;
 fork #642-#652, no patch: ten more TwinCAT switches, 113 ids; messages name a symbol as the code writes it; a program is
-refused when a pack was compiled with a declaration that another pack has otherwise now), and `18a92fc5` (2026-12-25; fork
+refused when a pack was compiled with a declaration that another pack has otherwise now), `18a92fc5` (2026-12-25; fork
 #653-#655, no patch: four more TwinCAT switches, 117 ids; what a library declares INTERNAL is refused in a test run, once the
-pack is compiled with this version, whose manifest records `internal`).
+pack is compiled with that version, whose manifest records `internal`), and `d9858c3b` (2026-12-25; fork #656-#658, no patch:
+two more TwinCAT switches, 119 ids; `ANY_TO_<type>` conversions and arrays without elements are accepted, a constant index
+outside an ARRAY's bounds is an error, and `__DELETE(THIS)` builds in g++).
 
 ### C++ generation and the g++ build (roadmap R13)
 
