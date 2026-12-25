@@ -22,13 +22,21 @@
 
 namespace strucpp {
 
+namespace detail {
+/** The bytes one object takes in an allocation: at least 1, as an ARRAY without elements has size 0. */
+template<typename T>
+struct iec_heap_size {
+    static constexpr std::size_t value = sizeof(T) == 0 ? 1 : sizeof(T);
+};
+}  // namespace detail
+
 /**
  * Allocate and construct a single object of type T.
  * Returns nullptr on allocation failure.
  */
 template<typename T>
 T* iec_new() {
-    void* mem = std::malloc(sizeof(T));
+    void* mem = std::malloc(detail::iec_heap_size<T>::value);
     if (!mem) return nullptr;
     return new (mem) T();  // Placement new for construction
 }
@@ -40,8 +48,8 @@ T* iec_new() {
  */
 template<typename T>
 T* iec_new_array(std::uint64_t count) {
-    if (count == 0 || count > static_cast<std::uint64_t>(PTRDIFF_MAX) / sizeof(T)) return nullptr;
-    void* mem = std::malloc(sizeof(T) * static_cast<std::size_t>(count));
+    if (count == 0 || count > static_cast<std::uint64_t>(PTRDIFF_MAX) / detail::iec_heap_size<T>::value) return nullptr;
+    void* mem = std::malloc(detail::iec_heap_size<T>::value * static_cast<std::size_t>(count));
     if (!mem) return nullptr;
     T* arr = static_cast<T*>(mem);
     for (std::uint64_t i = 0; i < count; ++i) {
@@ -72,10 +80,11 @@ T* iec_new_array(std::uint64_t count, Init init) {
  */
 template<typename T>
 void iec_delete(T*& ptr) {
-    if (ptr) {
-        ptr->~T();  // Call destructor
-        std::free(ptr);
-        ptr = nullptr;
+    T* object = ptr;
+    if (object) {
+        ptr = nullptr;  // before the free: it may lie in the object
+        object->~T();
+        std::free(object);
     }
 }
 
@@ -86,9 +95,9 @@ template<typename T>
 void iec_delete(IEC_Ptr<T>& ptr) {
     T* raw = ptr.get();
     if (raw) {
+        ptr = nullptr;
         raw->~T();
         std::free(raw);
-        ptr = nullptr;
     }
 }
 
@@ -126,9 +135,9 @@ void iec_delete_exit(T*& ptr) {
     T* object = ptr;
     if (object) {
         iec_exit(*object);
+        ptr = nullptr;
         object->~T();
         std::free(object);
-        ptr = nullptr;
     }
 }
 
@@ -137,9 +146,9 @@ void iec_delete_exit(IEC_Ptr<T>& ptr) {
     T* object = ptr.get();
     if (object) {
         iec_exit(*object);
+        ptr = nullptr;
         object->~T();
         std::free(object);
-        ptr = nullptr;
     }
 }
 
