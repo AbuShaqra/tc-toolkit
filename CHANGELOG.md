@@ -40,10 +40,11 @@
   enabled, the variant and group names.
 - **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
   declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
-- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 117 features, among them omitted named
+- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 119 features, among them omitted named
   arguments, trailing commas in calls and enums, short-circuit boolean operators, statement labels, `S=`/`R=`
   assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT` variables, arguments on ACTION calls and
-  `VAR_IN_OUT CONSTANT`. As in TwinCAT, an integer stored into a pointer is now a warning, and an error in a
+  `VAR_IN_OUT CONSTANT`. `ANY_TO_<type>` conversions and arrays without elements (`ARRAY[1..0]`) are accepted, and a constant index
+  outside an array's bounds is an error. As in TwinCAT, an integer stored into a pointer is now a warning, and an error in a
   block no PROGRAM uses is a warning: Build Project leaves such a block out. `{attribute 'qualified_only'}` is
   honoured on global variable lists and enumerations, also on a library's lists: a variable of such a library list
   written without the list's name is an error that says what to write.

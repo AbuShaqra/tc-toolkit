@@ -36,6 +36,14 @@
 
 namespace strucpp {
 
+/** Frees a test's variable; std::default_delete refuses a type of size 0 (an ARRAY without elements). */
+struct iec_test_free {
+    template<typename T>
+    void operator()(T* object) const { delete object; }
+};
+template<typename T>
+using iec_test_owner = std::unique_ptr<T, iec_test_free>;
+
 // ============================================================================
 // Value formatting
 // ============================================================================

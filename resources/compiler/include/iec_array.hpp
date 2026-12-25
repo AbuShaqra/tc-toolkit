@@ -104,6 +104,30 @@ struct iec_is_nested_array : std::false_type {};
 template<typename T, typename Bounds>
 struct iec_is_nested_array<IEC_ARRAY_1D<T, Bounds>> : std::true_type {};
 
+namespace detail {
+/**
+ * The elements of an array without any: no byte, as a STRUCT member too, where
+ * an empty std::array takes one. A zero-length array is a GNU extension.
+ */
+template<typename T>
+struct iec_no_elements {
+    __extension__ T data_[0];
+    T* data() noexcept { return data_; }
+    const T* data() const noexcept { return data_; }
+    T* begin() noexcept { return data_; }
+    const T* begin() const noexcept { return data_; }
+    T* end() noexcept { return data_; }
+    const T* end() const noexcept { return data_; }
+    constexpr T& operator[](size_t i) noexcept { return data_[i]; }
+    constexpr const T& operator[](size_t i) const noexcept { return data_[i]; }
+    void fill(const T&) noexcept {}
+};
+template<typename T, size_t N>
+struct iec_array_storage { using type = std::array<T, N>; };
+template<typename T>
+struct iec_array_storage<T, 0> { using type = iec_no_elements<T>; };
+}  // namespace detail
+
 /** True when an initializer item assigns directly to T (also through a fill or head wrapper). */
 template<typename T, typename U>
 struct iec_init_direct : std::is_assignable<T&, const U&> {};
@@ -141,7 +165,7 @@ public:
 
 private:
     template<typename, typename> friend class IEC_ARRAY_1D;
-    std::array<T, size> data_;
+    typename detail::iec_array_storage<T, size>::type data_;
 
     template<typename U>
     void fill_flat_one(T& elem, const std::initializer_list<U>& init, size_t& pos, std::true_type) noexcept {
@@ -366,7 +390,7 @@ public:
     static constexpr size_t total_size = rows * cols;
 
 private:
-    std::array<T, total_size> data_;
+    typename detail::iec_array_storage<T, total_size>::type data_;
     
     // Convert 2D IEC indices to linear internal index
     static constexpr size_t to_linear_index(int64_t i, int64_t j) noexcept {
@@ -530,7 +554,7 @@ public:
     static constexpr size_t total_size = dim1 * dim2 * dim3;
 
 private:
-    std::array<T, total_size> data_;
+    typename detail::iec_array_storage<T, total_size>::type data_;
     
     static constexpr size_t to_linear_index(int64_t i, int64_t j, int64_t k) noexcept {
         return static_cast<size_t>(
@@ -801,7 +825,7 @@ public:
     // Construct from any IEC_ARRAY_1D with matching element type
     template<typename Bounds>
     ArrayView1D(IEC_ARRAY_1D<T, Bounds>& arr)
-        : data_(&arr[Bounds::lower])
+        : data_(arr.data())
         , lower_(Bounds::lower)
         , upper_(Bounds::upper) {}
 
