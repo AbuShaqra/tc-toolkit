@@ -275,6 +275,8 @@ async function unit() {
         assert(got.used.includes('MyLocal') && got.of('C') === 'C' && got.of('B') === 'B', `and one that a local pack needs (${got.used})`);
         got = await load({ B: lib('B', [], { olderVersions: [old('B', [])] }), D: lib('D', ['B']) }, ['B', 'D'], { missing: ['B.old.stlib'] });
         assert(got.of('B') === 'B' && got.used.includes('D') && /stub 2\.0\.0\.0, project 1\.0\.0\.0/.test(got.notes.join(' ')), `an older pack that cannot be fetched gives way to the newest, with the note (${got.notes.join(' ')})`);
+        got = await load({ A: lib('A'), B: lib('B', ['A'], { olderVersions: [old('B', [], ['A'])] }) }, ['A', 'B']);
+        assert(got.used.join() === 'B,A' && got.of('B') === 'B old' && got.of('A') === 'A', `an older pack comes first: the compiler takes the first pack's of two declarations with one name (${got.used})`);
         const unversioned = lib('B', [], { olderVersions: [old('B', [])] });
         delete unversioned.libraryVersion;
         assert((await load({ B: unversioned }, ['B'])).of('B') === 'B old', 'an older pack is used also where the index does not say the newest version');

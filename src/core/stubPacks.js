@@ -409,7 +409,7 @@ function readCachedIndex(cacheDir, indexUrl) {
  *   called before each network fetch (the index, each pack) and before a local stub is prepared; a listener's
  *   error is ignored so a cosmetic indicator can never break a download.
  * @returns {Promise<{dirs: string[], used: string[], notes: string[], files: Map<string, string>, versions: Map<string, string>}>}
- *   `dirs` for `-L`; `used` the pack names, in dependency order; `files` upper-cased pack name → its `.stlib`
+ *   `dirs` for `-L`; `used` the pack names, packs of older versions first, else in dependency order; `files` upper-cased pack name → its `.stlib`
  *   path; `versions` upper-cased pack name → the library version it describes, where the index says (never for
  *   a custom folder).
  */
@@ -622,7 +622,11 @@ async function loadPacks(names, options = {}, without = new Set()) {
         versions.delete(name.toUpperCase());
         i = -1;
     }
-    return { dirs, used, notes, files, versions, older };
+    // Of two declarations with one name the compiler takes the first pack's: a pack of the version the project pins comes
+    // before the newest packs, which may hold the newest version's of the same name.
+    const isOlder = new Set(older.map((o) => o.name));
+    const order = [...used.keys()].sort((a, b) => Number(isOlder.has(used[b])) - Number(isOlder.has(used[a])));
+    return { dirs: order.map((i) => dirs[i]), used: order.map((i) => used[i]), notes, files, versions, older };
 }
 /**
  * The library stub folders for one project's test run (see stubPacksFor for `options`).
