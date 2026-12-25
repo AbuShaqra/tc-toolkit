@@ -126,6 +126,11 @@ constexpr uint8_t LEAF_FLAG_RETAIN = 1 << 1;
 // variable. Reads need no capacity, as the characters end at a NUL.
 constexpr uint8_t LEAF_FLAG_SIZED_STRING = 1 << 2;
 
+// STATIC marks a leaf that lies outside the program instance its array is of:
+// a VAR_STAT, one storage for all instances. Its force is applied by every
+// task, as a global's is.
+constexpr uint8_t LEAF_FLAG_STATIC = 1 << 3;
+
 // A TAG_BIT leaf carries its bit number (0..7, 0 the least significant bit of
 // the byte `ptr` addresses) in the three high bits of `flags`.
 constexpr uint8_t LEAF_BIT_SHIFT = 5;
@@ -214,10 +219,23 @@ struct RetainVar {
 };
 
 extern const RetainVar retain_vars[]      STRUCPP_DEBUG_FLASH;
-extern const uint16_t  retain_var_count;
+extern const uint32_t  retain_var_count;
 
-// Identity of the retain LAYOUT (ordered path|typeTag), not of the program: a
-// body edit keeps retained values, a declaration change invalidates them.
+// The storage of a retained STRING(n) or WSTRING(n): n characters of `unit`
+// bytes and a terminating NUL at `ptr`.
+struct RetainString {
+    void*    ptr;
+    uint16_t capacity;
+    uint8_t  unit;
+};
+
+// The string retain_vars[i] is; `ptr` is null for a leaf of another type.
+// Generated beside the tables as code, so it needs no flash-table accessor.
+RetainString debug_retain_string(uint32_t i) noexcept;
+
+// Identity of the retain LAYOUT (ordered path|type, with string lengths,
+// subrange bounds and enumeration values), not of the program: a body edit
+// keeps retained values, a declaration change invalidates them.
 extern const uint32_t  retain_layout_hash;
 
 } } // namespace strucpp::debug

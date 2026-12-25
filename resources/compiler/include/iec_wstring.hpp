@@ -326,56 +326,17 @@ public:
         return IECWString(data_ + pos, len);
     }
 
+    /** `len` characters from `pos` become `str`; what no longer fits is cut at the end. */
     void replace(size_t pos, size_t len, const char16_t* str) noexcept {
-        size_t cur = len_();
-        if (pos >= cur) return;
-        if (pos + len > cur) len = cur - pos;
-        
-        size_t str_len = 0;
-        if (str) {
-            while (str[str_len] != u'\0') ++str_len;
-        }
-        
-        size_t new_len = cur - len + str_len;
-        if (new_len > MaxLen) {
-            str_len = MaxLen - (cur - len);
-            new_len = MaxLen;
-        }
-        
-        if (str_len != len) {
-            for (size_t i = 0; i < cur - pos - len; ++i) {
-                data_[pos + str_len + i] = data_[pos + len + i];
-            }
-        }
-        if (str_len > 0 && str) {
-            for (size_t i = 0; i < str_len; ++i) {
-                data_[pos + i] = str[i];
-            }
-        }
-        cur = new_len;
-        data_[cur] = u'\0';
+        const size_t n = len_();
+        if (pos >= n) return;
+        splice(n, pos, len > n - pos ? n - pos : len, str);
     }
 
+    /** `str` after the first `pos` characters; what no longer fits is cut at the end. */
     void insert(size_t pos, const char16_t* str) noexcept {
-        size_t cur = len_();
-        if (pos > cur) pos = cur;
-        if (!str) return;
-        
-        size_t str_len = 0;
-        while (str[str_len] != u'\0') ++str_len;
-        
-        if (cur + str_len > MaxLen) {
-            str_len = MaxLen - cur;
-        }
-        
-        for (size_t i = cur - pos; i > 0; --i) {
-            data_[pos + str_len + i - 1] = data_[pos + i - 1];
-        }
-        for (size_t i = 0; i < str_len; ++i) {
-            data_[pos + i] = str[i];
-        }
-        cur += str_len;
-        data_[cur] = u'\0';
+        const size_t n = len_();
+        splice(n, pos > n ? n : pos, 0, str);
     }
 
     void erase(size_t pos, size_t len = npos) noexcept {
@@ -394,6 +355,18 @@ public:
     static constexpr size_t npos = static_cast<size_t>(-1);
 
 private:
+    /** Put `str` in place of `len` characters at `pos` (pos + len <= n, the length) and cut the end past MaxLen. */
+    void splice(size_t n, size_t pos, size_t len, const char16_t* str) noexcept {
+        size_t count = 0;
+        while (str && str[count] != u'\0') ++count;
+        if (count > MaxLen - pos) count = MaxLen - pos;
+        size_t tail = n - pos - len;
+        if (tail > MaxLen - pos - count) tail = MaxLen - pos - count;
+        std::memmove(data_ + pos + count, data_ + pos + len, tail * sizeof(char16_t));
+        if (count > 0) std::memcpy(data_ + pos, str, count * sizeof(char16_t));
+        data_[pos + count + tail] = u'\0';
+    }
+
     /** Code units before the first NUL, at most MaxLen. */
     size_t len_() const noexcept {
         size_t n = 0;
@@ -773,7 +746,7 @@ template<typename A> inline detail::if_wstring_var<A> operator!=(const char16_t*
 
 template<typename S, typename = detail::if_wstring<S>>
 inline INT_t LEN(const S& s) noexcept {
-    return static_cast<INT_t>(detail::wvalue(s).length());
+    return detail::int_count(detail::wvalue(s).length());
 }
 
 template<typename S, typename = detail::if_wstring<S>>
@@ -830,7 +803,7 @@ inline detail::joined_wstring<A, B> REPLACE(const A& s1, const B& s2, detail::ch
 
 template<typename A, typename B, typename = detail::if_wstring<A>, typename = detail::if_wstring<B>>
 inline INT_t FIND(const A& s1, const B& s2) noexcept {
-    return static_cast<INT_t>(detail::wfind(detail::wvalue(s1), detail::wvalue(s2)));
+    return detail::int_count(detail::wfind(detail::wvalue(s1), detail::wvalue(s2)));
 }
 
 /** What the code of a library compiled by an earlier version calls. */

@@ -57,6 +57,8 @@
 #include "iec_var.hpp"
 
 #ifdef STRUCPP_THREADED
+#include "iec_force.hpp"
+
 #include <mutex>
 #include <type_traits>
 #endif
@@ -140,6 +142,7 @@ class GlobalVar {
    private:
     // Recursive: `s.arr[s.i]` takes it again inside its own with_lock
     mutable std::recursive_mutex mtx_;
+    force::SharedRegistration registration_{&value, sizeof(V), mtx_};
 #endif
 };
 

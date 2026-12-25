@@ -88,6 +88,10 @@ constexpr uint16_t SCALAR_BYTES = 8;
 /** Slot flag: the variable belongs to no program instance (a global). */
 constexpr uint8_t FLAG_GLOBAL = 1 << 0;
 
+/** Slot flag: not told whether a program instance holds the variable. Every
+ *  Scope applies it, until that of the instance holding it takes it over. */
+constexpr uint8_t FLAG_OWNER_UNKNOWN = 1 << 1;
+
 /** Result of set(). */
 enum class Status : uint8_t {
     Ok = 0,
@@ -124,6 +128,16 @@ struct Slot {
 using ScalarSlot = Slot<SCALAR_BYTES>;
 using StringSlot = Slot<STRUCPP_FORCE_STRING_BYTES>;
 
+#ifdef STRUCPP_THREADED
+/** The bytes of a shared global and its lock, in the table's list of them. */
+struct SharedRange {
+    std::uintptr_t lo;
+    std::uintptr_t hi;
+    std::recursive_mutex* lock;
+    SharedRange* next;
+};
+#endif
+
 /** Members are left without initializers: a static Table is zero-initialised,
  *  and the non-threaded table stays trivial (no guard, no constructor). */
 struct Table {
@@ -132,6 +146,8 @@ struct Table {
 #ifdef STRUCPP_THREADED
     std::atomic<uint16_t> count;
     std::mutex mtx;
+    /** The shared globals that exist, the newest first; guarded by mtx. */
+    SharedRange* shared;
 #else
     uint16_t count;
 #endif
@@ -171,6 +187,17 @@ private:
     explicit Lock(Table&) noexcept {}
 #endif
 };
+
+#ifdef STRUCPP_THREADED
+/** The lock of the shared global that holds `ptr`, or null. The table lock is held. */
+inline std::recursive_mutex* shared_lock_of(const Table& t, const void* ptr) noexcept {
+    const std::uintptr_t p = reinterpret_cast<std::uintptr_t>(ptr);
+    for (const SharedRange* r = t.shared; r != nullptr; r = r->next) {
+        if (p >= r->lo && p < r->hi) return r->lock;
+    }
+    return nullptr;
+}
+#endif
 
 template <std::size_t N>
 inline void apply_slot(const Slot<N>& s) noexcept {
@@ -248,7 +275,15 @@ inline bool has_lock(const Slot<N>& s) noexcept {
 
 inline bool owned(const void* ptr, uint8_t flags, std::uintptr_t lo, std::uintptr_t hi) noexcept {
     const std::uintptr_t p = reinterpret_cast<std::uintptr_t>(ptr);
-    return (flags & FLAG_GLOBAL) != 0 || (p >= lo && p < hi);
+    return (flags & (FLAG_GLOBAL | FLAG_OWNER_UNKNOWN)) != 0 || (p >= lo && p < hi);
+}
+
+/** Apply slot `s` for the instance `[lo, hi)`, which takes over one of unknown owner it holds. */
+template <std::size_t N>
+inline void apply_for(Slot<N>& s, std::uintptr_t lo, std::uintptr_t hi) noexcept {
+    if (!s.used || has_lock(s) || !owned(s.ptr, s.flags, lo, hi)) return;
+    if (owned(s.ptr, 0, lo, hi)) s.flags = static_cast<uint8_t>(s.flags & ~FLAG_OWNER_UNKNOWN);
+    apply_slot(s);
 }
 
 }  // namespace detail
@@ -321,6 +356,37 @@ inline bool clear_locked(Table& t, const void* ptr) noexcept {
 }
 
 }  // namespace detail
+
+#ifdef STRUCPP_THREADED
+/**
+ * Held by a shared global for as long as it exists, so that an address alone
+ * leads strucpp_force_capture to the global's lock.
+ */
+class SharedRegistration {
+public:
+    SharedRegistration(const void* base, std::size_t len, std::recursive_mutex& lock) noexcept {
+        range_.lo = reinterpret_cast<std::uintptr_t>(base);
+        range_.hi = range_.lo + len;
+        range_.lock = &lock;
+        detail::Table& t = detail::table();
+        detail::Lock table_lock(t);
+        range_.next = t.shared;
+        t.shared = &range_;
+    }
+    ~SharedRegistration() {
+        detail::Table& t = detail::table();
+        detail::Lock table_lock(t);
+        detail::SharedRange** at = &t.shared;
+        while (*at != nullptr && *at != &range_) at = &(*at)->next;
+        if (*at != nullptr) *at = range_.next;
+    }
+    SharedRegistration(const SharedRegistration&) = delete;
+    SharedRegistration& operator=(const SharedRegistration&) = delete;
+
+private:
+    detail::SharedRange range_;
+};
+#endif
 
 /**
  * Force the variable at `ptr` to the `size` bytes at `bytes` and write them
@@ -519,7 +585,7 @@ inline void apply_all() noexcept {
 
 /**
  * Write the forced values of the variables inside `[base, base + len)` and of
- * every FLAG_GLOBAL variable.
+ * every FLAG_GLOBAL or FLAG_OWNER_UNKNOWN variable.
  */
 inline void apply_owned(const void* base, std::size_t len) noexcept {
     detail::Table& t = detail::table();
@@ -528,16 +594,8 @@ inline void apply_owned(const void* base, std::size_t len) noexcept {
     const std::uintptr_t hi = lo + len;
     {
         detail::Lock lock(t);
-        for (const auto& s : t.scalars) {
-            if (s.used && !detail::has_lock(s) && detail::owned(s.ptr, s.flags, lo, hi)) {
-                detail::apply_slot(s);
-            }
-        }
-        for (const auto& s : t.strings) {
-            if (s.used && !detail::has_lock(s) && detail::owned(s.ptr, s.flags, lo, hi)) {
-                detail::apply_slot(s);
-            }
-        }
+        for (auto& s : t.scalars) detail::apply_for(s, lo, hi);
+        for (auto& s : t.strings) detail::apply_for(s, lo, hi);
     }
 #ifdef STRUCPP_THREADED
     detail::apply_global_slots(t, lo, hi, false);
@@ -581,8 +639,8 @@ private:
 // `used` keeps them in every translation unit that includes this header, so
 // the debugger can find them although nothing in the program calls them.
 //
-// They never wait for the table lock: a thread stopped while applying holds
-// it, and waiting would hang the debugger. They report 5 instead.
+// They never wait for the table lock or a shared global's: a stopped thread may
+// hold it, and waiting would hang the debugger. They report 5 instead.
 // ---------------------------------------------------------------------------
 #if defined(__GNUC__) && !defined(__AVR__)
 #define STRUCPP_DEBUGGER_ENTRY extern "C" __attribute__((used, noinline)) inline
@@ -591,7 +649,7 @@ namespace strucpp {
 namespace force {
 namespace detail {
 
-/** Status code the debugger entry points return while the table is locked. */
+/** Status code the debugger entry points return while a lock they need is held. */
 constexpr int DEBUGGER_TABLE_BUSY = 5;
 
 template <typename F>
@@ -612,7 +670,10 @@ inline int with_table_try_lock(F&& f) noexcept {
 }  // namespace strucpp
 
 /** Force the variable at `ptr` to the `size` bytes it holds now. 0 when forced,
- *  otherwise a force::Status value or 5 (table busy). */
+ *  otherwise a force::Status value or 5 (the table or the shared global that
+ *  holds the variable is locked). A force already on it keeps its flags and
+ *  lock; a new one on a shared global gets FLAG_GLOBAL and the global's lock,
+ *  any other FLAG_OWNER_UNKNOWN, as the address does not say what holds it. */
 STRUCPP_DEBUGGER_ENTRY int strucpp_force_capture(void* ptr, unsigned size) noexcept {
     return strucpp::force::detail::with_table_try_lock([&](strucpp::force::detail::Table& t) {
         uint8_t value[STRUCPP_FORCE_STRING_BYTES];
@@ -620,9 +681,35 @@ STRUCPP_DEBUGGER_ENTRY int strucpp_force_capture(void* ptr, unsigned size) noexc
             return static_cast<int>(size > sizeof value ? strucpp::force::Status::TooLarge
                                                         : strucpp::force::Status::BadArgument);
         }
+        uint8_t flags = strucpp::force::FLAG_OWNER_UNKNOWN;
+#ifdef STRUCPP_THREADED
+        std::recursive_mutex* lock = strucpp::force::detail::shared_lock_of(t, ptr);
+        if (lock != nullptr) flags = strucpp::force::FLAG_GLOBAL;
+#else
+        void* lock = nullptr;
+#endif
+        const auto keep = [&](const auto* s) {
+            if (s == nullptr) return;
+            flags = s->flags;
+#ifdef STRUCPP_THREADED
+            if (s->lock != nullptr) lock = s->lock;
+#endif
+        };
+        keep(strucpp::force::detail::find_in(t.scalars, ptr));
+        keep(strucpp::force::detail::find_in(t.strings, ptr));
+#ifdef STRUCPP_THREADED
+        // Against the order of locks, so never waited for
+        if (lock != nullptr && !lock->try_lock()) {
+            return strucpp::force::detail::DEBUGGER_TABLE_BUSY;
+        }
+#endif
         std::memcpy(value, ptr, size);
-        return static_cast<int>(strucpp::force::detail::set_locked(
-            t, ptr, value, static_cast<uint16_t>(size), 0, nullptr));
+        const int status = static_cast<int>(strucpp::force::detail::set_locked(
+            t, ptr, value, static_cast<uint16_t>(size), flags, nullptr, lock));
+#ifdef STRUCPP_THREADED
+        if (lock != nullptr) lock->unlock();
+#endif
+        return status;
     });
 }
 
