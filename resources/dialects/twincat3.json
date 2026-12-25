@@ -115,7 +115,11 @@
     "enum_bit_patterns",
     "no_ltime_timer_presets",
     "required_function_inputs",
-    "constant_bit_access"
+    "constant_bit_access",
+    "pointer_time_conversions",
+    "accessor_access_specifiers",
+    "pou_access_specifiers",
+    "library_internal_access"
   ],
   "semantics": {}
 }
