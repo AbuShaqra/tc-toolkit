@@ -304,6 +304,12 @@ function declarationText(rawLines, maskedLines, from, end, header) {
     return vars ? `${header}\n${vars}` : header;
 }
 
+/** A declaration's first line: its keyword, any access modifiers and its name (`METHOD INTERNAL Reset`; a member may itself be named `Final`). */
+const MODIFIERS = '(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL)\\s+)*';
+const memberHead = new RegExp(`^(METHOD|PROPERTY|ACTION)\\s+${MODIFIERS}([A-Za-z_]\\w*)`, 'i');
+const pouHead = new RegExp(`^(FUNCTION_BLOCK|FUNCTION|PROGRAM|INTERFACE)\\s+${MODIFIERS}([A-Za-z_]\\w*)`, 'i');
+const typeHead = new RegExp(`^TYPE\\s+${MODIFIERS}([A-Za-z_]\\w*)\\s*:`, 'i');
+
 /**
  * `METHOD` / `PROPERTY` / `ACTION` declarations inside a POU or interface's body.
  * @param {string[]} rawLines
@@ -317,7 +323,7 @@ function declarationText(rawLines, maskedLines, from, end, header) {
 function scanMembers(rawLines, maskedLines, start, end, owner, folder, out) {
     let i = start;
     while (i <= end) {
-        const m = /^(METHOD|PROPERTY|ACTION)\s+([A-Za-z_]\w*)/i.exec(maskedLines[i].trim());
+        const m = memberHead.exec(maskedLines[i].trim());
         if (!m) { i++; continue; }
         const kind = m[1].toUpperCase();
         const stop = endIndex(maskedLines, i, kind === 'METHOD' ? 'END_METHOD' : kind === 'PROPERTY' ? 'END_PROPERTY' : 'END_ACTION');
@@ -338,11 +344,11 @@ function scanMembers(rawLines, maskedLines, start, end, owner, folder, out) {
  * @returns {{symbol: LibrarySymbol, next: number}|null}
  */
 function scanType(rawLines, maskedLines, start) {
-    const m = /^TYPE\s+([A-Za-z_]\w*)\s*:/i.exec(maskedLines[start].trim());
+    const m = typeHead.exec(maskedLines[start].trim());
     if (!m) return null;
     const stop = endIndex(maskedLines, start, 'END_TYPE');
     const declaration = rawLines.slice(start, stop + 1).join('\n').trim();
-    const body = declaration.replace(/^\s*TYPE\s+[A-Za-z_]\w*\s*:/i, ' ').replace(/\bEND_TYPE\b[\s\S]*$/i, ' ').trim();
+    const body = declaration.trim().replace(typeHead, ' ').replace(/\bEND_TYPE\b[\s\S]*$/i, ' ').trim();
     let kind = 'ALIAS';
     if (/^STRUCT\b/i.test(body)) kind = 'STRUCT';
     else if (/^UNION\b/i.test(body)) kind = 'UNION';
@@ -424,7 +430,7 @@ function scanDeclarations(rawLines, maskedLines) {
     let i = 0;
     while (i < maskedLines.length) {
         const t = maskedLines[i].trim();
-        const pou = /^(FUNCTION_BLOCK|FUNCTION|PROGRAM|INTERFACE)\s+([A-Za-z_]\w*)/i.exec(t);
+        const pou = pouHead.exec(t);
         if (pou) {
             const kind = pou[1].toUpperCase();
             const endKeyword = kind === 'FUNCTION_BLOCK' ? 'END_FUNCTION_BLOCK'
