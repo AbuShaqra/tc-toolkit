@@ -10,7 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { exportProjectSources, runCompiler, runProjectTests } = require('../src/core/testRunner');
+const { exportProjectSources, reportMessages, runCompiler, runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
 const { compilerNode } = require('./_compilerNode');
 
@@ -61,6 +61,10 @@ async function main() {
             && JSON.stringify(entry.tests) === JSON.stringify([{ name: 'one', line: 1 }, { name: 'two', line: 5 }])
             && result.report.summary.tests === 2,
         `--list-tests lists the cases with their lines (${result.exitCode}; ${JSON.stringify(result.report)}; ${result.stderr.slice(0, 300)})`);
+        const { errors: refused, warnings } = reportMessages(result.report);
+        assert(refused.length === 0 && (result.report.diagnostics ?? []).every((d) => typeof d.severity === 'string'),
+            `a listing that works has no error, and every diagnostic says its severity (${JSON.stringify(refused)})`);
+        assert(warnings.every((d) => !/^Pragma ignored/.test(d.message)), 'ignored pragmas are not among its warnings');
         ok('lists a sidecar\'s cases through the bundled compiler, without g++');
     } finally {
         fs.rmSync(listDir, { recursive: true, force: true });

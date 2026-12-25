@@ -166,6 +166,28 @@ async function runCompiler(options, mode, control = {}) {
     return { exitCode, report, stderr, outcome: run.outcome };
 }
 
+/** Warnings shown of one run: a project can have hundreds. */
+const MAX_WARNINGS = 20;
+
+/**
+ * What the compiler says of a run. Its report lists warnings with the errors, also of a run that passes: only an
+ * error is a reason why tests did not run.
+ * @param {{diagnostics?: Array<{file?: string, line?: number, severity?: string, message?: string}>}|undefined|null} report
+ * @param {{ignoredPragmas?: boolean}} [show] `ignoredPragmas`: also the notes on pragmas the compiler ignores.
+ * @returns {{errors: any[], warnings: any[], errorLines: string[], warningLines: string[]}} `warningLines`: at most MAX_WARNINGS and how many more there are.
+ */
+function reportMessages(report, { ignoredPragmas = false } = {}) {
+    const all = (report && Array.isArray(report.diagnostics) ? report.diagnostics : []).filter(Boolean);
+    const errors = all.filter((d) => d.severity !== 'warning');
+    const ofPragma = (/** @type {any} */ d) => /^Pragma ignored:/.test(String(d.message));
+    const said = all.filter((d) => d.severity === 'warning');
+    const warnings = [...said.filter((d) => !ofPragma(d)), ...(ignoredPragmas ? said.filter(ofPragma) : [])];
+    const line = (/** @type {any} */ d) => `${d.file ?? ''}:${d.line ?? 0}: ${d.severity === 'warning' ? 'warning: ' : ''}${d.message}`;
+    const warningLines = warnings.slice(0, MAX_WARNINGS).map(line);
+    if (warnings.length > MAX_WARNINGS) warningLines.push(`… and ${warnings.length - MAX_WARNINGS} more warnings`);
+    return { errors, warnings, errorLines: errors.map(line), warningLines };
+}
+
 const SUMMARY_KEYS = ['passed', 'failed', 'faulted', 'skipped'];
 
 /**
@@ -257,4 +279,4 @@ async function runProjectTests(project, testFiles, options) {
     }
 }
 
-module.exports = { discoverTestFiles, exportProjectSources, reportSummary, runCompiler, runProjectTests, TEST_FILE };
+module.exports = { discoverTestFiles, exportProjectSources, reportMessages, reportSummary, runCompiler, runProjectTests, TEST_FILE };
