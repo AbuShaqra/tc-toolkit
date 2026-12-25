@@ -342,8 +342,8 @@ var FEATURES = Object.freeze(withIds({
     constructs: ["Trailing comma in a call argument list"]
   },
   empty_init_parens: {
-    docs: "empty init parentheses on an FB instance, `fb : FB_A()`",
-    summary: "empty init parentheses on an FB instance, fb : FB_A()",
+    docs: "empty init parentheses on an FB instance, `fb : FB_A()`, and an empty initial value of an FB instance or a STRUCT, `fb : FB_A := ()`",
+    summary: "empty init parentheses, fb : FB_A() and fb : FB_A := ()",
     constructs: ["Empty init parentheses"]
   },
   empty_array_literals: {
@@ -479,9 +479,11 @@ var FEATURES = Object.freeze(withIds({
     constructs: ["An ARRAY as the element type of an ARRAY"]
   },
   void_call_results: {
-    docs: "a METHOD without a result used as a value, `x := fb.M()`: the value is its first `VAR_OUTPUT`; one without a `VAR_OUTPUT`, an ACTION and a FUNCTION without a result have none",
-    summary: "using the call of a METHOD without a result as a value, its first VAR_OUTPUT",
-    constructs: ["A value-less METHOD call used as an expression"]
+    docs: "a METHOD or FUNCTION without a result used as a value, `x := fb.M()`: the value is its first `VAR_OUTPUT`; one without a `VAR_OUTPUT` and an ACTION have none",
+    summary: "using the call of a METHOD or FUNCTION without a result as a value, its first VAR_OUTPUT",
+    constructs: [
+      "A value-less METHOD or FUNCTION call used as an expression"
+    ]
   },
   action_arguments: {
     docs: "arguments on an ACTION call, binding its owner block inputs and outputs",
@@ -772,6 +774,26 @@ var FEATURES = Object.freeze(withIds({
     docs: "a bit selected by the name of a constant: `w.K` with `K : INT := 3` is `w.3`; IEC 61131-3 takes an integer literal only (Table 17)",
     summary: "a bit selected by a constant's name (w.K)",
     constructs: ["bit selected by a constant"]
+  },
+  pointer_time_conversions: {
+    docs: "`TO_TIME(p)`, `TO_LTIME(p)`, `TO_DT(p)` and the other conversions to a duration or a date convert the address a POINTER TO holds, with a warning; without it they are refused",
+    summary: "TO_TIME, TO_DT ... of a pointer's address",
+    constructs: ["address converted to a duration or a date"]
+  },
+  accessor_access_specifiers: {
+    docs: "an access specifier on one accessor of a `PROPERTY`, `SET PROTECTED`, which replaces the `PROPERTY`'s for it ([below](#access-specifiers-of-get-and-set))",
+    summary: "an access specifier on GET or SET of a PROPERTY",
+    constructs: ["Access specifier of GET", "Access specifier of SET"]
+  },
+  pou_access_specifiers: {
+    docs: "`PUBLIC`, `PRIVATE` and `PROTECTED` after `PROGRAM`, `FUNCTION`, `FUNCTION_BLOCK`, `INTERFACE` and `TYPE`, read without effect; `INTERNAL` there is IEC 61131-3's own (6.9.2) and needs no feature",
+    summary: "PUBLIC, PRIVATE and PROTECTED on a PROGRAM, FUNCTION, FUNCTION_BLOCK, INTERFACE or TYPE",
+    constructs: ["PUBLIC, PRIVATE or PROTECTED of a declaration"]
+  },
+  library_internal_access: {
+    docs: "a library that uses an `INTERNAL` declaration of another library builds, with a warning ([below](#internal-declarations-of-a-library)); a program's use is an error in every set",
+    summary: "a library using another library's INTERNAL declaration",
+    constructs: ["INTERNAL declaration of another library"]
   }
 }));
 var KNOWN_FEATURES = Object.freeze(Object.keys(FEATURES));
@@ -13744,7 +13766,7 @@ function resolveDialect(req, readFile, listDir, realPath, foldCase) {
   const warnings = [];
   const source = /* @__PURE__ */ new Map();
   const sourceKey = /* @__PURE__ */ new Map();
-  const add = (profile, where, fileKey) => {
+  const add2 = (profile, where, fileKey) => {
     if (profile === IEC_PROFILE)
       return false;
     const first2 = source.get(profile.id);
@@ -13765,13 +13787,13 @@ function resolveDialect(req, readFile, listDir, realPath, foldCase) {
   if (typeof req.dialect === "object") {
     const where = `dialect '${String(req.dialect.id)}'`;
     selected = validateProfile(req.dialect, where);
-    add(selected, "the dialect option");
+    add2(selected, "the dialect option");
     selectedId = selected.id;
   }
   const fromFiles = [];
   for (const path of files) {
     const profile = readProfile(path, readFile);
-    add(profile, `dialect file ${path}`, key(path));
+    add2(profile, `dialect file ${path}`, key(path));
     fromFiles.push({ path, profile });
   }
   if (req.dialect === void 0 && fromFiles.length === 1) {
@@ -13801,7 +13823,7 @@ function resolveDialect(req, readFile, listDir, realPath, foldCase) {
         warnings.push(`${e.message}; it is not selected, so it is skipped`);
         continue;
       }
-      if (add(profile, `dialect file ${path}`, key(path))) {
+      if (add2(profile, `dialect file ${path}`, key(path))) {
         fromPath.add(profile);
       }
     }
@@ -13962,7 +13984,8 @@ var RULE_DESCRIPTIONS = {
   variable: "parsing an identifier",
   interfaceMethodDeclaration: "parsing an interface method signature",
   propertyGetter: "parsing a property GET accessor",
-  propertySetter: "parsing a property SET accessor"
+  propertySetter: "parsing a property SET accessor",
+  pouAccessSpecifier: "parsing an access specifier"
 };
 function formatToken(token) {
   const typeName2 = token?.tokenType?.name ?? "EOF";
@@ -14116,7 +14139,7 @@ function suggestionForParseError(ruleName, actual, previous) {
   }
   if (tokenName2 !== void 0 && ACCESS_SPECIFIERS.has(tokenName2)) {
     const use = before3 !== void 0 && DECLARING_KEYWORDS.has(before3) ? `the name declared by ${before3}` : "a name";
-    return `${keywordAsName(tokenName2, use)} An access specifier is not supported here.`;
+    return keywordAsName(tokenName2, use);
   }
   if (before3 !== void 0 && ACCESS_SPECIFIERS.has(before3) && (NAME_RULES.has(ruleName) || tokenName2 !== void 0 && AFTER_A_NAME.has(tokenName2))) {
     return keywordAsName(before3, "a name");
@@ -14252,6 +14275,10 @@ var STParser = class extends CstParser {
    */
   programDeclaration = this.RULE("programDeclaration", () => {
     this.CONSUME(PROGRAM);
+    this.OPTION8({
+      GATE: () => this.isPouAccessSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.CONSUME(Identifier);
     this.OPTION9(() => {
       this.CONSUME9(Semicolon);
@@ -14289,6 +14316,10 @@ var STParser = class extends CstParser {
    */
   functionDeclaration = this.RULE("functionDeclaration", () => {
     this.CONSUME(FUNCTION);
+    this.OPTION8({
+      GATE: () => this.isPouAccessSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.SUBRULE(this.identifierOrKeyword);
     this.OPTION2(() => {
       this.CONSUME(Colon);
@@ -14317,11 +14348,19 @@ var STParser = class extends CstParser {
    */
   functionBlockDeclaration = this.RULE("functionBlockDeclaration", () => {
     this.CONSUME(FUNCTION_BLOCK);
+    this.OPTION7({
+      GATE: () => this.isPouAccessSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.OPTION(() => {
       this.CONSUME(ABSTRACT);
     });
     this.OPTION6(() => {
       this.CONSUME(FINAL);
+    });
+    this.OPTION8({
+      GATE: () => this.isPouAccessSpecifierAhead(),
+      DEF: () => this.SUBRULE2(this.pouAccessSpecifier)
     });
     this.SUBRULE(this.identifierOrKeyword);
     this.OPTION2(() => {
@@ -14439,6 +14478,10 @@ var STParser = class extends CstParser {
    */
   interfaceDeclaration = this.RULE("interfaceDeclaration", () => {
     this.CONSUME(INTERFACE);
+    this.OPTION8({
+      GATE: () => this.isPouAccessSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.CONSUME(Identifier);
     this.OPTION(() => {
       this.CONSUME(EXTENDS);
@@ -14682,6 +14725,10 @@ var STParser = class extends CstParser {
    */
   propertyGetter = this.RULE("propertyGetter", () => {
     this.CONSUME(Identifier);
+    this.OPTION2({
+      GATE: () => this.isAccessorSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.MANY({
       GATE: () => this.isVarBlockAhead() || this.LA(1).tokenType === VAR_INST,
       DEF: () => this.SUBRULE(this.methodVarBlock)
@@ -14696,6 +14743,10 @@ var STParser = class extends CstParser {
    */
   propertySetter = this.RULE("propertySetter", () => {
     this.CONSUME(Identifier);
+    this.OPTION2({
+      GATE: () => this.isAccessorSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.MANY({
       GATE: () => this.isVarBlockAhead() || this.LA(1).tokenType === VAR_INST,
       DEF: () => this.SUBRULE(this.methodVarBlock)
@@ -14727,6 +14778,18 @@ var STParser = class extends CstParser {
   /** `R_EDGE` or `F_EDGE` after the type of an input. */
   edgeQualifier = this.RULE("edgeQualifier", () => {
     this.CONSUME(Identifier);
+  });
+  /** The access specifier of a declaration (`FUNCTION INTERNAL F`) or of a GET or SET. */
+  pouAccessSpecifier = this.RULE("pouAccessSpecifier", () => {
+    this.OR({
+      DEF: [
+        { ALT: () => this.CONSUME(PUBLIC) },
+        { ALT: () => this.CONSUME(PRIVATE) },
+        { ALT: () => this.CONSUME(PROTECTED) },
+        { ALT: () => this.CONSUME(Identifier) }
+      ],
+      IGNORE_AMBIGUITIES: true
+    });
   });
   /** `INTERNAL`, accepted where a METHOD or PROPERTY visibility is written. */
   internalVisibility = this.RULE("internalVisibility", () => {
@@ -15013,7 +15076,7 @@ var STParser = class extends CstParser {
    */
   structInitializer = this.RULE("structInitializer", () => {
     this.CONSUME(LParen);
-    this.AT_LEAST_ONE_SEP({
+    this.MANY_SEP({
       SEP: Comma,
       DEF: () => this.SUBRULE(this.structElementInitializer)
     });
@@ -15045,6 +15108,10 @@ var STParser = class extends CstParser {
    * Supports: struct, enum (simple or typed), array, subrange, or alias
    */
   singleTypeDeclaration = this.RULE("singleTypeDeclaration", () => {
+    this.OPTION8({
+      GATE: () => this.isPouAccessSpecifierAhead(),
+      DEF: () => this.SUBRULE(this.pouAccessSpecifier)
+    });
     this.CONSUME(Identifier);
     this.OPTION5(() => {
       this.CONSUME(EXTENDS);
@@ -15853,6 +15920,45 @@ var STParser = class extends CstParser {
     const third = this.LA(3).tokenType;
     return third === Assign || third === RefAssign || third === AssignAttempt || third === OutputAssign || third === Dot || third === LBracket || third === LParen || third === Caret;
   }
+  /** An access specifier before the name of a declaration, or before its ABSTRACT or FINAL. */
+  isPouAccessSpecifierAhead() {
+    const next = this.LA(2).tokenType;
+    const named2 = this.isIdentifierOrKeywordToken(next) || this.isIdentifierToken(next);
+    if (isAccessSpecifier(this.LA(1).tokenType)) {
+      return named2 || next === ABSTRACT || next === FINAL || isAccessSpecifier(next);
+    }
+    return this.isWord(this.LA(1), "INTERNAL") && named2 && !this.usesNameAsStatementAhead() && !this.isSetOrResetAt(3) && // A POU named INTERNAL that begins with a label; FUNCTION and TYPE have a type there
+    !(this.LA(3).tokenType === Colon && [
+      FUNCTION_BLOCK,
+      PROGRAM,
+      ABSTRACT,
+      FINAL
+    ].includes(this.LA(0).tokenType)) && // A POU named INTERNAL that begins with `ACTION A:`
+    !(next === ACTION && this.LA(4).tokenType === Colon);
+  }
+  /** `S=` or `R=` at lookahead `k`, two tokens. */
+  isSetOrResetAt(k) {
+    return /^[SR]$/i.test(this.LA(k).image) && this.LA(k + 1).tokenType === Equal;
+  }
+  /** An access specifier after GET or SET; a statement may use the name INTERNAL. */
+  isAccessorSpecifierAhead() {
+    if (isAccessSpecifier(this.LA(1).tokenType))
+      return true;
+    if (!this.isWord(this.LA(1), "INTERNAL") || this.isSetOrResetAt(2)) {
+      return false;
+    }
+    const next = this.LA(2).tokenType;
+    return ![
+      Assign,
+      RefAssign,
+      AssignAttempt,
+      Dot,
+      LBracket,
+      LParen,
+      Caret,
+      Colon
+    ].includes(next);
+  }
   /** `INTERNAL` before a method or property name is a visibility modifier. */
   isInternalVisibilityAhead() {
     const previous = this.LA(0).tokenType;
@@ -15999,7 +16105,7 @@ var STParser = class extends CstParser {
    * expression.
    */
   isStructInitializerAhead() {
-    return this.LA(1).tokenType === LParen && this.isIdentifierOrKeywordToken(this.LA(2).tokenType) && this.LA(3).tokenType === Assign;
+    return this.LA(1).tokenType === LParen && (this.LA(2).tokenType === RParen || this.isIdentifierOrKeywordToken(this.LA(2).tokenType) && this.LA(3).tokenType === Assign);
   }
   /**
    * Lookahead helper: does an array repetition group `count(value)` start here?
@@ -19749,6 +19855,19 @@ function getFirstNode(items) {
     return first2;
   return void 0;
 }
+function declaredAccessOf(children) {
+  const node = getFirstNode(children.pouAccessSpecifier);
+  if (node === void 0)
+    return {};
+  const parts = node.children;
+  const token = getFirstToken(parts.PUBLIC) ?? getFirstToken(parts.PRIVATE) ?? getFirstToken(parts.PROTECTED) ?? getFirstToken(parts.Identifier);
+  return token === void 0 ? {} : {
+    access: {
+      specifier: token.image.toUpperCase(),
+      span: tokenToSourceSpan(token)
+    }
+  };
+}
 function headerSemicolonOf(children, prototype = false) {
   const token = getFirstToken(children.Semicolon);
   const declares3 = prototype || children.varBlock !== void 0 || children.methodVarBlock !== void 0 || children.methodDeclaration !== void 0 || children.propertyDeclaration !== void 0;
@@ -19989,6 +20108,7 @@ var ASTBuilder = class {
       kind: "ProgramDeclaration",
       sourceSpan: nodeToSourceSpan(node),
       name,
+      ...declaredAccessOf(children),
       ...headerSemicolonOf(children),
       varBlocks,
       methods,
@@ -20054,6 +20174,7 @@ var ASTBuilder = class {
       kind: "FunctionDeclaration",
       sourceSpan: nodeToSourceSpan(node),
       name,
+      ...declaredAccessOf(children),
       ...headerSemicolonOf(children),
       ...returnType !== void 0 ? { returnType } : {},
       varBlocks,
@@ -20109,6 +20230,7 @@ var ASTBuilder = class {
       kind: "FunctionBlockDeclaration",
       sourceSpan: nodeToSourceSpan(node),
       name,
+      ...declaredAccessOf(children),
       ...headerSemicolonOf(children),
       isAbstract,
       isFinal,
@@ -20147,6 +20269,7 @@ var ASTBuilder = class {
       kind: "InterfaceDeclaration",
       sourceSpan: nodeToSourceSpan(node),
       name,
+      ...declaredAccessOf(children),
       methods,
       properties,
       ...extendsList !== void 0 ? { extends: extendsList } : {}
@@ -20317,12 +20440,15 @@ var ASTBuilder = class {
     let getter;
     let getterVarBlocks = [];
     let setterVarBlocks = [];
+    let getterAccess;
+    let setterAccess;
     const getterNode = getFirstNode(children.propertyGetter);
     if (getterNode) {
       const getterChildren = getterNode.children;
       const getterStmtList = getFirstNode(getterChildren.statementList);
       getter = this.extractStatementsFromList(getterStmtList);
       getterVarBlocks = this.accessorVarBlocks(getterChildren);
+      getterAccess = declaredAccessOf(getterChildren).access;
     }
     let setter;
     const setterNode = getFirstNode(children.propertySetter);
@@ -20331,6 +20457,7 @@ var ASTBuilder = class {
       const setterStmtList = getFirstNode(setterChildren.statementList);
       setter = this.extractStatementsFromList(setterStmtList);
       setterVarBlocks = this.accessorVarBlocks(setterChildren);
+      setterAccess = declaredAccessOf(setterChildren).access;
     }
     return {
       kind: "PropertyDeclaration",
@@ -20345,6 +20472,8 @@ var ASTBuilder = class {
       ...headerSemicolon !== void 0 ? { headerSemicolon } : {},
       ...getter !== void 0 ? { getter } : {},
       ...setter !== void 0 ? { setter } : {},
+      ...getterAccess !== void 0 ? { getterAccess } : {},
+      ...setterAccess !== void 0 ? { setterAccess } : {},
       ...getterVarBlocks.length > 0 ? { getterVarBlocks } : {},
       ...setterVarBlocks.length > 0 ? { setterVarBlocks } : {}
     };
@@ -20381,6 +20510,7 @@ var ASTBuilder = class {
       kind: "TypeDeclaration",
       sourceSpan: nodeToSourceSpan(node),
       name,
+      ...declaredAccessOf(children),
       definition,
       ...defaultValue !== void 0 ? { defaultValue } : {},
       ...colonlessStruct ? { colonOmittedSpan: tokenToSourceSpan(colonlessStruct) } : {},
@@ -22565,7 +22695,8 @@ var ASTBuilder = class {
     return {
       kind: "StructInitializerExpression",
       sourceSpan: nodeToSourceSpan(node),
-      elements
+      elements,
+      ...children.structElementInitializer === void 0 ? { emptyParens: true } : {}
     };
   }
   /**
@@ -27890,7 +28021,7 @@ function methodSource(m) {
   const ret = m.returnType ? ` : ${typeText(m.returnType)}` : "";
   const params = m.parameters.map((p) => `${parameterBlock(p)} ${p.name} : ${typeText(p)}${p.initialValue !== void 0 ? ` := ${p.initialValue}` : ""}; END_VAR`);
   return [
-    `METHOD ${m.visibility ?? ""} ${m.name}${ret}`,
+    `METHOD ${m.internal === true ? "INTERNAL" : m.visibility ?? ""} ${m.name}${ret}`,
     ...params,
     "END_METHOD"
   ].join("\n");
@@ -28537,7 +28668,7 @@ function refuseHugeVariables(unit, layout) {
     return errors;
   let total = 0;
   let past;
-  const add = (varBlocks, statics) => {
+  const add2 = (varBlocks, statics) => {
     for (const { blockType, isStatic, declarations } of varBlocks) {
       if (REFERRING.has(blockType) || isStatic === true !== statics)
         continue;
@@ -28552,21 +28683,21 @@ function refuseHugeVariables(unit, layout) {
       }
     }
   };
-  add(unit.globalVarBlocks, false);
+  add2(unit.globalVarBlocks, false);
   for (const config of unit.configurations)
-    add(config.varBlocks, false);
+    add2(config.varBlocks, false);
   for (const pou of [...unit.programs, ...unit.functionBlocks]) {
     for (const { varBlocks } of [pou, ...pou.methods])
-      add(varBlocks, true);
+      add2(varBlocks, true);
   }
   for (const fn of unit.functions)
-    add(fn.varBlocks, true);
+    add2(fn.varBlocks, true);
   const instantiated = unit.configurations[0]?.resources.flatMap((r) => r.programInstances.map((p) => p.programType.toUpperCase()));
   for (const program of unit.programs) {
     const name = program.name.toUpperCase();
     const count = instantiated?.filter((p) => p === name).length ?? 1;
     for (let i = 0; i < count; i++)
-      add(program.varBlocks, false);
+      add2(program.varBlocks, false);
   }
   if (past !== void 0) {
     report(`'${past.name}' does not fit: the variables of all programs and the globals take ${gigabytes(total)}, and may take 2.1 GB at most together`, past.at);
@@ -28627,7 +28758,7 @@ function wordsInText(text) {
 }
 function candidates(ast) {
   const found = [];
-  const add = (text, names, nodes) => {
+  const add2 = (text, names, nodes) => {
     found.push({
       text,
       // An enumeration's values are reached without its name
@@ -28646,7 +28777,7 @@ function candidates(ast) {
   ]) {
     const upper = d.name.toUpperCase();
     const actions = d.kind === "FunctionBlockDeclaration" ? ast.actions.filter((a) => a.owner?.toUpperCase() === upper) : [];
-    add(`${KEYWORDS[d.kind] ?? d.kind} '${d.name}'`, [d.name], [d, ...actions]);
+    add2(`${KEYWORDS[d.kind] ?? d.kind} '${d.name}'`, [d.name], [d, ...actions]);
   }
   const lists = /* @__PURE__ */ new Map();
   for (const block of ast.globalVarBlocks) {
@@ -28658,7 +28789,7 @@ function candidates(ast) {
   for (const blocks of lists.values()) {
     const name = blocks[0].globalListName;
     const variables = blocks.flatMap((b) => b.declarations.flatMap((d) => d.names));
-    add(`global variable list '${name}'`, [name, ...variables], blocks);
+    add2(`global variable list '${name}'`, [name, ...variables], blocks);
   }
   return found;
 }
@@ -29475,7 +29606,7 @@ function declaredNamesOf2(archive) {
   if (known !== void 0)
     return known;
   const names = /* @__PURE__ */ new Map();
-  const add = (cpp, name) => {
+  const add2 = (cpp, name) => {
     if (cpp !== void 0 && cpp.toUpperCase() !== name.toUpperCase()) {
       names.set(cpp.toUpperCase(), name.toUpperCase());
     }
@@ -29483,8 +29614,8 @@ function declaredNamesOf2(archive) {
   for (const chunk of archive.chunks ?? []) {
     for (const { library, name } of chunk.deps) {
       const declared3 = declaredBeside(name, library);
-      add(name, declared3);
-      add(clashRenamedName(declared3, library), declared3);
+      add2(name, declared3);
+      add2(clashRenamedName(declared3, library), declared3);
     }
   }
   const m = archive.manifest;
@@ -29495,7 +29626,7 @@ function declaredNamesOf2(archive) {
     ...m.interfaces ?? [],
     ...m.globals ?? []
   ]) {
-    add(d.cppName, d.name);
+    add2(d.cppName, d.name);
   }
   NAMES2.set(archive, names);
   return names;
@@ -29722,13 +29853,13 @@ function indexOf3(archive) {
     return known;
   const emitted = /* @__PURE__ */ new Map();
   const declared3 = /* @__PURE__ */ new Map();
-  const add = (map2, name, d) => {
+  const add2 = (map2, name, d) => {
     const upper = name.toUpperCase();
     map2.set(upper, [...map2.get(upper) ?? [], d]);
   };
   for (const d of declarationsOf(archive.manifest)) {
-    add(emitted, d.entry.cppName ?? d.entry.name, d);
-    add(declared3, d.entry.name, d);
+    add2(emitted, d.entry.cppName ?? d.entry.name, d);
+    add2(declared3, d.entry.name, d);
   }
   const index = { emitted, declared: declared3 };
   INDEXES.set(archive, index);
@@ -29816,7 +29947,7 @@ function usesOf(archive, others, reads = []) {
   const byName = new Map(others.map((a) => [a.manifest.name, a]));
   const used = /* @__PURE__ */ new Map();
   const queue = [];
-  const add = (use) => {
+  const add2 = (use) => {
     if (use.owner.manifest.isBuiltin || use.owner.manifest.name === own)
       return;
     const known = used.get(use.declaration);
@@ -29829,7 +29960,7 @@ function usesOf(archive, others, reads = []) {
   for (const name of reads) {
     const read = constantRead(archive, name, others);
     if (read !== void 0)
-      add({ ...read, values: true });
+      add2({ ...read, values: true });
   }
   for (const chunk of archive.chunks) {
     for (const dep of chunk.deps) {
@@ -29838,7 +29969,7 @@ function usesOf(archive, others, reads = []) {
         continue;
       const declaration = declarationOf(owner, dep.name, dep.kind);
       if (declaration !== void 0)
-        add({ owner, declaration, values: false });
+        add2({ owner, declaration, values: false });
     }
   }
   while (queue.length > 0) {
@@ -29853,7 +29984,7 @@ function usesOf(archive, others, reads = []) {
       const from = dep.library === owner.manifest.name ? owner : byName.get(dep.library);
       const type2 = from && declarationOf(from, dep.name, dep.kind);
       if (from !== void 0 && type2 !== void 0 && names.has(type2.entry.name.toUpperCase())) {
-        add({ owner: from, declaration: type2, values: false });
+        add2({ owner: from, declaration: type2, values: false });
       }
     }
   }
@@ -30688,7 +30819,7 @@ function buildSiblingLibraryNamespaces(ast, metadata, emittedByLibrary) {
     const library = ownerOf(node);
     return library === void 0 ? void 0 : sets.get(library.toUpperCase());
   };
-  const add = (node, name, parts) => {
+  const add2 = (node, name, parts) => {
     const set = target(node);
     if (set === void 0)
       return;
@@ -30705,23 +30836,23 @@ function buildSiblingLibraryNamespaces(ast, metadata, emittedByLibrary) {
       set.nonFunctionNames.add(upper);
   };
   for (const program of ast.programs) {
-    add(program, program.name, { declared: true });
+    add2(program, program.name, { declared: true });
   }
   for (const fn of ast.functions) {
-    add(fn, fn.name, { names: true, functions: true });
+    add2(fn, fn.name, { names: true, functions: true });
   }
   for (const fb of ast.functionBlocks) {
-    add(fb, fb.name, { names: true, nonFunctionNames: true });
+    add2(fb, fb.name, { names: true, nonFunctionNames: true });
   }
   for (const iface of ast.interfaces) {
     if (iface.library !== void 0)
       continue;
-    add(iface, iface.name, { names: true, nonFunctionNames: true });
+    add2(iface, iface.name, { names: true, nonFunctionNames: true });
   }
   for (const type2 of ast.types) {
     if (type2.systemType === true)
       continue;
-    add(type2, type2.name, { names: true, nonFunctionNames: true });
+    add2(type2, type2.name, { names: true, nonFunctionNames: true });
     if (type2.definition.kind === "EnumDefinition") {
       const targetSet = target(type2);
       if (targetSet !== void 0) {
@@ -30734,18 +30865,18 @@ function buildSiblingLibraryNamespaces(ast, metadata, emittedByLibrary) {
     }
   }
   for (const type2 of ast.referenceArrayAliases ?? []) {
-    add(type2, type2.name, { names: true, nonFunctionNames: true });
+    add2(type2, type2.name, { names: true, nonFunctionNames: true });
   }
   for (const block of ast.globalVarBlocks) {
     if (block.globalListName !== void 0) {
-      add(block, block.globalListName, { declared: true });
+      add2(block, block.globalListName, { declared: true });
     }
     const lists = target(block)?.lists;
     if (lists !== void 0)
       addListVariables(lists, block);
     for (const decl of block.declarations) {
       for (const name of decl.names) {
-        add(decl, name, {
+        add2(decl, name, {
           names: true,
           functions: true,
           nonFunctionNames: true
@@ -30754,11 +30885,11 @@ function buildSiblingLibraryNamespaces(ast, metadata, emittedByLibrary) {
     }
   }
   for (const config of ast.configurations) {
-    add(config, config.name, { declared: true });
+    add2(config, config.name, { declared: true });
     for (const block of config.varBlocks) {
       for (const decl of block.declarations) {
         for (const name of decl.names)
-          add(decl, name, { declared: true });
+          add2(decl, name, { declared: true });
       }
     }
   }
@@ -32026,7 +32157,7 @@ function blockMemberNames(fb, ast, archives, renamed2) {
 }
 function variableNames(blocks, pou) {
   const names = /* @__PURE__ */ new Set();
-  const add = (list) => {
+  const add2 = (list) => {
     for (const b of list) {
       for (const d of b.declarations) {
         for (const n of d.names)
@@ -32034,10 +32165,10 @@ function variableNames(blocks, pou) {
       }
     }
   };
-  add(blocks);
+  add2(blocks);
   walkAST(pou, (n) => {
     if (n.kind === "VarBlock")
-      add([n]);
+      add2([n]);
   });
   return names;
 }
@@ -32209,7 +32340,7 @@ function codeOf(archive) {
 function declaredSpelling(archive, upper) {
   const sources = codeOf(archive);
   const name = upper.replace(/[^A-Za-z0-9_]/g, "");
-  const pou = new RegExp(`\\b(?:FUNCTION_BLOCK(?:\\s+(?:ABSTRACT|FINAL|PUBLIC|INTERNAL))*|FUNCTION|TYPE|INTERFACE)\\s+(${name})\\b`, "i").exec(sources)?.[1];
+  const pou = new RegExp(`\\b(?:FUNCTION_BLOCK|FUNCTION|TYPE|INTERFACE)\\s+(?:(?:ABSTRACT|FINAL|PUBLIC|PRIVATE|PROTECTED|INTERNAL)\\s+)*(${name})\\b`, "i").exec(sources)?.[1];
   if (pou !== void 0)
     return pou;
   for (const block of sources.match(/\bTYPE\b[\s\S]*?\bEND_TYPE\b/gi) ?? []) {
@@ -32715,7 +32846,7 @@ function respellClashRenames(diagnostics, renames2, archives) {
 // dist/library/override-library.js
 function declarationsOf2(m) {
   const decls = [];
-  const add = (kind, entries) => {
+  const add2 = (kind, entries) => {
     for (const entry of entries) {
       decls.push({
         kind,
@@ -32725,11 +32856,11 @@ function declarationsOf2(m) {
       });
     }
   };
-  add("function", m.functions);
-  add("functionBlock", m.functionBlocks);
-  add("type", m.types);
-  add("interface", m.interfaces ?? []);
-  add("global", m.globals ?? []);
+  add2("function", m.functions);
+  add2("functionBlock", m.functionBlocks);
+  add2("type", m.types);
+  add2("interface", m.interfaces ?? []);
+  add2("global", m.globals ?? []);
   return decls;
 }
 function chunkOf(archive, decl) {
@@ -34047,23 +34178,23 @@ function lowerInlineTypes(unit, elementRefusal, libraryTypes = /* @__PURE__ */ n
   for (const config of unit.configurations) {
     variableNames2(config.varBlocks, globals);
   }
-  const ownedBy = (container) => localEnumMembers(owned.filter((t) => t.inline.container === container));
+  const ownedBy2 = (container) => localEnumMembers(owned.filter((t) => t.inline.container === container));
   const visible = (blocks) => variableNames2(blocks, new Set(globals));
   for (const program of unit.programs) {
-    const programLocal = ownedBy(program.name);
+    const programLocal = ownedBy2(program.name);
     qualifyBody([program.varBlocks, program.body], programLocal, visible(program.varBlocks), globalMembers, errors, resolvedTargets);
     for (const method of program.methods) {
-      qualifyBody([method.varBlocks, method.body], mergeLocal(programLocal, ownedBy(`${program.name}_${method.name}`)), visible([...program.varBlocks, ...method.varBlocks]), globalMembers, errors, resolvedTargets);
+      qualifyBody([method.varBlocks, method.body], mergeLocal(programLocal, ownedBy2(`${program.name}_${method.name}`)), visible([...program.varBlocks, ...method.varBlocks]), globalMembers, errors, resolvedTargets);
     }
   }
   for (const fn of unit.functions) {
-    qualifyBody([fn.varBlocks, fn.body], ownedBy(fn.name), visible(fn.varBlocks), globalMembers, errors, resolvedTargets);
+    qualifyBody([fn.varBlocks, fn.body], ownedBy2(fn.name), visible(fn.varBlocks), globalMembers, errors, resolvedTargets);
   }
   for (const fb of unit.functionBlocks) {
-    const fbLocal = ownedBy(fb.name);
+    const fbLocal = ownedBy2(fb.name);
     qualifyBody([fb.varBlocks, fb.body, fb.properties], fbLocal, visible(fb.varBlocks), globalMembers, errors, resolvedTargets);
     for (const method of fb.methods) {
-      qualifyBody([method.varBlocks, method.body], mergeLocal(fbLocal, ownedBy(`${fb.name}_${method.name}`)), visible([...fb.varBlocks, ...method.varBlocks]), globalMembers, errors, resolvedTargets);
+      qualifyBody([method.varBlocks, method.body], mergeLocal(fbLocal, ownedBy2(`${fb.name}_${method.name}`)), visible([...fb.varBlocks, ...method.varBlocks]), globalMembers, errors, resolvedTargets);
     }
   }
   return errors;
@@ -36423,7 +36554,7 @@ function mapLoopPous(unit, out) {
     taken: [],
     stores: /* @__PURE__ */ new Map()
   };
-  const add = (node, body, blocks, owner) => {
+  const add2 = (node, body, blocks, owner) => {
     const local = owner === void 0 || blocks.length > 1;
     const vars = /* @__PURE__ */ new Map();
     const transient = /* @__PURE__ */ new Set();
@@ -36465,15 +36596,15 @@ function mapLoopPous(unit, out) {
     }
   };
   for (const pou of [...unit.programs, ...unit.functionBlocks]) {
-    add(pou, pou.body, [pou.varBlocks], pou);
+    add2(pou, pou.body, [pou.varBlocks], pou);
     for (const m of pou.methods) {
-      add(m, m.body, [m.varBlocks, pou.varBlocks], pou);
+      add2(m, m.body, [m.varBlocks, pou.varBlocks], pou);
     }
     for (const a of pou.actions)
-      add(a, a.body, [pou.varBlocks], pou);
+      add2(a, a.body, [pou.varBlocks], pou);
   }
   for (const f of unit.functions)
-    add(f, f.body, [f.varBlocks]);
+    add2(f, f.body, [f.varBlocks]);
 }
 function lineage(unit, owner) {
   const out = [];
@@ -37014,7 +37145,7 @@ function sourceIdentifierSpellings(source) {
   const out = /* @__PURE__ */ new Map();
   if (/[a-z]/.test(source)) {
     const masked = maskCommentsAndStrings2(source);
-    const add = (spelling, field = false) => {
+    const add2 = (spelling, field = false) => {
       const upper = spelling.toUpperCase();
       if (ELEMENTARY_TYPES[upper] !== void 0 || isKeyword(upper))
         return;
@@ -37033,24 +37164,24 @@ function sourceIdentifierSpellings(source) {
     };
     for (const block of masked.matchAll(/\b(?:STRUCT|UNION)\b([\s\S]*?)\bEND_(?:STRUCT|UNION)\b/gi)) {
       for (const m of block[1].matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:(?!=)/g)) {
-        add(m[1], true);
+        add2(m[1], true);
       }
     }
     for (const m of masked.matchAll(/\b(?:FUNCTION_BLOCK|FUNCTION|PROGRAM|INTERFACE|METHOD|PROPERTY|ACTION)\s+([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*)\s*:(?!=)|:\s*\(([^()]*)\)/gi)) {
       if (m[1] !== void 0)
-        add(m[1]);
+        add2(m[1]);
       else if (m[2] !== void 0)
-        add(m[2]);
+        add2(m[2]);
       else if (m[3] !== void 0) {
         for (const id of m[3].matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-          add(id[0]);
+          add2(id[0]);
         }
       }
     }
     for (const token of tokenize(source).tokens) {
       if (token.tokenType.name !== "Identifier")
         continue;
-      add(source.slice(token.startOffset, (token.endOffset ?? token.startOffset) + 1));
+      add2(source.slice(token.startOffset, (token.endOffset ?? token.startOffset) + 1));
     }
   }
   sourceSpellingsCache.set(source, out);
@@ -37834,104 +37965,52 @@ function respellDiagnostics(diagnostics, context, sources, defaultFile) {
   }
 }
 
-// dist/semantic/ambiguous-library-names.js
-function archiveHasCppName(archive, upper) {
-  const m = archive.manifest;
-  return [
-    ...m.functions,
-    ...m.functionBlocks,
-    ...m.types,
-    ...m.interfaces ?? [],
-    ...m.globals ?? []
-  ].some((d) => d.name.toUpperCase() === upper && d.cppName !== void 0 && d.cppName.toUpperCase() !== upper);
-}
-function ambiguousLibraryNames(archives, options) {
-  const effective = withLibraryOverrides(withYieldedFunctions(archives)).archives;
-  const byName = /* @__PURE__ */ new Map();
-  for (const archive of effective) {
-    const m = archive.manifest;
-    if (m.name === STD_FUNCTIONS_LIBRARY)
-      continue;
-    for (const d of [
-      ...m.functions,
-      ...m.functionBlocks,
-      ...m.types,
-      ...m.interfaces ?? [],
-      ...m.globals ?? []
-    ]) {
-      const upper = d.name.toUpperCase();
-      const list = byName.get(upper) ?? [];
-      if (list.some((e) => e.library === m.name))
-        continue;
-      const first2 = list.length === 0;
-      list.push({
-        library: m.name,
-        namespace: libraryStNamespace(archive),
-        builtin: m.isBuiltin,
-        archive,
-        // Past the first: renamed beside it (clash-renames.ts), or its archive
-        // already records a cppName of its own
-        qualifiable: options.namespaces && (first2 || archiveHasCppName(archive, upper) || clashRenameRefusal(archive, upper, effective) === void 0)
-      });
-      byName.set(upper, list);
-    }
-  }
-  const result = /* @__PURE__ */ new Map();
-  for (const [upper, list] of byName) {
-    if (list.length < 2)
-      continue;
-    if (!options.namespaces && list.filter((e) => !e.builtin).length > 1) {
-      continue;
-    }
-    result.set(upper, {
-      name: librarySpelling(list[0].archive, upper),
-      declarers: list.map(({ library, namespace, qualifiable }) => ({
-        library,
-        namespace,
-        qualifiable
-      }))
-    });
-  }
-  return result;
-}
-function ambiguousNameWarning(ambiguous) {
-  const { name, declarers } = ambiguous;
-  const libs = declarers.map((d) => `'${d.library}'`);
-  const listed = libs.length === 2 ? libs.join(" and ") : `${libs.slice(0, -1).join(", ")} and ${libs[libs.length - 1]}`;
-  const qualified = declarers.filter((d) => d.qualifiable).map((d) => `${d.namespace}.${name}`);
-  const hint = qualified.length > 1 ? `. Write ${qualified.slice(0, -1).join(", ")} or ${qualified[qualified.length - 1]} to choose one` : qualified.length === 1 ? `. Write ${qualified[0]} to name it explicitly` : "";
-  return `'${name}' is ambiguous: the libraries ${listed} declare it, and the bare name takes the declaration of '${declarers[0].library}', the first loaded${hint}`;
-}
+// dist/semantic/library-name-uses.js
 var UseCollector = class {
-  ambiguous;
+  rule;
   namespaces;
   declared;
   locate;
   siblingNamespaces;
   warnings = [];
   seen = /* @__PURE__ */ new Set();
-  constructor(ambiguous, namespaces, declared3, locate, siblingNamespaces = /* @__PURE__ */ new Set()) {
-    this.ambiguous = ambiguous;
+  constructor(rule, namespaces, declared3, locate, siblingNamespaces = /* @__PURE__ */ new Set()) {
+    this.rule = rule;
     this.namespaces = namespaces;
     this.declared = declared3;
     this.locate = locate;
     this.siblingNamespaces = siblingNamespaces;
   }
   /** Record `written` used bare at `span` in `scope`, `locals` hiding it. */
-  use(scope, written2, span, locals, within = false) {
+  use(scope, written2, span, locals, position, within = false) {
     const upper = written2.toUpperCase();
-    const ambiguous = this.ambiguous.get(upper);
-    if (ambiguous === void 0)
+    const message = this.rule.bare(upper, position);
+    if (message === void 0)
       return;
-    if (this.declared.has(upper) || locals.has(upper))
+    if (position === "type" ? this.declared.types.has(upper) : this.declared.all.has(upper) || locals.has(upper)) {
       return;
-    const key = `${scope}\0${upper}`;
+    }
+    this.report(scope, upper, message, written2, span, within);
+  }
+  /** Record `namespace.written`, whose first name `locals` may hide. */
+  useQualified(scope, namespace, written2, span, locals, position, within = false) {
+    const ns = namespace.toUpperCase();
+    if (written2 === void 0 || locals.has(ns))
+      return;
+    const upper = written2.toUpperCase();
+    const message = this.rule.qualified?.(ns, upper, position);
+    if (message === void 0)
+      return;
+    this.report(scope, `${ns}.${upper}`, message, namespace, span, within);
+  }
+  report(scope, name, message, written2, span, within) {
+    const key = `${scope}\0${name}`;
     if (this.seen.has(key))
       return;
     this.seen.add(key);
     const at2 = within && this.locate !== void 0 ? this.locate(written2, span) : { line: span.startLine, column: span.startCol };
     this.warnings.push({
-      message: ambiguousNameWarning(ambiguous),
+      message,
       line: at2.line,
       column: at2.column,
       ...span.file !== void 0 ? { file: span.file } : {},
@@ -37964,18 +38043,30 @@ var UseCollector = class {
           if (call.namespaceLibrary !== void 0)
             break;
           const parts = call.functionName.split(".");
-          if (this.qualifies(parts[0], parts[1]))
+          if (this.qualifies(parts[0], parts[1])) {
+            this.useQualified(scope, parts[0], parts[1], call.sourceSpan, locals, "call");
             break;
-          this.use(scope, parts[0], call.sourceSpan, locals);
+          }
+          this.use(scope, parts[0], call.sourceSpan, locals, parts.length > 1 ? "path" : "call");
           break;
         }
         case "VariableExpression": {
           const v = n;
           if (v.libraryQualified !== void 0)
             break;
-          if (this.qualifies(v.name, v.fieldAccess[0]))
+          if (this.qualifies(v.name, v.fieldAccess[0])) {
+            this.useQualified(scope, v.name, v.fieldAccess[0], v.sourceSpan, locals, v.fieldAccess.length > 1 ? "path" : "value");
             break;
-          this.use(scope, v.name, v.sourceSpan, locals);
+          }
+          this.use(scope, v.name, v.sourceSpan, locals, v.fieldAccess.length > 0 ? "path" : "value");
+          break;
+        }
+        case "MethodCallExpression": {
+          const call = n;
+          const object = call.object;
+          if (object.kind === "VariableExpression" && object.fieldAccess.length === 0 && this.qualifies(object.name, call.methodName)) {
+            this.useQualified(scope, object.name, call.methodName, call.sourceSpan, locals, "call");
+          }
           break;
         }
         case "TypeReference": {
@@ -37994,7 +38085,7 @@ var UseCollector = class {
           for (const length of [t.maxLength, t.elementMaxLength]) {
             if (typeof length !== "string")
               continue;
-            this.use(scope, length.replace(/^\./, ""), t.sourceSpan, locals, true);
+            this.use(scope, length.replace(/^\./, ""), t.sourceSpan, locals, "value", true);
           }
           if (t.libraryQualified !== void 0)
             break;
@@ -38002,9 +38093,12 @@ var UseCollector = class {
             if (text === void 0)
               continue;
             const bare2 = text.replace(/^(__INLINE_ARRAY_|__VLA_\d+D_)/, "");
-            if (bare2.includes("."))
+            if (bare2.includes(".")) {
+              const [ns, name] = bare2.split(".");
+              this.useQualified(scope, ns, name, t.sourceSpan, /* @__PURE__ */ new Set(), "type", true);
               continue;
-            this.use(scope, bare2, t.sourceSpan, locals, true);
+            }
+            this.use(scope, bare2, t.sourceSpan, locals, "type", true);
           }
           if (t.inlineDefinition !== void 0) {
             this.walk(scope, t.inlineDefinition, locals);
@@ -38023,7 +38117,7 @@ var UseCollector = class {
         }
         case "MockFunctionStatement": {
           const mock = n;
-          this.use(scope, mock.functionName, mock.sourceSpan, locals);
+          this.use(scope, mock.functionName, mock.sourceSpan, locals, "call");
           break;
         }
       }
@@ -38031,9 +38125,12 @@ var UseCollector = class {
   }
   /** A base or interface name written as a string (`EXTENDS X`, `IMPLEMENTS I`). */
   base(scope, written2, span) {
-    if (written2.includes("."))
+    if (written2.includes(".")) {
+      const [ns, name] = written2.split(".");
+      this.useQualified(scope, ns, name, span, /* @__PURE__ */ new Set(), "type", true);
       return;
-    this.use(scope, written2, span, /* @__PURE__ */ new Set(), true);
+    }
+    this.use(scope, written2, span, /* @__PURE__ */ new Set(), "type", true);
   }
 };
 function namespaceNames(archives) {
@@ -38095,14 +38192,22 @@ function enumValueNames(nodes) {
   return names;
 }
 function declaredNames(ast) {
-  return union2(sourceDeclaredNames(ast), enumValueNames([
-    ...ast.types,
-    ...ast.programs,
-    ...ast.functions,
-    ...ast.functionBlocks,
-    ...ast.globalVarBlocks,
-    ...ast.configurations
-  ]));
+  return {
+    all: union2(sourceDeclaredNames(ast), enumValueNames([
+      ...ast.types,
+      ...ast.programs,
+      ...ast.functions,
+      ...ast.functionBlocks,
+      ...ast.globalVarBlocks,
+      ...ast.configurations
+    ])),
+    types: new Set([
+      ...ast.types,
+      ...ast.functionBlocks,
+      ...ast.interfaces,
+      ...ast.programs
+    ].map((d) => d.name.toUpperCase()))
+  };
 }
 function pouMemberNames(pou, ast, archives) {
   const names = /* @__PURE__ */ new Set();
@@ -38164,73 +38269,19 @@ function pouMemberNames(pou, ast, archives) {
   }
   return names;
 }
-function ambiguousBareNameWarnings(ast, archives, options, locate) {
-  if (archives.length < 2)
-    return [];
-  const ambiguous = ambiguousLibraryNames(archives, options);
-  if (ambiguous.size === 0)
-    return [];
-  const namespaces = namespaceNames(archives);
-  const siblingNamespaces = /* @__PURE__ */ new Set();
-  for (const sibling of options.siblings ?? []) {
-    const ns = sibling.stNamespace.toUpperCase();
-    siblingNamespaces.add(ns);
-    const names = namespaces.get(ns) ?? /* @__PURE__ */ new Set();
-    for (const name of sibling.names)
-      names.add(name);
-    namespaces.set(ns, names);
-  }
-  const c = new UseCollector(ambiguous, namespaces, declaredNames(ast), locate, siblingNamespaces);
-  collectUses(c, ast, ast, archives);
-  return c.warnings;
-}
-function siblingBareNameWarnings(ast, siblings, ownerOf, standsFor, archives, locate, elsewhere = () => false) {
-  const declarers = /* @__PURE__ */ new Map();
-  const namespaces = /* @__PURE__ */ new Map();
-  for (const sibling of siblings) {
-    namespaces.set(sibling.stNamespace.toUpperCase(), sibling.names);
-    for (const upper of sibling.names) {
-      const list = declarers.get(upper) ?? [];
-      list.push(sibling);
-      declarers.set(upper, list);
-    }
-  }
-  const ambiguous = /* @__PURE__ */ new Map();
-  for (const [upper, list] of declarers) {
-    const distinct = new Set(list.map((s) => standsFor(upper, s.name).toUpperCase()));
-    if (distinct.size < 2 || elsewhere(upper))
-      continue;
-    ambiguous.set(upper, {
-      name: spellingsOf(ast)?.spellings().get(upper) ?? upper,
-      declarers: list.map((s) => ({
-        library: s.name,
-        namespace: s.stNamespace,
-        qualifiable: true
-      }))
-    });
-  }
-  if (ambiguous.size === 0)
-    return [];
-  const warnings = [];
-  for (const sibling of siblings) {
-    const library = sibling.name.toUpperCase();
-    const owned = (nodes) => nodes.filter((node) => ownerOf(node) === library);
-    const view = {
-      ...ast,
-      programs: owned(ast.programs),
-      functions: owned(ast.functions),
-      functionBlocks: owned(ast.functionBlocks),
-      interfaces: owned(ast.interfaces),
-      types: owned(ast.types),
-      actions: owned(ast.actions),
-      configurations: owned(ast.configurations),
-      globalVarBlocks: owned(ast.globalVarBlocks)
-    };
-    const c = new UseCollector(ambiguous, namespaces, declaredNames(view), locate, new Set(namespaces.keys()));
-    collectUses(c, view, ast, archives);
-    warnings.push(...c.warnings);
-  }
-  return warnings;
+function ownedBy(ast, library, ownerOf) {
+  const owned = (nodes) => nodes.filter((node) => ownerOf(node) === library);
+  return {
+    ...ast,
+    programs: owned(ast.programs),
+    functions: owned(ast.functions),
+    functionBlocks: owned(ast.functionBlocks),
+    interfaces: owned(ast.interfaces),
+    types: owned(ast.types),
+    actions: owned(ast.actions),
+    configurations: owned(ast.configurations),
+    globalVarBlocks: owned(ast.globalVarBlocks)
+  };
 }
 function collectUses(c, ast, unit, archives) {
   const walkPou = (pou, members2) => {
@@ -38289,16 +38340,10 @@ function collectUses(c, ast, unit, archives) {
   for (const cfg of ast.configurations)
     c.walk(cfg.name, cfg, /* @__PURE__ */ new Set());
 }
-function testFileAmbiguousNameWarnings(testFile, archives, sourceAst, options, locate) {
-  if (archives.length < 2)
-    return [];
-  const ambiguous = ambiguousLibraryNames(archives, options);
-  if (ambiguous.size === 0)
-    return [];
-  const declared3 = new Set(sourceAst !== void 0 ? declaredNames(sourceAst) : []);
-  for (const t of testFile.inlineTypes ?? []) {
-    declared3.add(t.name.toUpperCase());
-  }
+function testFileDeclaredNames(testFile, sourceAst) {
+  const source = sourceAst !== void 0 ? declaredNames(sourceAst) : void 0;
+  const inline = (testFile.inlineTypes ?? []).map((t) => t.name.toUpperCase());
+  const declared3 = union2(source?.all ?? /* @__PURE__ */ new Set(), inline);
   const blocks = [
     ...testFile.setup?.varBlocks ?? [],
     ...testFile.testCases.flatMap((t) => t.varBlocks)
@@ -38309,7 +38354,9 @@ function testFileAmbiguousNameWarnings(testFile, archives, sourceAst, options, l
   ])) {
     declared3.add(n);
   }
-  const c = new UseCollector(ambiguous, namespaceNames(archives), declared3, locate);
+  return { all: declared3, types: union2(source?.types ?? /* @__PURE__ */ new Set(), inline) };
+}
+function collectTestFileUses(c, testFile) {
   const setupVars = varNames(testFile.setup?.varBlocks);
   if (testFile.setup !== void 0) {
     const s = testFile.setup;
@@ -38322,6 +38369,320 @@ function testFileAmbiguousNameWarnings(testFile, archives, sourceAst, options, l
     const locals = union2(setupVars, varNames(t.varBlocks));
     c.walk(`TEST ${t.name}`, [...t.varBlocks, ...t.body], locals);
   }
+}
+
+// dist/semantic/ambiguous-library-names.js
+function archiveHasCppName(archive, upper) {
+  const m = archive.manifest;
+  return [
+    ...m.functions,
+    ...m.functionBlocks,
+    ...m.types,
+    ...m.interfaces ?? [],
+    ...m.globals ?? []
+  ].some((d) => d.name.toUpperCase() === upper && d.cppName !== void 0 && d.cppName.toUpperCase() !== upper);
+}
+function ambiguousLibraryNames(archives, options) {
+  const effective = withLibraryOverrides(withYieldedFunctions(archives)).archives;
+  const byName = /* @__PURE__ */ new Map();
+  for (const archive of effective) {
+    const m = archive.manifest;
+    if (m.name === STD_FUNCTIONS_LIBRARY)
+      continue;
+    for (const d of [
+      ...m.functions,
+      ...m.functionBlocks,
+      ...m.types,
+      ...m.interfaces ?? [],
+      ...m.globals ?? []
+    ]) {
+      if ("internal" in d && d.internal === true)
+        continue;
+      const upper = d.name.toUpperCase();
+      const list = byName.get(upper) ?? [];
+      if (list.some((e) => e.library === m.name))
+        continue;
+      const first2 = list.length === 0;
+      list.push({
+        library: m.name,
+        namespace: libraryStNamespace(archive),
+        builtin: m.isBuiltin,
+        archive,
+        // Past the first: renamed beside it (clash-renames.ts), or its archive
+        // already records a cppName of its own
+        qualifiable: options.namespaces && (first2 || archiveHasCppName(archive, upper) || clashRenameRefusal(archive, upper, effective) === void 0)
+      });
+      byName.set(upper, list);
+    }
+  }
+  const result = /* @__PURE__ */ new Map();
+  for (const [upper, list] of byName) {
+    if (list.length < 2)
+      continue;
+    if (!options.namespaces && list.filter((e) => !e.builtin).length > 1) {
+      continue;
+    }
+    result.set(upper, {
+      name: librarySpelling(list[0].archive, upper),
+      declarers: list.map(({ library, namespace, qualifiable }) => ({
+        library,
+        namespace,
+        qualifiable
+      }))
+    });
+  }
+  return result;
+}
+function ambiguousNameWarning(ambiguous) {
+  const { name, declarers } = ambiguous;
+  const libs = declarers.map((d) => `'${d.library}'`);
+  const listed = libs.length === 2 ? libs.join(" and ") : `${libs.slice(0, -1).join(", ")} and ${libs[libs.length - 1]}`;
+  const qualified = declarers.filter((d) => d.qualifiable).map((d) => `${d.namespace}.${name}`);
+  const hint = qualified.length > 1 ? `. Write ${qualified.slice(0, -1).join(", ")} or ${qualified[qualified.length - 1]} to choose one` : qualified.length === 1 ? `. Write ${qualified[0]} to name it explicitly` : "";
+  return `'${name}' is ambiguous: the libraries ${listed} declare it, and the bare name takes the declaration of '${declarers[0].library}', the first loaded${hint}`;
+}
+function warningsFor(ambiguous) {
+  return {
+    bare: (upper) => {
+      const name = ambiguous.get(upper);
+      return name && ambiguousNameWarning(name);
+    }
+  };
+}
+function ambiguousBareNameWarnings(ast, archives, options, locate) {
+  if (archives.length < 2)
+    return [];
+  const ambiguous = ambiguousLibraryNames(archives, options);
+  if (ambiguous.size === 0)
+    return [];
+  const namespaces = namespaceNames(archives);
+  const siblingNamespaces = /* @__PURE__ */ new Set();
+  for (const sibling of options.siblings ?? []) {
+    const ns = sibling.stNamespace.toUpperCase();
+    siblingNamespaces.add(ns);
+    const names = namespaces.get(ns) ?? /* @__PURE__ */ new Set();
+    for (const name of sibling.names)
+      names.add(name);
+    namespaces.set(ns, names);
+  }
+  const c = new UseCollector(warningsFor(ambiguous), namespaces, declaredNames(ast), locate, siblingNamespaces);
+  collectUses(c, ast, ast, archives);
+  return c.warnings;
+}
+function siblingBareNameWarnings(ast, siblings, ownerOf, standsFor, archives, locate, elsewhere = () => false) {
+  const internal = new Set([...ast.functions, ...ast.functionBlocks, ...ast.interfaces, ...ast.types].filter((d) => d.access?.specifier === "INTERNAL").map((d) => `${ownerOf(d)} ${d.name.toUpperCase()}`));
+  const declarers = /* @__PURE__ */ new Map();
+  const namespaces = /* @__PURE__ */ new Map();
+  for (const sibling of siblings) {
+    namespaces.set(sibling.stNamespace.toUpperCase(), sibling.names);
+    for (const upper of sibling.names) {
+      if (internal.has(`${sibling.name.toUpperCase()} ${upper}`))
+        continue;
+      const list = declarers.get(upper) ?? [];
+      list.push(sibling);
+      declarers.set(upper, list);
+    }
+  }
+  const ambiguous = /* @__PURE__ */ new Map();
+  for (const [upper, list] of declarers) {
+    const distinct = new Set(list.map((s) => standsFor(upper, s.name).toUpperCase()));
+    if (distinct.size < 2 || elsewhere(upper))
+      continue;
+    ambiguous.set(upper, {
+      name: spellingsOf(ast)?.spellings().get(upper) ?? upper,
+      declarers: list.map((s) => ({
+        library: s.name,
+        namespace: s.stNamespace,
+        qualifiable: true
+      }))
+    });
+  }
+  if (ambiguous.size === 0)
+    return [];
+  const warnings = [];
+  for (const sibling of siblings) {
+    const view = ownedBy(ast, sibling.name.toUpperCase(), ownerOf);
+    const c = new UseCollector(warningsFor(ambiguous), namespaces, declaredNames(view), locate, new Set(namespaces.keys()));
+    collectUses(c, view, ast, archives);
+    warnings.push(...c.warnings);
+  }
+  return warnings;
+}
+function testFileAmbiguousNameWarnings(testFile, archives, sourceAst, options, locate) {
+  if (archives.length < 2)
+    return [];
+  const ambiguous = ambiguousLibraryNames(archives, options);
+  if (ambiguous.size === 0)
+    return [];
+  const declared3 = testFileDeclaredNames(testFile, sourceAst);
+  const c = new UseCollector(warningsFor(ambiguous), namespaceNames(archives), declared3, locate);
+  collectTestFileUses(c, testFile);
+  return c.warnings;
+}
+
+// dist/semantic/internal-library-names.js
+function add(to, declared3) {
+  const upper = declared3.name.toUpperCase();
+  const list = to.get(upper) ?? [];
+  list.push(declared3);
+  to.set(upper, list);
+}
+function archiveDeclarations(archives) {
+  const result = /* @__PURE__ */ new Map();
+  const effective = withLibraryOverrides(withYieldedFunctions(archives)).archives;
+  for (const archive of effective) {
+    const m = archive.manifest;
+    if (m.name === STD_FUNCTIONS_LIBRARY)
+      continue;
+    const at2 = {
+      library: m.name,
+      namespace: libraryStNamespace(archive),
+      archive
+    };
+    const all = (kind, what, entries) => {
+      for (const e of entries) {
+        add(result, {
+          ...at2,
+          kind,
+          what: `INTERNAL ${what} '${e.name}'`,
+          name: e.name,
+          internal: e.internal === true
+        });
+      }
+    };
+    all("function", "FUNCTION", m.functions);
+    all("type", "FUNCTION_BLOCK", m.functionBlocks);
+    all("type", "INTERFACE", m.interfaces ?? []);
+    all("type", "TYPE", m.types);
+    all("global", "global variable", m.globals ?? []);
+    for (const t of m.types) {
+      if (t.qualifiedOnly === true)
+        continue;
+      for (const member2 of t.members ?? []) {
+        add(result, {
+          ...at2,
+          kind: "enumeration value",
+          what: `value '${member2.name}' of INTERNAL TYPE '${t.name}'`,
+          name: member2.name,
+          internal: t.internal === true
+        });
+      }
+    }
+  }
+  return result;
+}
+function groupDeclarations(ast, siblings, ownerOf) {
+  const result = /* @__PURE__ */ new Map();
+  for (const sibling of siblings) {
+    const own = ownedBy(ast, sibling.name.toUpperCase(), ownerOf);
+    const at2 = { library: sibling.name, namespace: sibling.stNamespace };
+    for (const [what, nodes] of [
+      ["FUNCTION", own.functions],
+      ["FUNCTION_BLOCK", own.functionBlocks],
+      ["INTERFACE", own.interfaces],
+      ["PROGRAM", own.programs],
+      ["TYPE", own.types]
+    ]) {
+      for (const node of nodes) {
+        const internal = node.access?.specifier === "INTERNAL";
+        add(result, {
+          ...at2,
+          kind: what === "FUNCTION" ? "function" : "type",
+          what: `INTERNAL ${what} '${node.name}'`,
+          name: node.name,
+          internal
+        });
+        if (node.kind !== "TypeDeclaration" || node.definition.kind !== "EnumDefinition" || node.qualifiedOnly === true) {
+          continue;
+        }
+        for (const member2 of node.definition.members) {
+          add(result, {
+            ...at2,
+            kind: "enumeration value",
+            what: `value '${member2.name}' of INTERNAL TYPE '${node.name}'`,
+            name: member2.name,
+            internal
+          });
+        }
+      }
+    }
+  }
+  return result;
+}
+var hasInternal = (declarations) => [...declarations.values()].some((list) => list.some((d) => d.internal));
+var KINDS = {
+  type: ["type"],
+  call: ["function"],
+  path: ["type", "global"],
+  value: ["type", "global", "function", "enumeration value"]
+};
+function internalRule(declarations, user) {
+  const candidates2 = (upper, position) => (declarations.get(upper) ?? []).filter((d) => KINDS[position].includes(d.kind) && d.library.toUpperCase() !== user?.toUpperCase());
+  const message = (d, hint = "") => (user === void 0 ? `${d.what} of library '${d.library}' cannot be used: it is open to '${d.library}' only` : `Library '${user}' uses ${d.what} of library '${d.library}', which is open to '${d.library}' only`) + hint;
+  const isValue = (d) => d.kind === "enumeration value";
+  return {
+    bare: (upper, position) => {
+      const list = candidates2(upper, position);
+      if (list.some((d) => isValue(d) && !d.internal))
+        return void 0;
+      const used = list.find((d) => !isValue(d)) ?? list[0];
+      if (used?.internal !== true)
+        return void 0;
+      const open = list.find((d) => !d.internal);
+      if (open === void 0)
+        return message(used);
+      const name = open.archive === void 0 ? open.name : librarySpelling(open.archive, upper);
+      return message(used, `. Write ${open.namespace}.${name} for that of '${open.library}'`);
+    },
+    qualified: (namespace, upper, position) => {
+      const named2 = candidates2(upper, position).filter((d) => d.namespace.toUpperCase() === namespace);
+      const [first2] = named2;
+      return first2 !== void 0 && named2.every((d) => d.internal) ? message(first2) : void 0;
+    }
+  };
+}
+function namespacesOf(declarations) {
+  const result = /* @__PURE__ */ new Map();
+  for (const [upper, list] of declarations) {
+    for (const { namespace } of list) {
+      const ns = namespace.toUpperCase();
+      const names = result.get(ns) ?? /* @__PURE__ */ new Set();
+      names.add(upper);
+      result.set(ns, names);
+    }
+  }
+  return result;
+}
+function internalLibraryNameUses(ast, archives, library, locate) {
+  const declarations = archiveDeclarations(archives);
+  if (!hasInternal(declarations))
+    return [];
+  const c = new UseCollector(internalRule(declarations, library), namespacesOf(declarations), declaredNames(ast), locate);
+  collectUses(c, ast, ast, archives);
+  return c.warnings;
+}
+function siblingInternalNameUses(ast, siblings, ownerOf, archives, locate) {
+  const declarations = groupDeclarations(ast, siblings, ownerOf);
+  for (const list of archiveDeclarations(archives).values()) {
+    for (const d of list)
+      add(declarations, d);
+  }
+  if (!hasInternal(declarations))
+    return [];
+  const namespaces = namespacesOf(declarations);
+  return siblings.flatMap((sibling) => {
+    const view = ownedBy(ast, sibling.name.toUpperCase(), ownerOf);
+    const c = new UseCollector(internalRule(declarations, sibling.name), namespaces, declaredNames(view), locate);
+    collectUses(c, view, ast, archives);
+    return c.warnings;
+  });
+}
+function testFileInternalNameUses(testFile, archives, sourceAst, locate) {
+  const declarations = archiveDeclarations(archives);
+  if (!hasInternal(declarations))
+    return [];
+  const c = new UseCollector(internalRule(declarations, void 0), namespacesOf(declarations), testFileDeclaredNames(testFile, sourceAst), locate);
+  collectTestFileUses(c, testFile);
   return c.warnings;
 }
 
@@ -39826,7 +40187,7 @@ function getterPointsData(ast, testFile) {
     locals: /* @__PURE__ */ new Map(),
     passedResults: /* @__PURE__ */ new Set()
   };
-  const add = (map2, key, value) => {
+  const add2 = (map2, key, value) => {
     map2.set(key, [...map2.get(key) ?? [], value]);
   };
   const namesAndTypes = (blocks) => {
@@ -39892,18 +40253,18 @@ function getterPointsData(ast, testFile) {
     if (steps.length === 0) {
       if (ctx.locals.has(root2)) {
         if (ctx.scopeKey !== void 0) {
-          add(data.locals, `${ctx.scopeKey}:${root2}`, pendingOf(value, asAddress, ctx));
+          add2(data.locals, `${ctx.scopeKey}:${root2}`, pendingOf(value, asAddress, ctx));
         }
         return;
       }
       if (ctx.members.has(root2) && ctx.ownerName !== void 0) {
         const owner = declaringFb(ctx.ownerName, root2);
         if (owner !== void 0) {
-          add(data.members, `${owner.toUpperCase()}.${root2}`, pendingOf(value, asAddress, ctx));
+          add2(data.members, `${owner.toUpperCase()}.${root2}`, pendingOf(value, asAddress, ctx));
         }
         return;
       }
-      add(data.globals, root2, pendingOf(value, asAddress, ctx));
+      add2(data.globals, root2, pendingOf(value, asAddress, ctx));
       return;
     }
     let index = 0;
@@ -39916,20 +40277,20 @@ function getterPointsData(ast, testFile) {
       return;
     const pending = pendingOf(value, asAddress, ctx);
     if ((root2 === "THIS" || root2 === "SUPER") && ctx.ownerName !== void 0) {
-      add(data.paths, `THIS:${ctx.ownerName.toUpperCase()}:${segments.join(".")}`, pending);
+      add2(data.paths, `THIS:${ctx.ownerName.toUpperCase()}:${segments.join(".")}`, pending);
       return;
     }
     if (ctx.locals.has(root2)) {
       if (ctx.scopeKey !== void 0) {
-        add(data.locals, `${ctx.scopeKey}:${[root2, ...segments].join(".")}`, pending);
+        add2(data.locals, `${ctx.scopeKey}:${[root2, ...segments].join(".")}`, pending);
       }
       return;
     }
     if (ctx.members.has(root2) && ctx.ownerName !== void 0) {
-      add(data.paths, `THIS:${ctx.ownerName.toUpperCase()}:${[root2, ...segments].join(".")}`, pending);
+      add2(data.paths, `THIS:${ctx.ownerName.toUpperCase()}:${[root2, ...segments].join(".")}`, pending);
       return;
     }
-    add(data.paths, `PATH:${[root2, ...segments].join(".")}`, pending);
+    add2(data.paths, `PATH:${[root2, ...segments].join(".")}`, pending);
   };
   const collectBody = (body, ctx) => {
     for (const stmt of body) {
@@ -39960,7 +40321,7 @@ function getterPointsData(ast, testFile) {
         if (decl.initialValue === void 0)
           continue;
         for (const name of decl.names) {
-          add(data.locals, `${scopeKey}:${name.toUpperCase()}`, pendingOf(decl.initialValue, false, ctx));
+          add2(data.locals, `${scopeKey}:${name.toUpperCase()}`, pendingOf(decl.initialValue, false, ctx));
         }
       }
     }
@@ -39971,7 +40332,7 @@ function getterPointsData(ast, testFile) {
       if (decl.initialValue === void 0)
         continue;
       for (const name of decl.names) {
-        add(data.globals, name.toUpperCase(), pendingOf(decl.initialValue, false, {
+        add2(data.globals, name.toUpperCase(), pendingOf(decl.initialValue, false, {
           members: /* @__PURE__ */ new Set(),
           locals: /* @__PURE__ */ new Map()
         }));
@@ -40015,7 +40376,7 @@ function getterPointsData(ast, testFile) {
           if (decl.initialValue === void 0)
             continue;
           for (const name of decl.names) {
-            add(data.locals, `${scopeKey}:${name.toUpperCase()}`, pendingOf(decl.initialValue, false, ctx));
+            add2(data.locals, `${scopeKey}:${name.toUpperCase()}`, pendingOf(decl.initialValue, false, ctx));
           }
         }
       }
@@ -40042,7 +40403,7 @@ function getterPointsData(ast, testFile) {
           if (decl.initialValue === void 0)
             continue;
           for (const name of decl.names) {
-            add(data.locals, `${scopeKey}:${name.toUpperCase()}`, pendingOf(decl.initialValue, false, ctx));
+            add2(data.locals, `${scopeKey}:${name.toUpperCase()}`, pendingOf(decl.initialValue, false, ctx));
           }
         }
       }
@@ -41866,6 +42227,8 @@ var SymbolTables = class {
   globalConstants = {};
   /** Default `VAR` members of source blocks are externally accessible (feature default_var_external_access). */
   defaultVarExternalAccess = true;
+  /** Who compiles, for the INTERNAL members of libraries. */
+  internalAccess = { librariesWarn: false };
   /** The resolved library archives, for a `--test` file's analysis. */
   resolvedLibraries = [];
   /** The library declarations the program's C++ holds under a name beside another declaration, by library. */
@@ -42118,7 +42481,7 @@ var SymbolTables = class {
     const upper = baseName2.toUpperCase();
     const seen = /* @__PURE__ */ new Set();
     const out = [];
-    const add = (sym) => {
+    const add2 = (sym) => {
       if (sym === void 0)
         return;
       const key = `${sym.libraryName?.toUpperCase() ?? ""}|${sym.name.toUpperCase()}`;
@@ -42128,11 +42491,11 @@ var SymbolTables = class {
       out.push(sym);
     };
     for (const name of this.fbScopes.keys()) {
-      add(this.lookupFunctionBlock(name));
+      add2(this.lookupFunctionBlock(name));
     }
     for (const blocks of this.libraryFunctionBlocks.values()) {
       for (const sym of blocks.values())
-        add(sym);
+        add2(sym);
     }
     return out;
   }
@@ -43478,7 +43841,20 @@ function registerLibrarySymbols(manifest, symbolTables, sharedNames = /* @__PURE
               ...makeTypeRef(p.type, manifest.stringDefaultLength),
               ...Array.isArray(p.resultRefersTo) ? { resultRefersTo: p.resultRefersTo } : {}
             },
-            visibility: p.visibility ?? "PUBLIC",
+            visibility: p.internal === true ? "PUBLIC" : p.visibility ?? "PUBLIC",
+            ...p.internal === true ? { internal: true } : {},
+            ...p.getVisibility !== void 0 ? {
+              getterAccess: {
+                specifier: p.getInternal === true ? "INTERNAL" : p.getVisibility,
+                span: createDefaultSourceSpan()
+              }
+            } : {},
+            ...p.setVisibility !== void 0 ? {
+              setterAccess: {
+                specifier: p.setInternal === true ? "INTERNAL" : p.setVisibility,
+                span: createDefaultSourceSpan()
+              }
+            } : {},
             ...p.get === true ? { getter: [] } : {},
             ...p.set === true ? { setter: [] } : {},
             ...p.isFinal === true ? { isFinal: true } : {},
@@ -45317,6 +45693,430 @@ function nestedScope(outer) {
   return scope;
 }
 
+// dist/semantic/accessor-access.js
+function accessorAccess(prop, accessor) {
+  const own = accessor === "getter" ? prop.getterAccess : prop.setterAccess;
+  if (own === void 0) {
+    return {
+      visibility: prop.visibility,
+      ...prop.internal === true ? { internal: true } : {}
+    };
+  }
+  return own.specifier === "INTERNAL" ? { visibility: "PUBLIC", internal: true } : { visibility: own.specifier };
+}
+var accessorAccessText = (a) => a.internal === true ? "INTERNAL" : a.visibility;
+
+// dist/semantic/oop-rules.js
+var error3 = (message, span) => ({
+  message,
+  span,
+  severity: "error"
+});
+var warning = (message, span) => ({
+  message,
+  span,
+  severity: "warning"
+});
+function ownMethods(fb) {
+  return fb.methods.filter((m) => m.fromAction !== true && m.fromAccessor !== true);
+}
+var kindOf3 = (member2) => member2.kind === "MethodDeclaration" ? "Method" : "Property";
+function interfacesOf(names, declared3) {
+  const found = /* @__PURE__ */ new Set();
+  const add2 = (name) => {
+    const iface = declared3.get(name.toUpperCase());
+    if (iface === void 0 || found.has(iface))
+      return;
+    found.add(iface);
+    for (const base of iface.extends ?? [])
+      add2(base);
+  };
+  for (const name of names)
+    add2(name);
+  return found;
+}
+function interfaceAccessProblems(fb, interfaces) {
+  const problems = [];
+  for (const iface of interfacesOf(fb.implements ?? [], interfaces)) {
+    const names = new Set(iface.methods.map((m) => m.name.toUpperCase()));
+    for (const member2 of ownMethods(fb)) {
+      if (member2.visibility === "PUBLIC")
+        continue;
+      const name = member2.hiddenName ?? member2.name;
+      if (name === "" || !names.has(name.toUpperCase())) {
+        continue;
+      }
+      problems.push(error3(`Method '${member2.name}' of FUNCTION_BLOCK '${fb.name}' is ${member2.visibility}${unspecifiedAccess(member2)}, but INTERFACE '${iface.name}' declares it, whose members are PUBLIC`, member2.sourceSpan));
+    }
+  }
+  return problems;
+}
+var isLifecycle = (member2) => /^FB_((RE)?INIT|EXIT)$/i.test(member2.name);
+function redeclaredMethods(fb, bases) {
+  return ownMethods(fb).flatMap((own) => {
+    const upper = own.name.toUpperCase();
+    for (const block of bases) {
+      const base = ownMethods(block).find((m) => m.name.toUpperCase() === upper);
+      if (base !== void 0)
+        return [{ own, base, from: block.name }];
+    }
+    return [];
+  });
+}
+function missingOverrideProblems(fb, bases) {
+  return redeclaredMethods(fb, bases).filter(({ own, base }) => !own.isOverride && // A FINAL one is not to be replaced at all
+  !base.isFinal && base.visibility !== "PRIVATE" && !isLifecycle(own)).map(({ own, from }) => error3(`Method '${own.name}' of FUNCTION_BLOCK '${fb.name}' replaces the one it inherits from '${from}': IEC 61131-3 requires OVERRIDE`, own.sourceSpan));
+}
+var accessText = (m) => m.internal === true ? "INTERNAL" : m.visibility;
+function overrideAccessProblems(fb, bases, iec3, told = /* @__PURE__ */ new Set()) {
+  const pairs = redeclaredMethods(fb, bases);
+  for (const own of fb.properties) {
+    for (const block of bases) {
+      const base = block.properties.find((p) => p.name.toUpperCase() === own.name.toUpperCase());
+      if (base === void 0)
+        continue;
+      pairs.push({ own, base, from: block.name });
+      break;
+    }
+  }
+  const accessors = fb.properties.flatMap((own) => told.has(own) ? [] : accessorOverrideProblems(fb, own, bases));
+  const members2 = pairs.flatMap(({ own, base, from }) => {
+    if (own.isOverride !== true || told.has(own))
+      return [];
+    const what = `${kindOf3(own)} '${own.name}' of FUNCTION_BLOCK '${fb.name}'`;
+    if (base.visibility === "PRIVATE") {
+      return [
+        error3(`${what} cannot override the one of '${from}', which is PRIVATE to it`, own.sourceSpan)
+      ];
+    }
+    if (accessText(own) === accessText(base) || isLifecycle(own))
+      return [];
+    const why = own.kind === "MethodDeclaration" ? unspecifiedAccess(own) : "";
+    const message = `${what} is ${accessText(own)}${why}, the one of '${from}' it overrides is ${accessText(base)}: give both the same access specifier`;
+    return [(iec3 ? error3 : warning)(message, own.sourceSpan)];
+  });
+  return [...accessors, ...members2];
+}
+function accessorOverrideProblems(fb, own, bases) {
+  return ["getter", "setter"].flatMap((accessor) => {
+    if (own[accessor] === void 0)
+      return [];
+    const from = bases.find((b) => b.properties.some((p) => p.name.toUpperCase() === own.name.toUpperCase() && p[accessor] !== void 0));
+    const base = from?.properties.find((p) => p.name.toUpperCase() === own.name.toUpperCase() && p[accessor] !== void 0);
+    if (from === void 0 || base === void 0)
+      return [];
+    const specifier = accessor === "getter" ? "getterAccess" : "setterAccess";
+    if (own[specifier] === void 0 && base[specifier] === void 0) {
+      return [];
+    }
+    const ownText = accessorAccessText(accessorAccess(own, accessor));
+    const baseText = accessorAccessText(accessorAccess(base, accessor));
+    const name = accessor === "getter" ? "GET" : "SET";
+    const what = `${name} of property '${own.name}' of FUNCTION_BLOCK '${fb.name}'`;
+    const at2 = own[specifier]?.span ?? own.sourceSpan;
+    if (baseText === "PRIVATE") {
+      return [
+        error3(`${what} cannot override the one of '${from.name}', which is PRIVATE to it`, at2)
+      ];
+    }
+    return ownText === baseText ? [] : [
+      error3(`${what} is ${ownText}, the one of '${from.name}' it overrides is ${baseText}: give both the same access specifier`, at2)
+    ];
+  });
+}
+function unspecifiedAccess(method) {
+  return method?.defaultAccess === true && method.visibility === "PROTECTED" ? " (it has no access specifier, which IEC 61131-3 reads as PROTECTED)" : "";
+}
+function memberText(member2) {
+  const kind = member2.kind === "PropertyDeclaration" ? "PROPERTY" : member2.fromAction === true ? "ACTION" : "METHOD";
+  return `${kind} '${member2.name}'`;
+}
+function memberKindClashes(fb, bases, propertyHides) {
+  const problems = [];
+  const members2 = (block) => [
+    ...block.methods.filter((m) => m.fromAccessor !== true),
+    ...block.properties
+  ];
+  const seen = /* @__PURE__ */ new Set();
+  for (const own of members2(fb)) {
+    const upper = own.name.toUpperCase();
+    if (upper === "" || seen.has(upper))
+      continue;
+    const clash = (m) => m.name.toUpperCase() === upper && m.kind !== own.kind;
+    const beside = members2(fb).find(clash);
+    if (beside !== void 0) {
+      seen.add(upper);
+      problems.push(error3(`FUNCTION_BLOCK '${fb.name}' has both ${memberText(own)} and ${memberText(beside)}; rename one of them`, beside.sourceSpan));
+      continue;
+    }
+    for (const base of bases) {
+      const inherited = members2(base).find((m) => clash(m) && m.visibility !== "PRIVATE");
+      if (inherited === void 0)
+        continue;
+      if (inherited.isAbstract === true && !fb.isAbstract)
+        break;
+      const hides = propertyHides && own.kind === "PropertyDeclaration" && inherited.kind === "MethodDeclaration" && inherited.fromAction !== true;
+      problems.push((hides ? warning : error3)(`${memberText(own)} of FUNCTION_BLOCK '${fb.name}' has the name of ${memberText(inherited)} it inherits from '${base.name}'${hides ? ", which it hides" : ""}; rename one of them`, own.sourceSpan));
+      break;
+    }
+  }
+  return problems;
+}
+function inheritedVariableClashes(fb, inherited) {
+  return [...ownMethods(fb), ...fb.properties].flatMap((member2) => {
+    const from = inherited.get(member2.name.toUpperCase());
+    if (from === void 0)
+      return [];
+    const at2 = member2.sourceSpan;
+    const message = `${memberText(member2)} of FUNCTION_BLOCK '${fb.name}' has the name of a variable it inherits from '${from}', which it hides; rename one of them`;
+    return [
+      member2.kind === "PropertyDeclaration" ? error3(message, at2) : warning(message, at2)
+    ];
+  });
+}
+function inheritedMemberClashes(fb, bases) {
+  const inherited = /* @__PURE__ */ new Map();
+  for (const base of bases) {
+    const methods = base.methods.filter((m) => m.fromAccessor !== true);
+    for (const member2 of [...methods, ...base.properties]) {
+      const upper = member2.name.toUpperCase();
+      if (member2.visibility === "PRIVATE" || inherited.has(upper))
+        continue;
+      inherited.set(upper, `${memberText(member2)} it inherits from '${base.name}'`);
+    }
+  }
+  if (inherited.size === 0)
+    return [];
+  return fb.varBlocks.filter((b) => b.blockType !== "VAR_EXTERNAL").flatMap((b) => b.declarations).flatMap((d) => d.names.flatMap((name, i) => {
+    const what = inherited.get(name.toUpperCase());
+    return what === void 0 ? [] : [
+      warning(`'${name}' of FUNCTION_BLOCK '${fb.name}' has the name of ${what}, which it hides; rename one of them`, d.nameSpans?.[i] ?? d.sourceSpan)
+    ];
+  }));
+}
+function abstractMemberProblems(fb) {
+  const problems = [];
+  for (const member2 of [...ownMethods(fb), ...fb.properties]) {
+    if (member2.isAbstract !== true)
+      continue;
+    const what = `${kindOf3(member2)} '${member2.name}' in '${fb.name}'`;
+    const body = member2.kind === "MethodDeclaration" ? member2.body : [...member2.getter ?? [], ...member2.setter ?? []];
+    if (body.length > 0) {
+      problems.push(error3(`${what} is ABSTRACT and has statements: a derived block gives it its body.`, member2.sourceSpan));
+    }
+  }
+  return problems;
+}
+function accessorlessPropertyProblems(fb) {
+  return fb.properties.filter((p) => p.name !== "" && p.getter === void 0 && p.setter === void 0).map((p) => error3(`Property '${p.name}' in FUNCTION_BLOCK '${fb.name}' declares no accessor: declare GET and/or SET`, p.sourceSpan));
+}
+var PROTOTYPE_SECTIONS = [
+  "VAR_INPUT",
+  "VAR_OUTPUT",
+  "VAR_IN_OUT"
+];
+function prototypeProblems(iface) {
+  return iface.methods.flatMap((method) => method.varBlocks.filter((b) => b.declarations.length > 0 && !PROTOTYPE_SECTIONS.includes(b.blockType)).map((b) => error3(`Method '${method.name}' in INTERFACE '${iface.name}' has a ${b.blockType} section: a prototype declares VAR_INPUT, VAR_OUTPUT and VAR_IN_OUT only`, b.sourceSpan)));
+}
+function repeatedInterfaceProblems(owner, interfaces) {
+  const [names, clause, what] = owner.kind === "InterfaceDeclaration" ? [owner.extends, "EXTENDS", `INTERFACE '${owner.name}'`] : [owner.implements, "IMPLEMENTS", `FUNCTION_BLOCK '${owner.name}'`];
+  const seen = /* @__PURE__ */ new Set();
+  const problems = [];
+  for (const name of names ?? []) {
+    const upper = name.toUpperCase();
+    const key = interfaces.get(upper) ?? upper;
+    if (seen.has(key)) {
+      problems.push(warning(`${what} names INTERFACE '${name}' twice in ${clause}; once is enough`, owner.sourceSpan));
+    }
+    seen.add(key);
+  }
+  return problems;
+}
+function isBaseBodyCall(call) {
+  return call.functionName.toUpperCase() === "SUPER" && !call.bareCaret;
+}
+function ilBlocks(loop) {
+  const [select] = loop.body;
+  if (select?.kind !== "CaseStatement" || select.selector.kind !== "VariableExpression" || select.selector.name.toUpperCase() !== STATE_VARIABLE) {
+    return void 0;
+  }
+  const blocks = /* @__PURE__ */ new Map();
+  for (const { labels, statements } of select.cases) {
+    const id = labels[0]?.start;
+    if (id?.kind !== "LiteralExpression")
+      return void 0;
+    const next = [];
+    for (const stmt of statements) {
+      walkAST(stmt, (node) => {
+        if (node.kind !== "AssignmentStatement")
+          return;
+        const { target, value } = node;
+        if (target.kind === "VariableExpression" && target.name.toUpperCase() === STATE_VARIABLE && value.kind === "LiteralExpression") {
+          next.push(Number(value.value));
+        }
+      });
+    }
+    blocks.set(Number(id.value), { statements, next });
+  }
+  return blocks;
+}
+function runsAgain(id, blocks) {
+  const seen = /* @__PURE__ */ new Set();
+  const open = [...blocks.get(id)?.next ?? []];
+  for (let at2 = open.pop(); at2 !== void 0; at2 = open.pop()) {
+    if (at2 === id)
+      return true;
+    if (seen.has(at2))
+      continue;
+    seen.add(at2);
+    open.push(...blocks.get(at2)?.next ?? []);
+  }
+  return false;
+}
+function baseBodyCallProblems(fb) {
+  if (fb.extends === void 0)
+    return [];
+  const problems = [];
+  const members2 = [
+    ...fb.methods.map((m) => [
+      m.fromAction === true ? `ACTION '${m.name}'` : m.fromAccessor === true ? `PROPERTY '${m.name.replace(/^__[GS]ET_/, "").slice(fb.name.length + 1)}'` : `METHOD '${m.name}'`,
+      m.body
+    ]),
+    ...fb.actions.map((a) => [
+      `ACTION '${a.name}'`,
+      a.body
+    ]),
+    ...fb.properties.map((p) => [
+      `PROPERTY '${p.name}'`,
+      [...p.getter ?? [], ...p.setter ?? []]
+    ])
+  ];
+  for (const [where, body] of members2) {
+    for (const stmt of body) {
+      walkAST(stmt, (node) => {
+        if (node.kind !== "FunctionCallExpression")
+          return;
+        if (!isBaseBodyCall(node))
+          return;
+        problems.push(error3(`SUPER() is allowed in the body of FUNCTION_BLOCK '${fb.name}' only, not in its ${where}`, node.sourceSpan));
+      });
+    }
+  }
+  const most = (paths) => {
+    const open = paths.filter((p) => p !== void 0);
+    return open.length === 0 ? void 0 : Math.max(...open);
+  };
+  const run = (stmts, before3) => {
+    let calls = before3;
+    for (const stmt of stmts) {
+      if (calls === void 0)
+        return void 0;
+      calls = step(stmt, calls);
+    }
+    return calls;
+  };
+  const refuseInLoop = (body) => {
+    let found = false;
+    for (const inner2 of body) {
+      walkAST(inner2, (node) => {
+        if (node.kind !== "FunctionCallExpression" || !isBaseBodyCall(node)) {
+          return;
+        }
+        found = true;
+        problems.push(error3(`SUPER() is not allowed in a loop: the base's body runs once in a call of FUNCTION_BLOCK '${fb.name}'`, node.sourceSpan));
+      });
+    }
+    return found;
+  };
+  const runBlocks = (blocks, calls) => {
+    const calling = [...blocks].filter(([, { statements }]) => {
+      let found = false;
+      for (const stmt of statements) {
+        walkAST(stmt, (node) => {
+          found ||= node.kind === "FunctionCallExpression" && isBaseBodyCall(node);
+        });
+      }
+      return found;
+    });
+    if (calling.length === 0)
+      return calls;
+    let looped = false;
+    for (const [id, { statements }] of calling) {
+      if (runsAgain(id, blocks))
+        looped = refuseInLoop(statements) || looped;
+    }
+    if (looped)
+      return calls;
+    const before3 = /* @__PURE__ */ new Map([[0, calls]]);
+    const open = [0];
+    const reported = problems.length;
+    for (let id = open.pop(); id !== void 0; id = open.pop()) {
+      const block = blocks.get(id);
+      if (block === void 0)
+        continue;
+      const after = run(block.statements, before3.get(id));
+      if (after === void 0)
+        continue;
+      for (const next of block.next) {
+        const known = before3.get(next);
+        if (known !== void 0 && known >= after)
+          continue;
+        before3.set(next, after);
+        open.push(next);
+      }
+    }
+    problems.length = reported;
+    for (const [id, { statements }] of calling) {
+      run(statements, before3.get(id) ?? 0);
+    }
+    return before3.get(Math.max(...blocks.keys()));
+  };
+  const step = (stmt, calls) => {
+    switch (stmt.kind) {
+      case "FunctionCallStatement": {
+        const { call } = stmt;
+        if (call.kind !== "FunctionCallExpression" || !isBaseBodyCall(call)) {
+          return calls;
+        }
+        if (calls > 0) {
+          problems.push(error3(`SUPER() is called twice in the body of FUNCTION_BLOCK '${fb.name}'; the base's body runs once in a call`, call.sourceSpan));
+        }
+        return calls + 1;
+      }
+      case "IfStatement": {
+        const s = stmt;
+        return most([
+          run(s.thenStatements, calls),
+          ...s.elsifClauses.map((c) => run(c.statements, calls)),
+          run(s.elseStatements, calls)
+        ]);
+      }
+      case "CaseStatement": {
+        const s = stmt;
+        return most([
+          ...s.cases.map((c) => run(c.statements, calls)),
+          run(s.elseStatements, calls)
+        ]);
+      }
+      case "ForStatement":
+      case "WhileStatement":
+      case "RepeatStatement": {
+        const blocks = stmt.kind === "RepeatStatement" ? ilBlocks(stmt) : void 0;
+        if (blocks !== void 0)
+          return runBlocks(blocks, calls);
+        refuseInLoop(stmt.body);
+        return calls;
+      }
+      case "ReturnStatement":
+        return void 0;
+      default:
+        return calls;
+    }
+  };
+  run(fb.body, 0);
+  return problems;
+}
+
 // dist/semantic/group-internal.js
 var ownersOfFiles = /* @__PURE__ */ new WeakMap();
 function libraryOfFile(ast, file) {
@@ -45342,16 +46142,81 @@ function libraryOfFile(ast, file) {
   }
   return owners.get(file);
 }
-function internalToOtherLibrary(ast, fb, member2, file) {
+var toldPlaces = /* @__PURE__ */ new WeakMap();
+function firstTold(access, message, span) {
+  const told = toldPlaces.get(access) ?? /* @__PURE__ */ new Set();
+  toldPlaces.set(access, told);
+  const key = `${span.file ?? ""}:${span.startLine}:${span.startCol}:${message}`;
+  if (told.has(key))
+    return false;
+  told.add(key);
+  return true;
+}
+function internalToOtherLibrary(ast, fb, member2, file, access, archive) {
   if (ast === void 0 || member2.internal !== true)
     return void 0;
-  const library = fb.libraryOwner;
-  const from = libraryOfFile(ast, file);
-  if (library === void 0 || from === void 0 || from.toUpperCase() === library.toUpperCase()) {
+  const library = archive ?? fb.libraryOwner;
+  if (library === void 0)
     return void 0;
-  }
-  const what = member2.kind === "MethodDeclaration" ? "call INTERNAL method" : "access INTERNAL property";
-  return `Cannot ${what} '${member2.name}' of '${fb.name}' from library '${from}': it is open to library '${library}' only.`;
+  const from = libraryOfFile(ast, file) ?? access.library;
+  if (from?.toUpperCase() === library.toUpperCase())
+    return void 0;
+  const what = member2.kind === "MethodDeclaration" ? "call INTERNAL method" : `access INTERNAL ${member2.accessor === void 0 ? "" : `${member2.accessor} of `}property`;
+  const by = from === void 0 ? "" : ` from library '${from}'`;
+  return {
+    message: `Cannot ${what} '${member2.name}' of '${fb.name}'${by}: it is open to library '${library}' only.`,
+    severity: from !== void 0 && access.librariesWarn ? "warning" : "error"
+  };
+}
+function internalOverrides(ast, fb, bases, access) {
+  const refusal = (own, base, what) => {
+    const refused2 = internalToOtherLibrary(ast, base, { kind: own.kind, name: own.name, internal: true }, own.sourceSpan.file ?? fb.sourceSpan.file, access);
+    if (refused2 === void 0)
+      return [];
+    return [
+      {
+        severity: refused2.severity,
+        message: `${what} '${own.name}' of FUNCTION_BLOCK '${fb.name}' cannot override the one of '${base.name}', which is INTERNAL to library '${base.libraryOwner}'`,
+        span: own.sourceSpan,
+        own
+      }
+    ];
+  };
+  const methods = fb.methods.flatMap((own) => {
+    if (isLifecycle(own))
+      return [];
+    const upper = own.name.toUpperCase();
+    for (const base of bases) {
+      const found = declarationNamed(base.methods, upper);
+      if (found === void 0 || found.visibility === "PRIVATE")
+        continue;
+      return found.internal === true ? refusal(own, base, "Method") : [];
+    }
+    return [];
+  });
+  const properties = fb.properties.flatMap((own) => {
+    const upper = own.name.toUpperCase();
+    const refused2 = ["getter", "setter"].flatMap((accessor) => {
+      if (own[accessor] === void 0)
+        return [];
+      for (const base of bases) {
+        const found = declarationNamed(base.properties, upper);
+        if (found?.[accessor] === void 0)
+          continue;
+        const { visibility, internal } = accessorAccess(found, accessor);
+        if (visibility === "PRIVATE")
+          continue;
+        if (internal !== true)
+          return [];
+        const whole = found.getterAccess === void 0 && found.setterAccess === void 0;
+        const name = accessor === "getter" ? "GET" : "SET";
+        return refusal(own, base, whole ? "Property" : `${name} of property`);
+      }
+      return [];
+    });
+    return refused2.filter((r, n) => refused2.findIndex((o) => o.message === r.message) === n);
+  });
+  return [...methods, ...properties];
 }
 
 // dist/semantic/differing-signatures.js
@@ -46235,7 +47100,7 @@ function takenNamesOfLibrary(ast, archives, library) {
     referenceArrayAliases: (ast.referenceArrayAliases ?? []).filter(isOwn)
   }, []);
   const resolver = new LibraryBlockResolver(archives);
-  const add = (members2) => {
+  const add2 = (members2) => {
     for (const { name } of members2) {
       names.add(name.toUpperCase());
       names.add(`${name.toUpperCase()}_`);
@@ -46250,10 +47115,10 @@ function takenNamesOfLibrary(ast, archives, library) {
       if (sibling !== void 0) {
         for (const block of sibling.varBlocks) {
           for (const d of block.declarations) {
-            add(d.names.map((name) => ({ name })));
+            add2(d.names.map((name) => ({ name })));
           }
         }
-        add([...sibling.methods, ...sibling.properties]);
+        add2([...sibling.methods, ...sibling.properties]);
         base = sibling.extends?.toUpperCase();
         continue;
       }
@@ -46268,7 +47133,7 @@ function takenNamesOfLibrary(ast, archives, library) {
           methods ?? [],
           properties ?? []
         ]) {
-          add(members2);
+          add2(members2);
         }
         ref = resolver.base(ref);
       }
@@ -46574,7 +47439,7 @@ function libraryCppNames(archives) {
 }
 function libraryDeclaredCppNames(archives) {
   const names = /* @__PURE__ */ new Map();
-  const add = (name, cppName) => {
+  const add2 = (name, cppName) => {
     const upper = cppName.toUpperCase();
     if (!names.has(upper))
       names.set(upper, name.toUpperCase());
@@ -46587,10 +47452,10 @@ function libraryDeclaredCppNames(archives) {
       ...m.types,
       ...m.interfaces ?? []
     ]) {
-      add(e.name, e.cppName ?? e.name);
+      add2(e.name, e.cppName ?? e.name);
     }
     for (const g of m.globals ?? []) {
-      add(g.name, g.cppName ?? (RUNTIME_NAMESPACE_NAMES.has(g.name.toUpperCase()) ? `${g.name}_` : g.name));
+      add2(g.name, g.cppName ?? (RUNTIME_NAMESPACE_NAMES.has(g.name.toUpperCase()) ? `${g.name}_` : g.name));
     }
   }
   return names;
@@ -51209,7 +52074,7 @@ function addClaimedSlot(claimed, arg) {
 // dist/semantic/lower-super-call.js
 function baseParameters(base, unit, libraryFB) {
   const result = /* @__PURE__ */ new Map();
-  const add = (name, dir, owner) => {
+  const add2 = (name, dir, owner) => {
     if (!result.has(name.toUpperCase())) {
       result.set(name.toUpperCase(), { dir, owner });
     }
@@ -51231,7 +52096,7 @@ function baseParameters(base, unit, libraryFB) {
           continue;
         for (const d of block.declarations) {
           for (const n of d.names)
-            add(n, dir, fb.name);
+            add2(n, dir, fb.name);
         }
       }
       library = void 0;
@@ -51243,11 +52108,11 @@ function baseParameters(base, unit, libraryFB) {
     if (lib === void 0)
       return void 0;
     for (const n of lib.inputs)
-      add(n, "input", upper);
+      add2(n, "input", upper);
     for (const n of lib.outputs)
-      add(n, "output", upper);
+      add2(n, "output", upper);
     for (const n of lib.inouts)
-      add(n, "inout", upper);
+      add2(n, "inout", upper);
     library = lib.library;
     ownerBlock = upper;
     current = lib.extends?.toUpperCase();
@@ -51995,15 +52860,15 @@ var OmittedEnCalls = class {
   /** The EN given so far, for the archive of the library. */
   givenEn() {
     const all = /* @__PURE__ */ new Map();
-    const add = (block, instance) => {
+    const add2 = (block, instance) => {
       all.set(`${block}.${instance}`, { block, instance });
     };
     if (this.typeGivesEn)
-      add("*", "THIS");
+      add2("*", "THIS");
     for (const name of this.initialized)
-      add("*", name);
+      add2("*", name);
     for (const g of this.given) {
-      add(g.owner, this.indirect(g) ? "THIS" : g.name);
+      add2(g.owner, this.indirect(g) ? "THIS" : g.name);
     }
     return [...all.values()];
   }
@@ -54220,7 +55085,7 @@ function recordedValue(value) {
 }
 function libraryEnumValueTable(archives) {
   const out = /* @__PURE__ */ new Map();
-  const add = (name, value) => {
+  const add2 = (name, value) => {
     const upper = name.toUpperCase();
     if (out.has(upper)) {
       if (out.get(upper) !== value)
@@ -54257,9 +55122,9 @@ function libraryEnumValueTable(archives) {
         const exact = numbers[i];
         const value = Number.isSafeInteger(Number(exact)) ? Number(exact) : exact;
         if (t.qualifiedOnly !== true)
-          add(member2.name, value);
+          add2(member2.name, value);
         for (const name of names)
-          add(`${name}.${member2.name}`, value);
+          add2(`${name}.${member2.name}`, value);
       }
     }
   }
@@ -58317,7 +59182,7 @@ var CallAddresses = class {
     for (let grown = true; grown; ) {
       grown = false;
       const values2 = /* @__PURE__ */ new Map();
-      const add = (name, origin) => {
+      const add2 = (name, origin) => {
         if (name === void 0 || !candidates2.has(name))
           return;
         values2.set(name, [...values2.get(name) ?? [], origin]);
@@ -58329,7 +59194,7 @@ var CallAddresses = class {
           const value = unparenthesized(decl.initialValue);
           for (const name of decl.names) {
             const upper = name.toUpperCase();
-            add(upper, value.kind === "VariableExpression" && this.rootLevels(upper)[0] === "reference_to" ? this.addressOrigin(value) : this.valueOrigin(value, true));
+            add2(upper, value.kind === "VariableExpression" && this.rootLevels(upper)[0] === "reference_to" ? this.addressOrigin(value) : this.valueOrigin(value, true));
           }
         }
       }
@@ -58338,7 +59203,7 @@ var CallAddresses = class {
         if (name === void 0 || stmt.kind === "AssignmentStatement" && this.rootLevels(name)[0] === "reference_to" || stmt.kind === "AssignmentStatement" && this.moves(name, stmt.value)) {
           return;
         }
-        add(name, origin);
+        add2(name, origin);
       }, true);
       for (const [name, origins] of values2) {
         if (!this.holders.has(name) && origins.some((o) => typeof o !== "string") && origins.every((o) => o !== "other")) {
@@ -58509,388 +59374,6 @@ var CallAddresses = class {
 var REFERENCE = "reference_to";
 function escapingAddresses(call) {
   return new CallAddresses(call).escaping();
-}
-
-// dist/semantic/oop-rules.js
-var error3 = (message, span) => ({
-  message,
-  span,
-  severity: "error"
-});
-var warning = (message, span) => ({
-  message,
-  span,
-  severity: "warning"
-});
-function ownMethods(fb) {
-  return fb.methods.filter((m) => m.fromAction !== true && m.fromAccessor !== true);
-}
-var kindOf3 = (member2) => member2.kind === "MethodDeclaration" ? "Method" : "Property";
-function interfacesOf(names, declared3) {
-  const found = /* @__PURE__ */ new Set();
-  const add = (name) => {
-    const iface = declared3.get(name.toUpperCase());
-    if (iface === void 0 || found.has(iface))
-      return;
-    found.add(iface);
-    for (const base of iface.extends ?? [])
-      add(base);
-  };
-  for (const name of names)
-    add(name);
-  return found;
-}
-function interfaceAccessProblems(fb, interfaces) {
-  const problems = [];
-  for (const iface of interfacesOf(fb.implements ?? [], interfaces)) {
-    const names = new Set(iface.methods.map((m) => m.name.toUpperCase()));
-    for (const member2 of ownMethods(fb)) {
-      if (member2.visibility === "PUBLIC")
-        continue;
-      const name = member2.hiddenName ?? member2.name;
-      if (name === "" || !names.has(name.toUpperCase())) {
-        continue;
-      }
-      problems.push(error3(`Method '${member2.name}' of FUNCTION_BLOCK '${fb.name}' is ${member2.visibility}${unspecifiedAccess(member2)}, but INTERFACE '${iface.name}' declares it, whose members are PUBLIC`, member2.sourceSpan));
-    }
-  }
-  return problems;
-}
-var isLifecycle = (member2) => /^FB_((RE)?INIT|EXIT)$/i.test(member2.name);
-function redeclaredMethods(fb, bases) {
-  return ownMethods(fb).flatMap((own) => {
-    const upper = own.name.toUpperCase();
-    for (const block of bases) {
-      const base = ownMethods(block).find((m) => m.name.toUpperCase() === upper);
-      if (base !== void 0)
-        return [{ own, base, from: block.name }];
-    }
-    return [];
-  });
-}
-function missingOverrideProblems(fb, bases) {
-  return redeclaredMethods(fb, bases).filter(({ own, base }) => !own.isOverride && // A FINAL one is not to be replaced at all
-  !base.isFinal && base.visibility !== "PRIVATE" && !isLifecycle(own)).map(({ own, from }) => error3(`Method '${own.name}' of FUNCTION_BLOCK '${fb.name}' replaces the one it inherits from '${from}': IEC 61131-3 requires OVERRIDE`, own.sourceSpan));
-}
-var accessText = (m) => m.internal === true ? "INTERNAL" : m.visibility;
-function overrideAccessProblems(fb, bases, iec3) {
-  const pairs = redeclaredMethods(fb, bases);
-  for (const own of fb.properties) {
-    for (const block of bases) {
-      const base = block.properties.find((p) => p.name.toUpperCase() === own.name.toUpperCase());
-      if (base === void 0)
-        continue;
-      pairs.push({ own, base, from: block.name });
-      break;
-    }
-  }
-  return pairs.flatMap(({ own, base, from }) => {
-    if (own.isOverride !== true)
-      return [];
-    const what = `${kindOf3(own)} '${own.name}' of FUNCTION_BLOCK '${fb.name}'`;
-    if (base.visibility === "PRIVATE") {
-      return [
-        error3(`${what} cannot override the one of '${from}', which is PRIVATE to it`, own.sourceSpan)
-      ];
-    }
-    if (accessText(own) === accessText(base) || isLifecycle(own))
-      return [];
-    const why = own.kind === "MethodDeclaration" ? unspecifiedAccess(own) : "";
-    const message = `${what} is ${accessText(own)}${why}, the one of '${from}' it overrides is ${accessText(base)}: give both the same access specifier`;
-    return [(iec3 ? error3 : warning)(message, own.sourceSpan)];
-  });
-}
-function unspecifiedAccess(method) {
-  return method?.defaultAccess === true && method.visibility === "PROTECTED" ? " (it has no access specifier, which IEC 61131-3 reads as PROTECTED)" : "";
-}
-function memberText(member2) {
-  const kind = member2.kind === "PropertyDeclaration" ? "PROPERTY" : member2.fromAction === true ? "ACTION" : "METHOD";
-  return `${kind} '${member2.name}'`;
-}
-function memberKindClashes(fb, bases, propertyHides) {
-  const problems = [];
-  const members2 = (block) => [
-    ...block.methods.filter((m) => m.fromAccessor !== true),
-    ...block.properties
-  ];
-  const seen = /* @__PURE__ */ new Set();
-  for (const own of members2(fb)) {
-    const upper = own.name.toUpperCase();
-    if (upper === "" || seen.has(upper))
-      continue;
-    const clash = (m) => m.name.toUpperCase() === upper && m.kind !== own.kind;
-    const beside = members2(fb).find(clash);
-    if (beside !== void 0) {
-      seen.add(upper);
-      problems.push(error3(`FUNCTION_BLOCK '${fb.name}' has both ${memberText(own)} and ${memberText(beside)}; rename one of them`, beside.sourceSpan));
-      continue;
-    }
-    for (const base of bases) {
-      const inherited = members2(base).find((m) => clash(m) && m.visibility !== "PRIVATE");
-      if (inherited === void 0)
-        continue;
-      if (inherited.isAbstract === true && !fb.isAbstract)
-        break;
-      const hides = propertyHides && own.kind === "PropertyDeclaration" && inherited.kind === "MethodDeclaration" && inherited.fromAction !== true;
-      problems.push((hides ? warning : error3)(`${memberText(own)} of FUNCTION_BLOCK '${fb.name}' has the name of ${memberText(inherited)} it inherits from '${base.name}'${hides ? ", which it hides" : ""}; rename one of them`, own.sourceSpan));
-      break;
-    }
-  }
-  return problems;
-}
-function inheritedVariableClashes(fb, inherited) {
-  return [...ownMethods(fb), ...fb.properties].flatMap((member2) => {
-    const from = inherited.get(member2.name.toUpperCase());
-    if (from === void 0)
-      return [];
-    const at2 = member2.sourceSpan;
-    const message = `${memberText(member2)} of FUNCTION_BLOCK '${fb.name}' has the name of a variable it inherits from '${from}', which it hides; rename one of them`;
-    return [
-      member2.kind === "PropertyDeclaration" ? error3(message, at2) : warning(message, at2)
-    ];
-  });
-}
-function inheritedMemberClashes(fb, bases) {
-  const inherited = /* @__PURE__ */ new Map();
-  for (const base of bases) {
-    const methods = base.methods.filter((m) => m.fromAccessor !== true);
-    for (const member2 of [...methods, ...base.properties]) {
-      const upper = member2.name.toUpperCase();
-      if (member2.visibility === "PRIVATE" || inherited.has(upper))
-        continue;
-      inherited.set(upper, `${memberText(member2)} it inherits from '${base.name}'`);
-    }
-  }
-  if (inherited.size === 0)
-    return [];
-  return fb.varBlocks.filter((b) => b.blockType !== "VAR_EXTERNAL").flatMap((b) => b.declarations).flatMap((d) => d.names.flatMap((name, i) => {
-    const what = inherited.get(name.toUpperCase());
-    return what === void 0 ? [] : [
-      warning(`'${name}' of FUNCTION_BLOCK '${fb.name}' has the name of ${what}, which it hides; rename one of them`, d.nameSpans?.[i] ?? d.sourceSpan)
-    ];
-  }));
-}
-function abstractMemberProblems(fb) {
-  const problems = [];
-  for (const member2 of [...ownMethods(fb), ...fb.properties]) {
-    if (member2.isAbstract !== true)
-      continue;
-    const what = `${kindOf3(member2)} '${member2.name}' in '${fb.name}'`;
-    const body = member2.kind === "MethodDeclaration" ? member2.body : [...member2.getter ?? [], ...member2.setter ?? []];
-    if (body.length > 0) {
-      problems.push(error3(`${what} is ABSTRACT and has statements: a derived block gives it its body.`, member2.sourceSpan));
-    }
-  }
-  return problems;
-}
-function accessorlessPropertyProblems(fb) {
-  return fb.properties.filter((p) => p.name !== "" && p.getter === void 0 && p.setter === void 0).map((p) => error3(`Property '${p.name}' in FUNCTION_BLOCK '${fb.name}' declares no accessor: declare GET and/or SET`, p.sourceSpan));
-}
-var PROTOTYPE_SECTIONS = [
-  "VAR_INPUT",
-  "VAR_OUTPUT",
-  "VAR_IN_OUT"
-];
-function prototypeProblems(iface) {
-  return iface.methods.flatMap((method) => method.varBlocks.filter((b) => b.declarations.length > 0 && !PROTOTYPE_SECTIONS.includes(b.blockType)).map((b) => error3(`Method '${method.name}' in INTERFACE '${iface.name}' has a ${b.blockType} section: a prototype declares VAR_INPUT, VAR_OUTPUT and VAR_IN_OUT only`, b.sourceSpan)));
-}
-function repeatedInterfaceProblems(owner, interfaces) {
-  const [names, clause, what] = owner.kind === "InterfaceDeclaration" ? [owner.extends, "EXTENDS", `INTERFACE '${owner.name}'`] : [owner.implements, "IMPLEMENTS", `FUNCTION_BLOCK '${owner.name}'`];
-  const seen = /* @__PURE__ */ new Set();
-  const problems = [];
-  for (const name of names ?? []) {
-    const upper = name.toUpperCase();
-    const key = interfaces.get(upper) ?? upper;
-    if (seen.has(key)) {
-      problems.push(warning(`${what} names INTERFACE '${name}' twice in ${clause}; once is enough`, owner.sourceSpan));
-    }
-    seen.add(key);
-  }
-  return problems;
-}
-function isBaseBodyCall(call) {
-  return call.functionName.toUpperCase() === "SUPER" && !call.bareCaret;
-}
-function ilBlocks(loop) {
-  const [select] = loop.body;
-  if (select?.kind !== "CaseStatement" || select.selector.kind !== "VariableExpression" || select.selector.name.toUpperCase() !== STATE_VARIABLE) {
-    return void 0;
-  }
-  const blocks = /* @__PURE__ */ new Map();
-  for (const { labels, statements } of select.cases) {
-    const id = labels[0]?.start;
-    if (id?.kind !== "LiteralExpression")
-      return void 0;
-    const next = [];
-    for (const stmt of statements) {
-      walkAST(stmt, (node) => {
-        if (node.kind !== "AssignmentStatement")
-          return;
-        const { target, value } = node;
-        if (target.kind === "VariableExpression" && target.name.toUpperCase() === STATE_VARIABLE && value.kind === "LiteralExpression") {
-          next.push(Number(value.value));
-        }
-      });
-    }
-    blocks.set(Number(id.value), { statements, next });
-  }
-  return blocks;
-}
-function runsAgain(id, blocks) {
-  const seen = /* @__PURE__ */ new Set();
-  const open = [...blocks.get(id)?.next ?? []];
-  for (let at2 = open.pop(); at2 !== void 0; at2 = open.pop()) {
-    if (at2 === id)
-      return true;
-    if (seen.has(at2))
-      continue;
-    seen.add(at2);
-    open.push(...blocks.get(at2)?.next ?? []);
-  }
-  return false;
-}
-function baseBodyCallProblems(fb) {
-  if (fb.extends === void 0)
-    return [];
-  const problems = [];
-  const members2 = [
-    ...fb.methods.map((m) => [
-      m.fromAction === true ? `ACTION '${m.name}'` : m.fromAccessor === true ? `PROPERTY '${m.name.replace(/^__[GS]ET_/, "").slice(fb.name.length + 1)}'` : `METHOD '${m.name}'`,
-      m.body
-    ]),
-    ...fb.actions.map((a) => [
-      `ACTION '${a.name}'`,
-      a.body
-    ]),
-    ...fb.properties.map((p) => [
-      `PROPERTY '${p.name}'`,
-      [...p.getter ?? [], ...p.setter ?? []]
-    ])
-  ];
-  for (const [where, body] of members2) {
-    for (const stmt of body) {
-      walkAST(stmt, (node) => {
-        if (node.kind !== "FunctionCallExpression")
-          return;
-        if (!isBaseBodyCall(node))
-          return;
-        problems.push(error3(`SUPER() is allowed in the body of FUNCTION_BLOCK '${fb.name}' only, not in its ${where}`, node.sourceSpan));
-      });
-    }
-  }
-  const most = (paths) => {
-    const open = paths.filter((p) => p !== void 0);
-    return open.length === 0 ? void 0 : Math.max(...open);
-  };
-  const run = (stmts, before3) => {
-    let calls = before3;
-    for (const stmt of stmts) {
-      if (calls === void 0)
-        return void 0;
-      calls = step(stmt, calls);
-    }
-    return calls;
-  };
-  const refuseInLoop = (body) => {
-    let found = false;
-    for (const inner2 of body) {
-      walkAST(inner2, (node) => {
-        if (node.kind !== "FunctionCallExpression" || !isBaseBodyCall(node)) {
-          return;
-        }
-        found = true;
-        problems.push(error3(`SUPER() is not allowed in a loop: the base's body runs once in a call of FUNCTION_BLOCK '${fb.name}'`, node.sourceSpan));
-      });
-    }
-    return found;
-  };
-  const runBlocks = (blocks, calls) => {
-    const calling = [...blocks].filter(([, { statements }]) => {
-      let found = false;
-      for (const stmt of statements) {
-        walkAST(stmt, (node) => {
-          found ||= node.kind === "FunctionCallExpression" && isBaseBodyCall(node);
-        });
-      }
-      return found;
-    });
-    if (calling.length === 0)
-      return calls;
-    let looped = false;
-    for (const [id, { statements }] of calling) {
-      if (runsAgain(id, blocks))
-        looped = refuseInLoop(statements) || looped;
-    }
-    if (looped)
-      return calls;
-    const before3 = /* @__PURE__ */ new Map([[0, calls]]);
-    const open = [0];
-    const reported = problems.length;
-    for (let id = open.pop(); id !== void 0; id = open.pop()) {
-      const block = blocks.get(id);
-      if (block === void 0)
-        continue;
-      const after = run(block.statements, before3.get(id));
-      if (after === void 0)
-        continue;
-      for (const next of block.next) {
-        const known = before3.get(next);
-        if (known !== void 0 && known >= after)
-          continue;
-        before3.set(next, after);
-        open.push(next);
-      }
-    }
-    problems.length = reported;
-    for (const [id, { statements }] of calling) {
-      run(statements, before3.get(id) ?? 0);
-    }
-    return before3.get(Math.max(...blocks.keys()));
-  };
-  const step = (stmt, calls) => {
-    switch (stmt.kind) {
-      case "FunctionCallStatement": {
-        const { call } = stmt;
-        if (call.kind !== "FunctionCallExpression" || !isBaseBodyCall(call)) {
-          return calls;
-        }
-        if (calls > 0) {
-          problems.push(error3(`SUPER() is called twice in the body of FUNCTION_BLOCK '${fb.name}'; the base's body runs once in a call`, call.sourceSpan));
-        }
-        return calls + 1;
-      }
-      case "IfStatement": {
-        const s = stmt;
-        return most([
-          run(s.thenStatements, calls),
-          ...s.elsifClauses.map((c) => run(c.statements, calls)),
-          run(s.elseStatements, calls)
-        ]);
-      }
-      case "CaseStatement": {
-        const s = stmt;
-        return most([
-          ...s.cases.map((c) => run(c.statements, calls)),
-          run(s.elseStatements, calls)
-        ]);
-      }
-      case "ForStatement":
-      case "WhileStatement":
-      case "RepeatStatement": {
-        const blocks = stmt.kind === "RepeatStatement" ? ilBlocks(stmt) : void 0;
-        if (blocks !== void 0)
-          return runBlocks(blocks, calls);
-        refuseInLoop(stmt.body);
-        return calls;
-      }
-      case "ReturnStatement":
-        return void 0;
-      default:
-        return calls;
-    }
-  };
-  run(fb.body, 0);
-  return problems;
 }
 
 // dist/semantic/returned-instances.js
@@ -59080,9 +59563,9 @@ var integers = (result, names, optional = []) => ({
   ],
   result
 });
-var KINDS = ["TIME", "DATE", "TOD", "DT"];
+var KINDS2 = ["TIME", "DATE", "TOD", "DT"];
 var RUNTIME_HELPERS = new Map([
-  ...["GT", "GE", "EQ", "LE", "LT", "NE"].flatMap((op) => KINDS.map((kind) => [
+  ...["GT", "GE", "EQ", "LE", "LT", "NE"].flatMap((op) => KINDS2.map((kind) => [
     `${op}_${kind}`,
     two(kind, [kind], "BOOL")
   ])),
@@ -60157,7 +60640,7 @@ function withLoop(loop, outer, stores) {
 }
 function namesSet(ast) {
   const names = /* @__PURE__ */ new Set();
-  const add = (e) => {
+  const add2 = (e) => {
     if (e.kind !== "VariableExpression")
       return;
     names.add(e.name.toUpperCase());
@@ -60167,17 +60650,17 @@ function namesSet(ast) {
   walkAST(ast, (node) => {
     switch (node.kind) {
       case "AssignmentStatement":
-        add(node.target);
+        add2(node.target);
         break;
       case "RefAssignStatement":
-        add(node.target);
-        add(node.source);
+        add2(node.target);
+        add2(node.source);
         break;
       case "Argument":
-        add(node.value);
+        add2(node.value);
         break;
       case "RefExpression":
-        add(node.operand);
+        add2(node.operand);
         break;
       case "ForStatement":
         names.add(node.controlVariable.toUpperCase());
@@ -60775,28 +61258,28 @@ var CallReadTracer = class {
   /** What each code of an instance of the unit's `fb` reads, by its key (CODE_KEYS). */
   blockReads(fb) {
     const out = /* @__PURE__ */ new Map();
-    const add = (key, run) => {
+    const add2 = (key, run) => {
       if (out.has(key))
         return;
       const start = this.newUnit();
       run(start);
       out.set(key, this.reached(start));
     };
-    add(CODE_KEYS.body, (u) => this.runBody(u, fb));
-    add(CODE_KEYS.start, (u) => this.runFbInits(u, { name: fb.name.toUpperCase(), refs: [] }));
+    add2(CODE_KEYS.body, (u) => this.runBody(u, fb));
+    add2(CODE_KEYS.start, (u) => this.runFbInits(u, { name: fb.name.toUpperCase(), refs: [] }));
     for (const owner of this.chain(fb)) {
       for (const m of owner.methods) {
-        add(m.name.toUpperCase(), (u) => this.runMethod(u, owner, m, fb));
+        add2(m.name.toUpperCase(), (u) => this.runMethod(u, owner, m, fb));
       }
       for (const p of owner.properties) {
-        add(CODE_KEYS.get(p.name), (u) => this.runProperty(u, fb, p.name, false));
-        add(CODE_KEYS.set(p.name), (u) => this.runProperty(u, fb, p.name, true));
+        add2(CODE_KEYS.get(p.name), (u) => this.runProperty(u, fb, p.name, false));
+        add2(CODE_KEYS.set(p.name), (u) => this.runProperty(u, fb, p.name, true));
       }
     }
     const base = this.libraryBase(fb);
     if (base !== void 0) {
       for (const key of this.library?.blockKeys(base) ?? []) {
-        add(key, (u) => this.runLibraryBlock(u, base, key));
+        add2(key, (u) => this.runLibraryBlock(u, base, key));
       }
     }
     return out;
@@ -62013,7 +62496,7 @@ var CallReadTracer = class {
   mayBeSet(upper) {
     if (this.settable === void 0) {
       const settable = /* @__PURE__ */ new Set();
-      const add = (e) => {
+      const add2 = (e) => {
         if (e.kind !== "VariableExpression")
           return;
         if (isEnumLiteralReference(e, this.enumMembers))
@@ -62025,14 +62508,14 @@ var CallReadTracer = class {
       for (const root2 of this.creationCode) {
         walkAST(root2, (node) => {
           if (node.kind === "AssignmentStatement") {
-            add(node.target);
+            add2(node.target);
           } else if (node.kind === "RefAssignStatement") {
-            add(node.target);
-            add(node.source);
+            add2(node.target);
+            add2(node.source);
           } else if (node.kind === "Argument") {
-            add(node.value);
+            add2(node.value);
           } else if (node.kind === "RefExpression") {
-            add(node.operand);
+            add2(node.operand);
           }
         });
       }
@@ -63163,7 +63646,7 @@ function symbolTableCodeReads(symbolTables) {
 function creationFbInitReads(ast, ref, initial, isFbInitGlobal, library, libraryType = () => void 0) {
   const fbs = fbIndex(ast);
   const found = [];
-  const add = (name) => {
+  const add2 = (name) => {
     if (!found.some((f) => f.toUpperCase() === name.toUpperCase())) {
       found.push(name);
     }
@@ -63186,7 +63669,7 @@ function creationFbInitReads(ast, ref, initial, isFbInitGlobal, library, library
         const v = n;
         const upper = v.name.toUpperCase();
         if (!addressed.has(v) && !locals.has(upper) && isFbInitGlobal(upper)) {
-          add(v.name);
+          add2(v.name);
         }
       }
     });
@@ -63205,7 +63688,7 @@ function creationFbInitReads(ast, ref, initial, isFbInitGlobal, library, library
     const chain = fbChain(fbs, upper);
     const libraryPart = chain.length > 0 ? chain[0].extends !== void 0 ? library(chain[0].extends.toUpperCase()) : void 0 : library(upper);
     for (const r of libraryPart?.reads ?? [])
-      add(r);
+      add2(r);
     const locals = /* @__PURE__ */ new Set([
       ...libraryPart?.names ?? [],
       ...chain.flatMap((fb) => fb.varBlocks.flatMap((b) => b.declarations.flatMap((d) => d.names.map((n) => n.toUpperCase()))))
@@ -67655,7 +68138,7 @@ var TypeChecker = class _TypeChecker {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(step.name) || this.elementaryTypes[canonicalElementaryName(owner)] !== void 0) {
         return;
       }
-      this.refuseHiddenProperty(owner, step.name, expr, void 0);
+      this.refuseHiddenProperty(owner, step.name, expr, void 0, step === steps[steps.length - 1]);
       this.refuseMissingAccessor(owner, step.name, expr, step === steps[steps.length - 1]);
       const field = resolveFieldDeclaration(owner, step.name, this.ast);
       if (field !== void 0)
@@ -68734,26 +69217,29 @@ var TypeChecker = class _TypeChecker {
    * reaches every property of the project's own blocks, a library block's
    * PUBLIC ones only.
    */
-  refuseHiddenProperty(typeName2, member2, expr, context) {
+  refuseHiddenProperty(typeName2, member2, expr, context, isLast, initializer = false) {
     const upper = member2.toUpperCase();
+    const accessors = this.accessorsRun(typeName2, member2, expr, isLast, initializer);
     const seenNames = /* @__PURE__ */ new Set();
     const seenLibraries = /* @__PURE__ */ new Set();
     let current = typeName2.toUpperCase();
     let librarySymbol;
+    let nearest;
+    const providers = /* @__PURE__ */ new Map();
     for (; ; ) {
       if (librarySymbol !== void 0) {
         if (seenLibraries.has(librarySymbol))
-          return;
+          break;
         seenLibraries.add(librarySymbol);
         if (librarySymbol.libraryName === void 0)
-          return;
+          break;
       } else if (current === void 0 || seenNames.has(current)) {
-        return;
+        break;
       } else {
         seenNames.add(current);
       }
       let fb;
-      const library = librarySymbol !== void 0;
+      const library = librarySymbol?.libraryName;
       if (librarySymbol !== void 0) {
         fb = librarySymbol.declaration;
       } else {
@@ -68763,38 +69249,97 @@ var TypeChecker = class _TypeChecker {
         } else {
           const lib = this.symbolTables.lookupFunctionBlock(current);
           if (lib?.libraryName === void 0)
-            return;
+            break;
           librarySymbol = lib;
           continue;
         }
       }
       const prop = declarationNamed(fb.properties, upper);
       if (prop !== void 0) {
-        const internal = internalToOtherLibrary(this.ast, fb, prop, expr.sourceSpan.file);
-        if (prop.visibility === "PUBLIC" && internal === void 0)
-          return;
-        if (this.testBody && !library)
-          return;
-        const owner = fb.name.toUpperCase();
-        const inside = !this.testBody && internal === void 0 && context !== void 0 && (prop.visibility === "PRIVATE" ? context.toUpperCase() === owner : this.fbLineage(context).has(owner));
-        if (inside)
-          return;
-        const span = expr.sourceSpan;
-        const key = `${span.file ?? ""}:${span.startLine}:${span.startCol}:property:${upper}`;
-        if (this.unknownMemberReported.has(key))
-          return;
-        this.unknownMemberReported.add(key);
-        this.addError(internal ?? (this.testBody ? `Cannot access ${prop.visibility} property '${member2}' of library FUNCTION_BLOCK '${fb.name}' from a test; a test reaches only the PUBLIC properties of a library block` : prop.visibility === "PRIVATE" ? `Cannot access PRIVATE property '${member2}' of '${fb.name}' from outside '${fb.name}'.` : `Cannot access PROTECTED property '${member2}' of '${fb.name}' from '${context ?? "PROGRAM"}'.`), span.startLine, span.startCol, span.file);
-        return;
+        if (nearest !== void 0 && prop.visibility === "PRIVATE")
+          break;
+        const level = { fb, prop, library };
+        nearest ??= level;
+        for (const accessor of accessors) {
+          if (prop[accessor] !== void 0 && !providers.has(accessor)) {
+            providers.set(accessor, level);
+          }
+        }
+        if (accessors.every((a) => providers.has(a)))
+          break;
       }
       if (librarySymbol !== void 0) {
         if (ownLibraryVariable(librarySymbol, upper) !== void 0)
-          return;
+          break;
         librarySymbol = this.symbolTables.lookupFunctionBlockBase(librarySymbol);
         continue;
       }
+      const hides = fb.varBlocks.some((b) => b.blockType !== "VAR_TEMP" && b.declarations.some((d) => d.names.some((n) => n.toUpperCase() === upper)));
+      if (hides)
+        break;
       current = fb.extends?.toUpperCase();
     }
+    if (nearest === void 0)
+      return;
+    const fallback = nearest;
+    for (const accessor of accessors) {
+      const level = providers.get(accessor) ?? fallback;
+      if (this.refuseHiddenAccessor(level, accessor, member2, expr, context)) {
+        return;
+      }
+    }
+  }
+  /** Refuse one accessor of a PROPERTY of `fb` that `context` does not reach; whether it was refused. */
+  refuseHiddenAccessor({ fb, prop, library }, accessor, member2, expr, context) {
+    const access = accessorAccess(prop, accessor);
+    const { visibility } = access;
+    const own = accessor === "getter" ? prop.getterAccess : prop.setterAccess;
+    const name = accessor === "getter" ? "GET" : "SET";
+    const what = own !== void 0 ? `${name} of property` : "property";
+    const internal = internalToOtherLibrary(this.ast, fb, {
+      kind: prop.kind,
+      name: prop.name,
+      ...own !== void 0 ? { accessor: name } : {},
+      ...access.internal === true ? { internal: true } : {}
+    }, expr.sourceSpan.file, this.symbolTables.internalAccess, library);
+    if (visibility === "PUBLIC" && internal === void 0)
+      return false;
+    if (this.testBody && library === void 0)
+      return false;
+    const owner = fb.name.toUpperCase();
+    const inside = !this.testBody && internal === void 0 && context !== void 0 && (visibility === "PRIVATE" ? context.toUpperCase() === owner : this.fbLineage(context).has(owner));
+    if (inside)
+      return false;
+    const span = expr.sourceSpan;
+    const key = `${span.file ?? ""}:${span.startLine}:${span.startCol}:property:${member2.toUpperCase()}`;
+    if (this.unknownMemberReported.has(key))
+      return true;
+    this.unknownMemberReported.add(key);
+    if (internal?.severity === "warning") {
+      this.addWarning(internal.message, span.startLine, span.startCol, span.file);
+      return false;
+    }
+    this.addError(internal?.message ?? (this.testBody ? `Cannot access ${visibility} ${what} '${member2}' of library FUNCTION_BLOCK '${fb.name}' from a test; a test reaches only the PUBLIC properties of a library block` : visibility === "PRIVATE" ? `Cannot access PRIVATE ${what} '${member2}' of '${fb.name}' from outside '${fb.name}'.` : `Cannot access PROTECTED ${what} '${member2}' of '${fb.name}' from '${context ?? "PROGRAM"}'.`), span.startLine, span.startCol, span.file);
+    return true;
+  }
+  /** Whether the access path `expr` ends at its member `upper`, the step `index` when given. */
+  endsAt(expr, upper, index) {
+    const path = expr;
+    const steps = path.accessChain ?? (path.kind === "VariableExpression" ? path.fieldAccess.map((name) => ({ kind: "field", name })) : []);
+    const last2 = steps[steps.length - 1];
+    return index !== void 0 ? index === steps.length - 1 : last2 === void 0 || last2.kind === "field" && last2.name.toUpperCase() === upper;
+  }
+  /** The accessors of PROPERTY `member` that `expr` runs, as in `refuseMissingAccessor`. */
+  accessorsRun(typeName2, member2, expr, isLast, initializer) {
+    const path = expr;
+    if (!initializer && !this.writeTargets.has(path))
+      return ["getter"];
+    if (!isLast) {
+      return this.selectsBitOf(path, member2) ? ["getter", "setter"] : ["getter"];
+    }
+    const type2 = this.fbPropertyDeclaration(typeName2, member2)?.type;
+    const reference = type2 !== void 0 && (this.referenceShapeOfType(type2)?.chain[0] === "reference_to" || this.isReferenceToAlias(type2));
+    return reference && !this.rebindTargets.has(path) ? ["getter"] : ["setter"];
   }
   /** Default `VAR` members of source blocks are external under the TwinCAT/default flavour. */
   defaultVarExternalAccess() {
@@ -68835,7 +69380,7 @@ var TypeChecker = class _TypeChecker {
     const owner = this.internalMemberOwner(this.aliasBase(typeName2), member2);
     if (owner === void 0) {
       const base = this.aliasBase(typeName2);
-      this.refuseHiddenProperty(base, member2, expr, context);
+      this.refuseHiddenProperty(base, member2, expr, context, initializer || this.endsAt(expr, upper, step?.index), initializer);
       return true;
     }
     const write = initializer || this.writeTargets.has(expr) && (step === void 0 || !this.leavesThroughAddress(expr, step.index, step.scope));
@@ -68929,10 +69474,10 @@ var TypeChecker = class _TypeChecker {
     }
     this.reportMissingAccessor(typeName2, prop.name, expr, rebinds ? "SET" : "GET");
   }
-  /** Whether the last step of `expr` is a bit of `member`, the step before it. */
+  /** Whether the last step of `expr` is a bit of `member`, the step (or bare name) before it. */
   selectsBitOf(expr, member2) {
     const steps = expr.accessChain ?? (expr.kind === "VariableExpression" ? expr.fieldAccess.map((name) => ({ kind: "field", name })) : []);
-    const [before3, last2] = steps.slice(-2);
+    const [before3, last2] = steps.length === 1 && expr.kind === "VariableExpression" ? [{ kind: "field", name: expr.name }, steps[0]] : steps.slice(-2);
     return last2?.kind === "field" && (/^\d+$/.test(last2.name) || expr.namedBitIndex === true) && before3?.kind === "field" && before3.name.toUpperCase() === member2.toUpperCase();
   }
   reportMissingAccessor(typeName2, member2, expr, accessor) {
@@ -69019,22 +69564,24 @@ var TypeChecker = class _TypeChecker {
    * the block itself or the body's scope declares is no such property).
    */
   refuseInheritedPrivateProperty(expr, scope) {
-    if (expr.namesType === true || expr.enumType !== void 0 || expr.enumValueOfTarget === true || this.currentFBName === void 0 || expr.fieldAccess.length > 0 || (expr.accessChain?.length ?? 0) > 0) {
+    if (expr.namesType === true || expr.typedLiteral === true || expr.enumType !== void 0 || expr.enumValueOfTarget === true || this.currentFBName === void 0 || // The value of the accessor being checked
+    expr.name.toUpperCase() === this.currentPropertyName) {
       return;
     }
     const upper = expr.name.toUpperCase();
     const own = blockNamed(this.ast, this.currentFBName?.toUpperCase());
     if (own?.extends === void 0)
       return;
-    if (declarationNamed(own.properties, upper) !== void 0)
-      return;
     const local = this.headSymbol(expr, scope);
+    if (this.enumQualifying(expr, local) !== void 0 && !this.ownPropertyHasMember(expr.name, expr.fieldAccess[0]) || scope.lookup(expr.name)?.kind === "program" && expr.fieldAccess.length > 0) {
+      return;
+    }
     if (local !== void 0 && local.kind !== "functionBlock") {
       const declaredHere = own.varBlocks.some((b) => b.declarations.some((d) => d.names.some((n) => n.toUpperCase() === upper)));
       if (declaredHere || scope.lookupLocal(expr.name) !== void 0)
         return;
     }
-    this.refuseHiddenProperty(own.extends, expr.name, expr, this.currentFBName);
+    this.refuseHiddenProperty(declarationNamed(own.properties, upper) !== void 0 ? own.name : own.extends, expr.name, expr, this.currentFBName, expr.fieldAccess.length === 0 && (expr.accessChain?.length ?? 0) === 0);
   }
   /** `THIS.x` / `SUPER.x` in a block: x may be a base's PRIVATE variable. */
   refuseSelfMember(expr, scope) {
@@ -70287,7 +70834,7 @@ var TypeChecker = class _TypeChecker {
   }
   /** The array levels of a call with no ARRAY result of its own (see arrayCallResult); undefined when not known. */
   scalarCallLevels(call, scope) {
-    const result = call.kind === "MethodCallExpression" ? this.methodCallReturnType(call, scope) : call.functionName.includes(".") ? this.dottedMethodAnywhere(call.functionName, scope)?.returnType : void 0;
+    const result = call.kind === "MethodCallExpression" ? this.methodCallReturnType(call, scope) : call.functionName.includes(".") ? this.valueTypeOf(this.dottedMethodAnywhere(call.functionName, scope)) : void 0;
     if (result !== void 0)
       return this.arrayLevels(result);
     if (call.kind === "MethodCallExpression")
@@ -78480,8 +79027,9 @@ var TypeChecker = class _TypeChecker {
     }
     const overload = this.libraryOverload(expr);
     if (overload) {
-      if (overload.returnType === void 0)
-        return void 0;
+      if (overload.returnType === void 0) {
+        return this.functionValueOutput(expr, overload);
+      }
       const result = this.libraryStructResult(overload.returnType);
       expr.resolvedType = result;
       return result;
@@ -78517,8 +79065,9 @@ var TypeChecker = class _TypeChecker {
           return real;
         }
       }
-      if (funcSymbol.returnType === void 0)
-        return void 0;
+      if (funcSymbol.returnType === void 0) {
+        return this.functionValueOutput(expr, funcSymbol);
+      }
       let returnType = this.libraryStructResult(funcSymbol.returnType);
       if (returnType && isGenericGroupType(returnType) && this.stdRegistry) {
         const desc = this.unboundStdFunctionCalls.has(expr) ? void 0 : this.stdRegistry.lookup(nameUpper);
@@ -78855,11 +79404,11 @@ var TypeChecker = class _TypeChecker {
         if (call.instance !== void 0)
           return void 0;
         if (call.functionName.includes(".")) {
-          return this.dottedMethodAnywhere(call.functionName, scope)?.returnType;
+          return this.valueTypeOf(this.dottedMethodAnywhere(call.functionName, scope));
         }
-        return this.ownMethod(call.functionName)?.returnType ?? this.symbolTables.lookupFunction(call.functionName)?.declaration.returnType ?? this.findUserFunction(call.functionName)?.returnType;
+        return this.valueTypeOf(this.ownMethod(call.functionName)) ?? this.functionResultType(call.functionName);
       case "MethodCallExpression":
-        return this.calledMethods.get(call)?.returnType;
+        return this.valueTypeOf(this.calledMethods.get(call));
       case "CallResultAccessExpression": {
         const type2 = call.resolvedType;
         if (type2 === void 0)
@@ -79663,9 +80212,7 @@ var TypeChecker = class _TypeChecker {
     if (!declaring)
       return;
     if (method.visibility === "PUBLIC") {
-      const refusal = internalToOtherLibrary(this.ast, declaring, method, span.file);
-      if (refusal !== void 0)
-        error6(refusal, span);
+      this.reportInternal(internalToOtherLibrary(this.ast, declaring, method, span.file, this.symbolTables.internalAccess), span, error6);
       return;
     }
     if (this.currentFBName?.toUpperCase() === declaring.name.toUpperCase()) {
@@ -79677,6 +80224,19 @@ var TypeChecker = class _TypeChecker {
       return;
     }
     error6(method.visibility === "PRIVATE" ? `Cannot call PRIVATE method '${method.name}' of '${declaring.name}' from outside '${declaring.name}'.` : `Cannot call PROTECTED method '${method.name}' of '${declaring.name}' from '${this.currentFBName ?? "PROGRAM"}'${unspecifiedAccess(method)}.`, span);
+  }
+  /** Tell of a use of another library's INTERNAL method, a warning once per place. */
+  reportInternal(refusal, span, error6) {
+    if (refusal === void 0)
+      return;
+    if (refusal.severity === "error") {
+      error6(refusal.message, span);
+      return;
+    }
+    if (!firstTold(this.symbolTables.internalAccess, refusal.message, span)) {
+      return;
+    }
+    this.addWarning(refusal.message, span.startLine, span.startCol, span.file);
   }
   /**
    * A PRIVATE or PROTECTED method of a library block on the chain of
@@ -79699,8 +80259,10 @@ var TypeChecker = class _TypeChecker {
         const library = librarySymbol;
         const method = library.libraryMethods?.()?.find((m) => m.name.toUpperCase() === methodUpper);
         if (method !== void 0) {
-          if (method.visibility === "PUBLIC")
+          if (method.visibility === "PUBLIC") {
+            this.reportInternal(internalToOtherLibrary(this.ast, library, method, span.file, this.symbolTables.internalAccess, library.libraryName), span, error6);
             return;
+          }
           const owner = library.name;
           const ownerUpper = owner.toUpperCase();
           const self2 = this.currentFBName?.toUpperCase();
@@ -80546,6 +81108,23 @@ var TypeChecker = class _TypeChecker {
       }
     }
     return void 0;
+  }
+  /** The type of the first VAR_OUTPUT of a FUNCTION without a result, where its call may have it as value. */
+  functionFirstOutput(fn) {
+    if (this.strict || !hasFeature(this.features, FEATURES.void_call_results)) {
+      return void 0;
+    }
+    const type2 = fn.declaration.returnType === void 0 ? this.functionSymbolResult(fn) : void 0;
+    return type2 && this.resolveNamedType(type2.name);
+  }
+  /** The type of a call of a FUNCTION without a result used as a value. */
+  functionValueOutput(expr, fn) {
+    if (this.statementCalls.has(expr))
+      return void 0;
+    const type2 = this.functionFirstOutput(fn);
+    if (type2 !== void 0)
+      expr.resolvedType = type2;
+    return type2;
   }
   /** The declared return type of a method, or its first VAR_OUTPUT in the default flavour. */
   methodReturnType(method) {
@@ -82931,6 +83510,11 @@ var TypeChecker = class _TypeChecker {
         }
         if (!decl.initialValue)
           continue;
+        walkAST(decl.initialValue, (node) => {
+          if (node.kind === "FunctionCallExpression") {
+            this.refuseValuelessMethodCall(node, scope);
+          }
+        });
         if (this.refuseAnyInputInitializer(decl))
           continue;
         if (this.isReferenceToAlias(decl.type) && this.refuseInterfaceReference(decl.type, decl.initialValue, scope)) {
@@ -83479,11 +84063,11 @@ var TypeChecker = class _TypeChecker {
             };
             let kind;
             if (value.functionName.includes(".")) {
-              kind = shapeKindOf(this.dottedMethodAnywhere(value.functionName, scope)?.returnType);
+              kind = shapeKindOf(this.valueTypeOf(this.dottedMethodAnywhere(value.functionName, scope)));
             } else if (value.functionName.toUpperCase() === "ADR" && this.findUserFunction("ADR") === void 0) {
               kind = "pointer_to";
             } else {
-              kind = shapeKindOf(this.ownMethod(value.functionName)?.returnType ?? this.findUserFunction(value.functionName)?.returnType ?? this.symbolTables.lookupFunction(value.functionName)?.declaration.returnType);
+              kind = shapeKindOf(this.valueTypeOf(this.ownMethod(value.functionName)) ?? this.functionResultType(value.functionName));
             }
             bad = kind !== "pointer_to";
           } else if (value.kind === "MethodCallExpression") {
@@ -83493,8 +84077,9 @@ var TypeChecker = class _TypeChecker {
             if (owner !== void 0) {
               const found = this.lookupChainMethod(owner, value.methodName);
               const method = typeof found === "object" ? found : found === void 0 ? this.libraryChainMethod(owner, value.methodName) : void 0;
-              if (method?.returnType !== void 0) {
-                let shape3 = this.referenceShapeOfType(method.returnType);
+              const result = this.valueTypeOf(method);
+              if (result !== void 0) {
+                let shape3 = this.referenceShapeOfType(result);
                 if (shape3 !== void 0 && shape3.chain.length === 0) {
                   shape3 = this.aliasExpandedShape(shape3);
                 }
@@ -84747,7 +85332,7 @@ var TypeChecker = class _TypeChecker {
       if (e.instance !== void 0 || e.functionName.includes(".")) {
         return void 0;
       }
-      const declared3 = this.findUserFunction(e.functionName)?.returnType ?? this.symbolTables.lookupFunction(e.functionName)?.declaration?.returnType;
+      const declared3 = this.functionResultType(e.functionName);
       return declared3 !== void 0 && (declared3.referenceKind ?? "none") === "none" && declared3.arrayDimensions === void 0 ? declared3.name : void 0;
     }
     if (e.kind !== "VariableExpression")
@@ -88822,7 +89407,7 @@ var TypeChecker = class _TypeChecker {
       return true;
     if (bare2.kind !== "FunctionCallExpression")
       return false;
-    const result = this.findUserFunction(bare2.functionName)?.returnType;
+    const result = this.valueTypeOf(this.findUserFunction(bare2.functionName));
     if (result === void 0 || result.arrayDimensions !== void 0 || (result.referenceKind ?? "none") !== "none" || this.isPointerAlias(result)) {
       return false;
     }
@@ -92767,10 +93352,10 @@ var TypeChecker = class _TypeChecker {
     let result;
     if (value.kind === "FunctionCallExpression") {
       if (value.functionName.includes(".")) {
-        result = this.dottedMethodAnywhere(value.functionName, scope)?.returnType;
+        result = this.valueTypeOf(this.dottedMethodAnywhere(value.functionName, scope));
       } else {
         const sym = scope.lookup(value.functionName);
-        result = this.passedArray(value, scope) ?? (sym?.kind === "function" ? sym.declaration.returnType : void 0);
+        result = this.passedArray(value, scope) ?? (sym?.kind === "function" ? this.functionSymbolResult(sym) : void 0);
       }
     } else if (value.kind === "MethodCallExpression") {
       result = this.methodCallReturnType(value, scope);
@@ -92786,14 +93371,14 @@ var TypeChecker = class _TypeChecker {
   methodCallReturnType(value, scope) {
     const known = this.calledMethods.get(value);
     if (known !== void 0)
-      return known.returnType;
+      return this.valueTypeOf(known);
     let object = value.object;
     while (object.kind === "ParenthesizedExpression")
       object = object.expression;
     if (object.kind !== "VariableExpression" || object.fieldAccess.length > 0 || object.subscripts.length > 0 || object.isDereference) {
       return void 0;
     }
-    return this.dottedMethodAnywhere(`${object.name}.${value.methodName}`, scope)?.returnType;
+    return this.valueTypeOf(this.dottedMethodAnywhere(`${object.name}.${value.methodName}`, scope));
   }
   /**
    * An ARRAY `result` of a FUNCTION, METHOD or PROPERTY, or a member of one,
@@ -95314,10 +95899,10 @@ var TypeChecker = class _TypeChecker {
         return void 0;
       const [head2 = "", name = "", ...rest] = v.functionName.split(".");
       if (name === "")
-        return this.ownMethod(head2)?.returnType;
+        return this.valueTypeOf(this.ownMethod(head2));
       const sym = rest.length === 0 ? scope.lookup(head2) : void 0;
       const owner = sym?.kind === "variable" ? sym.declaration?.type?.name : void 0;
-      return this.callResultType(v, scope) ?? (owner === void 0 ? void 0 : this.interfaceMethodNamed(owner, name)?.returnType);
+      return this.callResultType(v, scope) ?? (owner === void 0 ? void 0 : this.valueTypeOf(this.interfaceMethodNamed(owner, name)));
     }
     if (v.kind !== "VariableExpression")
       return void 0;
@@ -96342,7 +96927,8 @@ var TypeChecker = class _TypeChecker {
     if (expr.kind === "FunctionCallExpression") {
       const fn = this.findUserFunction(expr.functionName);
       if (fn !== void 0) {
-        const shape3 = fn.returnType && this.referenceShapeOfType(fn.returnType);
+        const result = this.valueTypeOf(fn);
+        const shape3 = result && this.referenceShapeOfType(result);
         if (shape3 !== void 0) {
           return shape3.chain.length === 0 ? this.aliasExpandedShape(shape3) : shape3;
         }
@@ -96355,7 +96941,7 @@ var TypeChecker = class _TypeChecker {
       }
       if (fn !== void 0)
         return void 0;
-      const ret = this.symbolTables.lookupFunction(expr.functionName)?.declaration.returnType;
+      const ret = this.functionResultType(expr.functionName);
       if (ret !== void 0) {
         const shape3 = this.referenceShapeOfType(ret);
         if (shape3 !== void 0) {
@@ -98190,6 +98776,10 @@ var TypeChecker = class _TypeChecker {
     const fn = this.libraryOverload(expr) ?? this.symbolTables.lookupFunction(expr.functionName);
     if (fn === void 0 || fn.declaration.returnType !== void 0)
       return;
+    if (this.functionFirstOutput(fn) !== void 0) {
+      expr.firstOutputResult = true;
+      return;
+    }
     this.addError(`FUNCTION '${fn.name}' returns no value: call it as a statement`, expr.sourceSpan.startLine, expr.sourceSpan.startCol, expr.sourceSpan.file);
   }
   /** PROGRAM body calls used as a value or condition (no result). */
@@ -102583,6 +103173,7 @@ var TypeChecker = class _TypeChecker {
   /**
    * Whether `X_TO_Y`, X a duration, a date, a string or a character, or `TO_Y`,
    * Y a duration or a date, is given a POINTER TO or REF_TO; reported once.
+   * With pointer_time_conversions, `TO_Y` converts a POINTER TO's address.
    */
   refusePointerConversion(expr, scope) {
     const name = expr.functionName.toUpperCase();
@@ -102598,10 +103189,21 @@ var TypeChecker = class _TypeChecker {
     const got = this.pointerValueText(arg.value, scope);
     if (got === void 0)
       return false;
+    const converted = from === void 0 && got.startsWith("POINTER TO ");
+    if (converted && hasFeature(this.features, FEATURES.pointer_time_conversions)) {
+      if (!this.refusedPointerConversions.has(expr)) {
+        this.refusedPointerConversions.add(expr);
+        const { startLine, startCol, file } = arg.value.sourceSpan;
+        this.addWarning(`'${name}' converts the address itself, got ${got}: write '^' after the pointer to convert what it points to, or write ${name}(TO_LWORD(...)) if the address is meant`, startLine, startCol, file);
+      }
+      return false;
+    }
     if (!this.refusedPointerConversions.has(expr)) {
       this.refusedPointerConversions.add(expr);
       const { startLine, startCol, file } = arg.value.sourceSpan;
       this.addError(from === void 0 ? `'${name}' cannot convert an address, got ${got}: write '^' after the pointer to convert what it points to` : `Argument 'IN' of '${name}' expects ${from}, got ${got}`, startLine, startCol, file);
+      if (converted)
+        this.hint(FEATURES.pointer_time_conversions);
     }
     return true;
   }
@@ -103355,7 +103957,26 @@ var TypeChecker = class _TypeChecker {
   }
   /** The declared result of the user or library FUNCTION `name`. */
   functionResultType(name) {
-    return this.findUserFunction(name)?.returnType ?? this.symbolTables.lookupFunction(name)?.declaration?.returnType;
+    const own = this.valueTypeOf(this.findUserFunction(name));
+    if (own !== void 0)
+      return own;
+    const symbol = this.symbolTables.lookupFunction(name);
+    return symbol && this.functionSymbolResult(symbol);
+  }
+  /** The type of a call's value: the routine's result, else its first VAR_OUTPUT where that is the value. */
+  valueTypeOf(routine) {
+    if (routine === void 0 || routine.returnType !== void 0) {
+      return routine?.returnType;
+    }
+    return !this.strict && hasFeature(this.features, FEATURES.void_call_results) ? this.methodFirstOutput(routine)?.type : void 0;
+  }
+  /** `valueTypeOf` of a FUNCTION's symbol: a library's has its outputs as parameters only. */
+  functionSymbolResult(fn) {
+    const type2 = this.valueTypeOf(fn.declaration);
+    if (type2 !== void 0 || fn.declaration.returnType !== void 0) {
+      return type2;
+    }
+    return !this.strict && hasFeature(this.features, FEATURES.void_call_results) ? fn.parameters.find((p) => p.isOutput)?.declaration.type : void 0;
   }
   /** A call's declared result type (FUNCTION or METHOD, user, library or an INTERFACE's). */
   declaredCallResult(call, scope) {
@@ -104279,7 +104900,7 @@ function typeShadowingMemberNames(ast, library) {
   const userTypes = new Set([...userDefinedTypeNames(ast)].map(declared3));
   const result = /* @__PURE__ */ new Set();
   const scopes = [];
-  const add = (scope, blocks) => {
+  const add2 = (scope, blocks) => {
     for (const block of blocks) {
       for (const decl of block.declarations)
         addDecl(scope, decl);
@@ -104296,9 +104917,9 @@ function typeShadowingMemberNames(ast, library) {
   const typeNameOf = (type2) => declared3(type2.arrayDimensions !== void 0 && type2.elementTypeName !== void 0 ? type2.elementTypeName : type2.name);
   const withMethods = (blocks, methods, extraTypes) => {
     const scope = [];
-    add(scope, blocks);
+    add2(scope, blocks);
     for (const m of methods) {
-      add(scope, m.varBlocks);
+      add2(scope, m.varBlocks);
       if (m.returnType)
         scope.push({ type: typeNameOf(m.returnType) });
     }
@@ -104449,7 +105070,7 @@ function renameMethodsHidingTypes(ast, isUserDefinedType, libraryBlock, renamedM
   const declaredName = declaredTypeNamesOf(ast);
   const methodsOf = (owner) => {
     const out = /* @__PURE__ */ new Map();
-    const add = (methods, isForeign) => {
+    const add2 = (methods, isForeign) => {
       for (const m of methods) {
         const upper = m.name.toUpperCase();
         out.set(upper, isForeign || out.get(upper) === true);
@@ -104467,14 +105088,14 @@ function renameMethodsHidingTypes(ast, isUserDefinedType, libraryBlock, renamedM
       seen.add(key);
       const own = at2.library === void 0 ? named2.get(upper) : void 0;
       if (own !== void 0) {
-        add(own.methods, libraryOf(own) !== libraryOf(owner));
+        add2(own.methods, libraryOf(own) !== libraryOf(owner));
         for (const name of [own.extends ?? [], own.implements ?? []].flat()) {
           pending.push({ name });
         }
         continue;
       }
       const block = libraryBlock(upper, at2.library);
-      add(block?.methods ?? [], true);
+      add2(block?.methods ?? [], true);
       if (block?.extends !== void 0) {
         pending.push({ name: block.extends, library: block.baseLibrary });
       }
@@ -105187,6 +105808,13 @@ function isUnionMemberAccess(expr) {
 }
 
 // dist/semantic/syntax-feature-checks.js
+var DECLARED_ACCESS = /* @__PURE__ */ new Map([
+  ["ProgramDeclaration", "a PROGRAM"],
+  ["FunctionDeclaration", "a FUNCTION"],
+  ["FunctionBlockDeclaration", "a FUNCTION_BLOCK"],
+  ["InterfaceDeclaration", "an INTERFACE"],
+  ["TypeDeclaration", "a TYPE"]
+]);
 function omittedArgMatches(node) {
   const marked = node;
   const omitted2 = marked.omittedInitArguments ?? marked.omittedArguments;
@@ -105347,6 +105975,9 @@ var SYNTAX_FEATURE_CHECKS = [
   {
     feature: FEATURES.empty_init_parens,
     match: (node) => {
+      if (node.kind === "StructInitializerExpression" && node.emptyParens === true) {
+        return { construct: "Empty init parentheses", span: node.sourceSpan };
+      }
       if (node.kind !== "VarDeclaration")
         return void 0;
       const decl = node;
@@ -105400,6 +106031,33 @@ var SYNTAX_FEATURE_CHECKS = [
         construct: "TO endVar := endValue",
         span: stmt.sourceSpan
       };
+    }
+  },
+  {
+    feature: FEATURES.pou_access_specifiers,
+    match: (node) => {
+      const access = DECLARED_ACCESS.has(node.kind) ? node.access : void 0;
+      return access === void 0 || access.specifier === "INTERNAL" ? void 0 : {
+        construct: `${access.specifier} of ${DECLARED_ACCESS.get(node.kind)}`,
+        span: access.span
+      };
+    }
+  },
+  {
+    feature: FEATURES.accessor_access_specifiers,
+    match: (node) => {
+      if (node.kind !== "PropertyDeclaration")
+        return void 0;
+      const { getterAccess, setterAccess } = node;
+      return [
+        ["GET", getterAccess],
+        ["SET", setterAccess]
+      ].flatMap(([name, access]) => access === void 0 ? [] : [
+        {
+          construct: `Access specifier ${access.specifier} of ${name}`,
+          span: access.span
+        }
+      ]);
     }
   },
   {
@@ -106234,6 +106892,10 @@ var SemanticAnalyzer = class {
       this.typeChecker = new TypeChecker(this.symbolTables, this.stdRegistry, this.options.strict === true, this.features, (feature, construct) => this.featureMessage(feature, construct), this.options.dialect?.id === IEC_PROFILE.id);
       this.typeChecker.profileSelected = this.profileSelected();
     }
+    this.symbolTables.internalAccess = {
+      librariesWarn: false,
+      ...this.options.internalAccess
+    };
     rewriteAmbiguousRefCalls(ast, existingSymbolTables);
     if (this.iec3Rules) {
       for (const method of ast.functionBlocks.flatMap((fb) => fb.methods)) {
@@ -107539,7 +108201,7 @@ var SemanticAnalyzer = class {
    * An FB implementing an interface provides each property the interface
    * (with its bases) declares: same type, and every accessor it declares.
    */
-  validateImplementedProperties(fb, fbMap, ifaceDecls) {
+  validateImplementedProperties(ast, fb, fbMap, ifaceDecls) {
     const implemented = new Map((fb.implements ?? []).map((name) => [name.toUpperCase(), name]));
     for (const base of this.baseBlocks(fb, fbMap)) {
       if (!base.isAbstract)
@@ -107557,19 +108219,25 @@ var SemanticAnalyzer = class {
     const refusedAccess = /* @__PURE__ */ new Set();
     const provided = /* @__PURE__ */ new Map();
     const seen = /* @__PURE__ */ new Set();
-    const providedAccessors = /* @__PURE__ */ new Set();
+    const providedAccessors = /* @__PURE__ */ new Map();
     const provide = (properties) => {
       for (const p of properties) {
         const key = p.name.toUpperCase();
         const nearest = !provided.has(key);
         if (nearest)
           provided.set(key, p);
-        if (!nearest && (p.isAbstract || p.visibility !== "PUBLIC"))
+        if (!nearest && p.isAbstract)
           continue;
-        if (p.getter !== void 0)
-          providedAccessors.add(`GET.${key}`);
-        if (p.setter !== void 0)
-          providedAccessors.add(`SET.${key}`);
+        for (const accessor of ["getter", "setter"]) {
+          const id = `${accessor === "getter" ? "GET" : "SET"}.${key}`;
+          if (p[accessor] === void 0 || providedAccessors.has(id))
+            continue;
+          const own2 = accessor === "getter" ? p.getterAccess : p.setterAccess;
+          if (!nearest && own2 === void 0 && p.visibility !== "PUBLIC") {
+            continue;
+          }
+          providedAccessors.set(id, p);
+        }
       }
     };
     let current = fb;
@@ -107594,12 +108262,45 @@ var SemanticAnalyzer = class {
         if (req.name === "")
           continue;
         const property2 = provided.get(key);
-        if (property2 !== void 0 && (property2.visibility === "PRIVATE" || property2.visibility === "PROTECTED")) {
+        const closed = (() => {
+          if (property2 === void 0)
+            return void 0;
+          for (const accessor of ["getter", "setter"]) {
+            if (req[accessor] === void 0)
+              continue;
+            const name = accessor === "getter" ? "GET" : "SET";
+            const by = providedAccessors.get(`${name}.${key}`);
+            if (by === void 0)
+              continue;
+            const access = accessorAccess(by, accessor);
+            const own2 = accessor === "getter" ? by.getterAccess : by.setterAccess;
+            if (own2 !== void 0 && (access.visibility !== "PUBLIC" || access.internal === true)) {
+              return {
+                why: `its ${name} of property '${by.name}' is ${accessorAccessText(access)}`,
+                by
+              };
+            }
+            if (own2 === void 0 && this.inheritedInternal(ast, fb, fbMap, by) === "error") {
+              return { why: `its property '${by.name}' is INTERNAL`, by };
+            }
+            if (own2 === void 0 && by.visibility !== "PUBLIC") {
+              return {
+                why: `its property '${by.name}' is ${by.visibility}`,
+                by
+              };
+            }
+          }
+          return property2.getterAccess === void 0 && property2.setterAccess === void 0 && property2.visibility !== "PUBLIC" && ["getter", "setter"].some((accessor) => req[accessor] !== void 0 && !providedAccessors.has(`${accessor === "getter" ? "GET" : "SET"}.${key}`)) ? {
+            why: `its property '${property2.name}' is ${property2.visibility}`,
+            by: property2
+          } : void 0;
+        })();
+        if (property2 !== void 0 && closed !== void 0) {
           if (refusedAccess.has(key))
             continue;
           refusedAccess.add(key);
-          const at2 = fb.properties.includes(property2) ? property2.sourceSpan : fb.sourceSpan;
-          this.addError(`FUNCTION_BLOCK '${fb.name}' implements '${ifaceName}' but its property '${property2.name}' is ${property2.visibility}, an interface's is PUBLIC`, at2.startLine, at2.startCol, at2.file);
+          const at2 = fb.properties.includes(closed.by) ? closed.by.sourceSpan : fb.sourceSpan;
+          this.addError(`FUNCTION_BLOCK '${fb.name}' implements '${ifaceName}' but ${closed.why}, an interface's is PUBLIC`, at2.startLine, at2.startCol, at2.file);
           continue;
         }
         if (!property2) {
@@ -108380,7 +109081,7 @@ var SemanticAnalyzer = class {
         isUserFunction: (name) => this.symbolTables.lookupFunction(name) !== void 0,
         inherited: (fb) => {
           const names = /* @__PURE__ */ new Map();
-          const add = (of) => {
+          const add2 = (of) => {
             for (const [n, kind] of of)
               if (!names.has(n))
                 names.set(n, kind);
@@ -108388,7 +109089,7 @@ var SemanticAnalyzer = class {
           const own = this.symbolTables.lookupFunctionBlock(fb.name);
           for (let base = own && this.symbolTables.lookupFunctionBlockBase(own); base !== void 0 && base !== own; base = this.symbolTables.lookupFunctionBlockBase(base)) {
             if (base.libraryName === void 0) {
-              add(namesOfBlocks(base.declaration.varBlocks));
+              add2(namesOfBlocks(base.declaration.varBlocks));
               continue;
             }
             for (const v of [
@@ -108398,7 +109099,7 @@ var SemanticAnalyzer = class {
               ...base.locals
             ]) {
               const known = v.declaration.initialValue !== void 0;
-              add(/* @__PURE__ */ new Map([
+              add2(/* @__PURE__ */ new Map([
                 [
                   v.name.toUpperCase(),
                   isConstantSymbol(v) && known ? "constant" : "variable"
@@ -109261,7 +109962,14 @@ var SemanticAnalyzer = class {
   validateStructInitializerPlacement(roots) {
     const declarationInitializers = /* @__PURE__ */ new Set();
     const initArguments = /* @__PURE__ */ new Map();
+    const constants = /* @__PURE__ */ new Set();
     walkRoots(roots, (node) => {
+      if (node.kind === "VarBlock" && node.isConstant) {
+        for (const decl of node.declarations) {
+          for (const name of decl.names)
+            constants.add(name.toUpperCase());
+        }
+      }
       if (node.kind === "VarDeclaration") {
         const decl = node;
         if (decl.initialValue)
@@ -109280,6 +109988,36 @@ var SemanticAnalyzer = class {
           declarationInitializers.add(type2.defaultValue);
       }
     });
+    const repeatsByConstant = (node) => {
+      if (node.kind !== "FunctionCallExpression")
+        return false;
+      const call = node;
+      const name = call.functionName.toUpperCase();
+      return call.arguments.length === 1 && call.arguments[0].name === void 0 && constants.has(name) && this.symbolTables.lookupFunction(name) === void 0;
+    };
+    const refuseOperands = (initializer) => {
+      let operands = 0;
+      const counted = /* @__PURE__ */ new Set();
+      walkAST(initializer, (node) => {
+        if (node.kind === "ArrayLiteralExpression") {
+          node.elements.filter(repeatsByConstant).forEach((e) => counted.add(e));
+        }
+        if (counted.has(node))
+          return void 0;
+        if (node.kind !== "BinaryExpression" && node.kind !== "UnaryExpression" && node.kind !== "FunctionCallExpression" && node.kind !== "MethodCallExpression" && node.kind !== "VariableExpression" && node.kind !== "CallResultAccessExpression") {
+          return void 0;
+        }
+        walkAST(node, (inner2) => {
+          if (inner2.kind !== "StructInitializerExpression")
+            return void 0;
+          operands++;
+          this.addError("A structure initializer '(NAME := value, ...)' is a whole initial value, not an operand, argument or index.", inner2.sourceSpan.startLine, inner2.sourceSpan.startCol, inner2.sourceSpan.file);
+          return false;
+        });
+        return operands > 0 ? false : void 0;
+      });
+    };
+    declarationInitializers.forEach(refuseOperands);
     walkRoots(roots, (node) => {
       if (declarationInitializers.has(node))
         return false;
@@ -110173,6 +110911,7 @@ var SemanticAnalyzer = class {
       this.checkPropertyModifiers(fb, fbMap);
       this.checkAbstractMembersProvided(fb, fbMap);
       const bases = this.baseBlocks(fb, fbMap);
+      const internal = internalOverrides(ast, fb, bases, this.symbolTables.internalAccess);
       this.reportOopProblems([
         ...baseBodyCallProblems(fb),
         ...interfaceAccessProblems(fb, ifaceDecls),
@@ -110182,7 +110921,8 @@ var SemanticAnalyzer = class {
         ...memberKindClashes(fb, bases, hasFeature(this.features, FEATURES.property_over_method)),
         ...inheritedMemberClashes(fb, bases),
         ...this.iec3Rules ? missingOverrideProblems(fb, bases) : [],
-        ...overrideAccessProblems(fb, bases, this.iec3Rules)
+        ...overrideAccessProblems(fb, bases, this.iec3Rules, new Set(internal.map((o) => o.own))),
+        ...internal
       ]);
       for (const method of fb.methods) {
         const hidden = method.hiddenName?.toUpperCase();
@@ -110225,7 +110965,7 @@ var SemanticAnalyzer = class {
           }
         }
       }
-      this.validateImplementedProperties(fb, fbMap, ifaceDecls);
+      this.validateImplementedProperties(ast, fb, fbMap, ifaceDecls);
       if (fb.implements) {
         const fbMethodNames = /* @__PURE__ */ new Set();
         for (const m of fb.methods) {
@@ -110243,8 +110983,11 @@ var SemanticAnalyzer = class {
           if (m.fromAction === true || inherited.has(upper))
             continue;
           inherited.set(upper, m);
-          if (m.visibility === "PUBLIC")
+          if (m.visibility !== "PUBLIC")
+            continue;
+          if (this.inheritedInternal(ast, fb, fbMap, m) !== "error") {
             fbMethodNames.add(upper);
+          }
         }
         for (const ifaceName of fb.implements) {
           const requiredMethods = /* @__PURE__ */ new Set();
@@ -110268,12 +111011,23 @@ var SemanticAnalyzer = class {
           for (const reqMethod of requiredMethods) {
             if (reqMethod !== "" && !fbMethodNames.has(reqMethod) && libraryInherited !== void 0) {
               const hidden = inherited.get(reqMethod);
-              this.addError(`FUNCTION_BLOCK '${fb.name}' implements '${ifaceName}' but does not provide method '${reqMethod}'${hidden === void 0 ? fb.isAbstract ? "; declare it ABSTRACT or give it a body" : "." : `: the one it inherits is ${hidden.visibility}${unspecifiedAccess(hidden)}, an interface's is PUBLIC`}`, fb.sourceSpan.startLine, fb.sourceSpan.startCol, fb.sourceSpan.file);
+              this.addError(`FUNCTION_BLOCK '${fb.name}' implements '${ifaceName}' but does not provide method '${reqMethod}'${hidden === void 0 ? fb.isAbstract ? "; declare it ABSTRACT or give it a body" : "." : `: the one it inherits is ${hidden.internal === true ? "INTERNAL" : hidden.visibility}${unspecifiedAccess(hidden)}, an interface's is PUBLIC`}`, fb.sourceSpan.startLine, fb.sourceSpan.startCol, fb.sourceSpan.file);
             }
           }
         }
       }
     }
+  }
+  /**
+   * How `fb` may provide an INTERFACE's member with the INTERNAL `member` it
+   * inherits from another library; undefined when it is not such a one.
+   */
+  inheritedInternal(ast, fb, fbMap, member2) {
+    if (member2.internal !== true)
+      return void 0;
+    const same2 = (m) => m === member2;
+    const base = this.baseBlocks(fb, fbMap).find((b) => b.methods.some(same2) || b.properties.some(same2));
+    return base && internalToOtherLibrary(ast, base, member2, fb.sourceSpan.file, this.symbolTables.internalAccess)?.severity;
   }
   reportOopProblems(problems) {
     for (const { message, span, severity } of problems) {
@@ -110307,7 +111061,11 @@ var SemanticAnalyzer = class {
       const { declaration, libraryMethods } = library;
       if (declaration === void 0)
         break;
-      bases.push({ ...declaration, methods: libraryMethods?.() ?? [] });
+      bases.push({
+        ...declaration,
+        methods: libraryMethods?.() ?? [],
+        libraryOwner: library.libraryName
+      });
       name = declaration.extends;
     }
     return bases;
@@ -112097,9 +112855,17 @@ var SemanticAnalyzer = class {
     const visibility = methodVisibility.get(`${owner}.${upper}`);
     const block = this.accessUnit && blockNamed(this.accessUnit, owner);
     const method = declarationNamed(block?.methods, upper);
-    const internal = block && method && internalToOtherLibrary(this.accessUnit, block, method, sourceSpan.file);
+    const archived = block === void 0 ? this.symbolTables.lookupFunctionBlock(owner) : void 0;
+    const declaring = block ?? archived;
+    const called = method ?? declarationNamed(archived?.libraryMethods?.(), upper);
+    const internal = declaring && called && internalToOtherLibrary(this.accessUnit, declaring, called, sourceSpan.file, this.symbolTables.internalAccess, archived?.libraryName);
     if (internal !== void 0) {
-      this.addError(internal, sourceSpan.startLine, sourceSpan.startCol, sourceSpan.file);
+      const { startLine, startCol, file } = sourceSpan;
+      if (internal.severity === "error") {
+        this.addError(internal.message, startLine, startCol, file);
+      } else if (firstTold(this.symbolTables.internalAccess, internal.message, sourceSpan)) {
+        this.addWarning(internal.message, startLine, startCol, file);
+      }
     } else if (visibility === "PRIVATE") {
       if (callerFB !== owner) {
         this.addError(`Cannot call PRIVATE method '${methodName}' of '${owner}' from outside '${owner}'.`, sourceSpan.startLine, sourceSpan.startCol, sourceSpan.file);
@@ -115911,8 +116677,8 @@ var SemanticAnalyzer = class {
         return;
       const found = declarationNamed(methods, upper);
       if (found !== void 0) {
-        if (library && found.visibility !== "PUBLIC") {
-          this.addError(`Cannot call ${found.visibility} method '${method}' of library FUNCTION_BLOCK '${fb.name}' from a test; a test calls only the PUBLIC methods of a library block`, span.startLine, span.startCol, span.file);
+        if (library && (found.visibility !== "PUBLIC" || found.internal === true)) {
+          this.addError(`Cannot call ${found.internal === true ? "INTERNAL" : found.visibility} method '${method}' of library FUNCTION_BLOCK '${fb.name}' from a test; a test calls only the PUBLIC methods of a library block`, span.startLine, span.startCol, span.file);
         }
         return;
       }
@@ -116336,11 +117102,14 @@ function analyzeTestFile(testFile, sourceSymbolTables, sourceAst, dialect, stric
     ...effective !== void 0 ? { dialect: effective } : {},
     ...strict === true ? { strict: true } : {}
   });
+  const locate = testFile.source !== void 0 ? sourceNameLocator(/* @__PURE__ */ new Map([[testFile.fileName, testFile.source]])) : void 0;
+  const internal = testFileInternalNameUses(testFile, libraries ?? [], sourceAst, locate);
   const ambiguous = testFileAmbiguousNameWarnings(testFile, libraries ?? [], sourceAst, {
     namespaces: effective !== void 0 && hasFeature(effective.features, FEATURES.library_namespaces)
-  }, testFile.source !== void 0 ? sourceNameLocator(/* @__PURE__ */ new Map([[testFile.fileName, testFile.source]])) : void 0);
+  }, locate);
   const result = analyzer.analyzeTestFile(testFile, sourceSymbolTables, sourceAst, libraries);
   result.warnings.push(...ambiguous);
+  result.errors.push(...internal.map((use) => ({ ...use, severity: "error" })));
   if (sourceAst !== void 0) {
     showDeclaredNames([...result.errors, ...result.warnings], sourceAst);
   }
@@ -121897,7 +122666,7 @@ function namesRead(value, { isEnumerator, ownBody }) {
   const names = /* @__PURE__ */ new Set();
   const bodies = /* @__PURE__ */ new Set();
   let levels = 1;
-  const add = (name) => {
+  const add2 = (name) => {
     names.add(name);
     if (bodies.has(name))
       return;
@@ -121912,12 +122681,12 @@ function namesRead(value, { isEnumerator, ownBody }) {
         const called = calledRoot(functionName);
         const ofInstance = /^(THIS|SUPER)\b/i.test(functionName);
         if (ofInstance || !declared3.has(called))
-          add(called);
+          add2(called);
       } else if (n.kind === "MethodCallExpression") {
         const { object, methodName } = n;
         const own = object.kind === "VariableExpression" && ["THIS", "SUPER"].includes(object.name.toUpperCase()) && object.fieldAccess.length === 0;
         if (own)
-          add(methodName.toUpperCase());
+          add2(methodName.toUpperCase());
       } else if (n.kind === "VariableExpression" && !addressed.has(n)) {
         const v = n;
         if (isEnumerator(v))
@@ -121926,7 +122695,7 @@ function namesRead(value, { isEnumerator, ownBody }) {
         const own = ["THIS", "SUPER"].includes(v.name.toUpperCase()) && v.fieldAccess.length > 0;
         if (!own && declared3.has(v.name.toUpperCase()))
           return;
-        add((own ? v.fieldAccess[0] : v.name).toUpperCase());
+        add2((own ? v.fieldAccess[0] : v.name).toUpperCase());
       }
     });
   };
@@ -121935,15 +122704,15 @@ function namesRead(value, { isEnumerator, ownBody }) {
 }
 function namesReadToBind(target, names) {
   const out = /* @__PURE__ */ new Set();
-  const add = (e) => namesRead(e, names).names.forEach((n) => out.add(n));
+  const add2 = (e) => namesRead(e, names).names.forEach((n) => out.add(n));
   if (target.kind !== "VariableExpression") {
     if (target.kind !== "RefExpression")
-      add(target);
+      add2(target);
     return out;
   }
   if (dereferences(target) > 0)
     out.add(target.name.toUpperCase());
-  accessIndices(target).forEach(add);
+  accessIndices(target).forEach(add2);
   return out;
 }
 function dereferences(v) {
@@ -125804,7 +126573,7 @@ var CodeGenerator = class _CodeGenerator {
     for (const adapter of adapters) {
       const name = adapterName(fb.name, adapter.base);
       const lines = [];
-      const add = (head2, tail, body) => {
+      const add2 = (head2, tail, body) => {
         lines.push(declared3 ? `    ${head2}${tail} override;` : `inline ${head2.replace(/([\w:<>, ]+ )(\w+\()/, `$1${name}::$2`)}${tail} { ${body} }`);
       };
       for (const { owner, member: member2 } of adapter.members) {
@@ -125817,10 +126586,10 @@ var CodeGenerator = class _CodeGenerator {
           const type2 = this.mapTypeRefToCpp(wanted2.type);
           const own = this.mapTypeRefToCpp(provided2.type);
           if (wanted2.getter) {
-            add(`${type2} get_${wanted2.name}(${this.ownTypeParam("P", wanted2.name, type2, false)})`, " const", `return static_cast<${type2}>(static_cast<const ${fb.name}&>(*this).get_${provided2.name}());`);
+            add2(`${type2} get_${wanted2.name}(${this.ownTypeParam("P", wanted2.name, type2, false)})`, " const", `return static_cast<${type2}>(static_cast<const ${fb.name}&>(*this).get_${provided2.name}());`);
           }
           if (wanted2.setter) {
-            add(`void set_${wanted2.name}(${type2} ${wanted2.name})`, "", `static_cast<${fb.name}&>(*this).set_${provided2.name}(static_cast<${own}>(${wanted2.name}));`);
+            add2(`void set_${wanted2.name}(${type2} ${wanted2.name})`, "", `static_cast<${fb.name}&>(*this).set_${provided2.name}(static_cast<${own}>(${wanted2.name}));`);
           }
           continue;
         }
@@ -125828,7 +126597,7 @@ var CodeGenerator = class _CodeGenerator {
         const result = wanted.returnType ? this.mapTypeRefToCpp(wanted.returnType) : "void";
         const receiver = `static_cast<${fb.name}&>(*this)`;
         const { args, temps } = this.adaptedArguments(member2, owner.name, receiver);
-        add(`${result} ${this.methodCppName(owner.name, wanted.name)}(${this.generateMethodParamList(wanted, owner.name)})`, "", `${temps.map((t) => `${t} `).join("")}return ${receiver}.${this.methodCppName(from.name, provided.name)}(${args.join(", ")});`);
+        add2(`${result} ${this.methodCppName(owner.name, wanted.name)}(${this.generateMethodParamList(wanted, owner.name)})`, "", `${temps.map((t) => `${t} `).join("")}return ${receiver}.${this.methodCppName(from.name, provided.name)}(${args.join(", ")});`);
       }
       this.hiddenTypeNames = saved;
       if (declared3) {
@@ -128493,7 +129262,7 @@ var CodeGenerator = class _CodeGenerator {
     const argumentGlobals = this.globalPlan?.initArgumentGlobals ?? /* @__PURE__ */ new Map();
     const deferred = this.globalPlan?.deferredLibraryGlobals ?? /* @__PURE__ */ new Set();
     const after = events.map(() => []);
-    const add = (dep, i) => {
+    const add2 = (dep, i) => {
       const from = at2.get(dep.toUpperCase());
       if (from !== void 0 && from !== i)
         after[i].push(from);
@@ -128501,19 +129270,19 @@ var CodeGenerator = class _CodeGenerator {
     events.forEach((event, i) => {
       if (event.deferred) {
         for (const before3 of event.before)
-          add(before3, i);
+          add2(before3, i);
         for (const read of creation.get(event.name) ?? [])
-          add(read, i);
+          add2(read, i);
       }
       for (const read of reads.get(event.name) ?? [])
-        add(read, i);
+        add2(read, i);
       for (const read of argumentReads.get(event.name) ?? []) {
         if (deferred.has(read.toUpperCase()))
-          add(read, i);
+          add2(read, i);
       }
       for (const read of argumentGlobals.get(event.name) ?? []) {
         if (deferred.has(read.toUpperCase()))
-          add(read, i);
+          add2(read, i);
       }
     });
     const lines = [];
@@ -131349,7 +132118,7 @@ var CodeGenerator = class _CodeGenerator {
    */
   creationEffects(type2, initial) {
     const out = { reads: false, writes: false };
-    const add = (e) => {
+    const add2 = (e) => {
       out.reads ||= e.reads;
       out.writes ||= e.writes;
     };
@@ -131365,36 +132134,36 @@ var CodeGenerator = class _CodeGenerator {
     const def = fb ?? declared3?.definition;
     const own = initial === void 0 ? declared3?.defaultValue : void 0;
     if (def?.kind === "FunctionBlockDeclaration") {
-      add(this.bodyEffects("", `${upper}#CREATE`, this.memberBlocks(def.name), [], [], { name: def.name, program: false }));
+      add2(this.bodyEffects("", `${upper}#CREATE`, this.memberBlocks(def.name), [], [], { name: def.name, program: false }));
     } else if (def?.kind === "StructDefinition") {
       for (const f of def.fields) {
-        add(this.creationEffects(f.type, f.initialValue));
+        add2(this.creationEffects(f.type, f.initialValue));
       }
     } else if (def?.kind === "ArrayDefinition") {
-      add(this.creationEffects(def.elementType, void 0));
+      add2(this.creationEffects(def.elementType, void 0));
     } else if (def?.kind === "TypeReference") {
-      add(this.creationEffects(def, void 0));
+      add2(this.creationEffects(def, void 0));
     }
     const value = initial ?? own;
     if (value !== void 0)
-      this.initialSetterEffects(name, value, add);
+      this.initialSetterEffects(name, value, add2);
     return out;
   }
   /** The effects of the setters `value` runs as the initial value of a `type`. */
-  initialSetterEffects(type2, value, add) {
+  initialSetterEffects(type2, value, add2) {
     if (value.kind === "ArrayLiteralExpression") {
       const element = this.ast === void 0 ? void 0 : resolveArrayElementType(type2, this.ast);
       for (const e of value.elements) {
-        this.initialSetterEffects(element ?? type2, e, add);
+        this.initialSetterEffects(element ?? type2, e, add2);
       }
     } else if (value.kind === "StructInitializerExpression") {
       for (const e of value.elements) {
         const prop = this.resolvePropertyName(type2, e.name);
         if (prop !== void 0)
-          add(this.accessorEffects(type2, prop, "SET"));
+          add2(this.accessorEffects(type2, prop, "SET"));
         const member2 = this.resolveMemberType(type2, e.name);
         if (member2 !== void 0) {
-          this.initialSetterEffects(member2, e.value, add);
+          this.initialSetterEffects(member2, e.value, add2);
         }
       }
     }
@@ -132124,7 +132893,7 @@ var CodeGenerator = class _CodeGenerator {
     if (expr.kind === "MethodCallExpression")
       return false;
     const func = declarationNamed(this.ast?.functions, expr.functionName.toUpperCase()) ?? this.libraryFunctionDeclaration(expr.functionName);
-    return func !== void 0 && func.returnType === void 0;
+    return func !== void 0 && func.returnType === void 0 && expr.firstOutputResult !== true;
   }
   /**
    * The method and function calls in `root` (not in its nested statements)
@@ -138116,7 +138885,7 @@ var CodeGenerator = class _CodeGenerator {
   }
   /** The type a method returns by value, as the owner of a call on its result; undefined otherwise. */
   methodResultOwnerType(method) {
-    const ret = method?.returnType;
+    const ret = method?.returnType ?? this.methodOutputParam(method)?.type;
     if (ret === void 0 || ret.arrayDimensions !== void 0 || ret.referenceKind !== void 0 && ret.referenceKind !== "none" && ret.referenceKind !== "reference_to") {
       return void 0;
     }
@@ -138204,11 +138973,11 @@ var CodeGenerator = class _CodeGenerator {
         const fnUpper = expr.functionName.toUpperCase();
         const ownMethod = this.ownMethodCalled(expr);
         if (ownMethod)
-          return ownMethod.returnType?.name.toUpperCase();
+          return this.valueTypeName(ownMethod);
         if (this.ast) {
           const funcDecl = declarationNamed(this.ast.functions, fnUpper);
           if (funcDecl)
-            return funcDecl.returnType?.name.toUpperCase();
+            return this.valueTypeName(funcDecl);
         }
         const conv = this.stdRegistry.resolveConversion(fnUpper);
         if (conv)
@@ -138240,9 +139009,9 @@ var CodeGenerator = class _CodeGenerator {
             const fb = blockNamed(this.ast, objType.toUpperCase());
             if (fb) {
               const method = declarationNamed(fb.methods, expr.methodName.toUpperCase());
-              if (method?.returnType) {
-                return method.returnType.name.toUpperCase();
-              }
+              const value = method && this.valueTypeName(method);
+              if (value !== void 0)
+                return value;
             }
           }
         }
@@ -138400,6 +139169,9 @@ var CodeGenerator = class _CodeGenerator {
    * those worse off than before.
    */
   wrapNumericArgForTemporalConversion(argExpr, fromTypeUpper, toTypeUpper) {
+    if (fromTypeUpper === "PVOID" || fromTypeUpper === "__XWORD") {
+      fromTypeUpper = "LWORD";
+    }
     if (!NUMERIC_OR_BIT_CONVERSION_TARGETS.has(fromTypeUpper)) {
       return argExpr;
     }
@@ -139154,11 +139926,11 @@ var CodeGenerator = class _CodeGenerator {
         const owner = ownerType ?? this.currentFBName ?? this.currentProgramName;
         const hiddenOwner = this.hiddenMethodOwner(this.currentFBName, methodName);
         const method = this.findMethodDeclaration(owner, methodName);
-        return this.generateOutputMethodCall(method, expr, () => this.generateMethodCallArgs(ownerType, methodName, expr.arguments, expr.sourceSpan, owner !== void 0 ? this.defaultCallContext(owner, "(*this)") : void 0, expr.omittedArguments), (args2) => hiddenOwner !== void 0 ? `static_cast<${this.blockInBody(hiddenOwner)}*>(this)->${resolvedMethod}(${args2.join(", ")})` : `this->${resolvedMethod}(${args2.join(", ")})`);
+        return this.generateOutputMethodCall(method, expr, () => this.generateMethodCallArgs(ownerType, methodName, expr.arguments, expr.sourceSpan, owner !== void 0 ? this.defaultCallContext(owner, "(*this)") : void 0, expr.omittedArguments), (args) => hiddenOwner !== void 0 ? `static_cast<${this.blockInBody(hiddenOwner)}*>(this)->${resolvedMethod}(${args.join(", ")})` : `this->${resolvedMethod}(${args.join(", ")})`);
       } else if (prefix2.toUpperCase() === "SUPER" && this.currentFBExtends) {
         const owner = this.methodDeclaringClass(this.currentFBExtends, methodName);
         const method = this.findMethodDeclaration(this.currentFBExtends, methodName);
-        return this.generateOutputMethodCall(method, expr, () => this.generateMethodCallArgs(ownerType, methodName, expr.arguments, expr.sourceSpan, this.defaultCallContext(ownerType, "(*this)"), expr.omittedArguments), (args2) => `${owner}::${resolvedMethod}(${args2.join(", ")})`);
+        return this.generateOutputMethodCall(method, expr, () => this.generateMethodCallArgs(ownerType, methodName, expr.arguments, expr.sourceSpan, this.defaultCallContext(ownerType, "(*this)"), expr.omittedArguments), (args) => `${owner}::${resolvedMethod}(${args.join(", ")})`);
       } else {
         const instance = () => this.generateExpression({
           kind: "VariableExpression",
@@ -139175,13 +139947,13 @@ var CodeGenerator = class _CodeGenerator {
         const callReceiver = () => defaultCall?.receiver ?? receiver;
         const hiddenOwner = ownerType === void 0 ? void 0 : this.isInterfaceType(ownerType) ? this.hiddenInterfaceMethodOwner(ownerType, methodName) : this.hiddenMethodOwner(ownerType, methodName);
         const method = this.findMethodDeclaration(ownerType ?? varType ?? reachedProgram, methodName);
-        return this.generateOutputMethodCall(method, expr, () => this.generateMethodCallArgs(ownerType, methodName, expr.arguments, expr.sourceSpan, defaultCall, expr.omittedArguments), (args2) => hiddenOwner !== void 0 ? `static_cast<${this.blockInBody(hiddenOwner)}&>(${callReceiver()}).${resolvedMethod}(${args2.join(", ")})` : `${callReceiver()}.${resolvedMethod}(${args2.join(", ")})`);
+        return this.generateOutputMethodCall(method, expr, () => this.generateMethodCallArgs(ownerType, methodName, expr.arguments, expr.sourceSpan, defaultCall, expr.omittedArguments), (args) => hiddenOwner !== void 0 ? `static_cast<${this.blockInBody(hiddenOwner)}&>(${callReceiver()}).${resolvedMethod}(${args.join(", ")})` : `${callReceiver()}.${resolvedMethod}(${args.join(", ")})`);
       }
     }
     const nameUpper = expr.functionName.toUpperCase();
     if (nameUpper === "SUPER" && this.currentFBExtends) {
-      const args2 = expr.arguments.map((arg) => this.generateExpression(arg.value));
-      return `${this.currentFBExtends}::operator()(${args2.join(", ")})`;
+      const args = expr.arguments.map((arg) => this.generateExpression(arg.value));
+      return `${this.currentFBExtends}::operator()(${args.join(", ")})`;
     }
     const ownMethod = this.ownMethodCalled(expr);
     if (ownMethod) {
@@ -139199,17 +139971,17 @@ var CodeGenerator = class _CodeGenerator {
         }
         const kept = this.keepReferenceWrapper;
         this.keepReferenceWrapper = true;
-        const args2 = [];
+        const args = [];
         try {
           for (const arg of stripEnEno([...expr.arguments])) {
             if (!arg.isOutput) {
-              args2.push(this.generateExpression(arg.value));
+              args.push(this.generateExpression(arg.value));
             }
           }
         } finally {
           this.keepReferenceWrapper = kept;
         }
-        return vendorOperatorCpp(expr.vendorOperator, args2, expr.queryPointerAddress === true, expr.queryInstance === true);
+        return vendorOperatorCpp(expr.vendorOperator, args, expr.queryPointerAddress === true, expr.queryInstance === true);
       }
       if (expr.comparisonOperator !== void 0) {
         return `(${this.generateExpression(expr.comparisonOperator)})`;
@@ -139245,8 +140017,8 @@ var CodeGenerator = class _CodeGenerator {
         return `(${this.generateExpression(binary)})`;
       }
       if (expr.inputOrder !== void 0) {
-        const args2 = stripEnEno(expr.arguments);
-        const values2 = expr.inputOrder.map((n, i) => args2.find((a) => a.name?.toUpperCase() === n)?.value ?? args2[i].value);
+        const args = stripEnEno(expr.arguments);
+        const values2 = expr.inputOrder.map((n, i) => args.find((a) => a.name?.toUpperCase() === n)?.value ?? args[i].value);
         return `${nameUpper}(${values2.map((e) => this.generateExpression(e)).join(", ")})`;
       }
       if (nameUpper === "DIVTIME" && expr.arguments.length === 2 && !expr.arguments.some((a) => a.isOutput || isEnEnoArgument(a))) {
@@ -139279,15 +140051,15 @@ var CodeGenerator = class _CodeGenerator {
         }
       }
       if (nameUpper === "ADR") {
-        const args2 = expr.arguments.map((arg) => this.addressedOperand(arg.value, "ADR", expr));
+        const args = expr.arguments.map((arg) => this.addressedOperand(arg.value, "ADR", expr));
         const operand = expr.arguments[0]?.value;
         if (operand !== void 0 && this.isArrayView(operand)) {
-          return `${args2[0]}.data()`;
+          return `${args[0]}.data()`;
         }
         if (expr.functionAddress === true) {
-          return `strucpp::iec_code_address(&(${args2[0]}))`;
+          return `strucpp::iec_code_address(&(${args[0]}))`;
         }
-        const address = args2[0] ?? "";
+        const address = args[0] ?? "";
         const reference = this.refWrapper(address);
         if (address.startsWith("strucpp::iec_ref(") && reference !== address) {
           return `strucpp::iec_ref_address(${reference})`;
@@ -139295,20 +140067,20 @@ var CodeGenerator = class _CodeGenerator {
         return operand !== void 0 && this.isUnboundAtStart(operand) ? `strucpp::iec_unbound_address(${address})` : `&(${address})`;
       }
       if (nameUpper === "REF_LINK") {
-        const args2 = expr.arguments.map((arg) => this.addressedOperand(arg.value, "REF_LINK", expr));
-        return this.referenceTo(expr.arguments[0]?.value, args2[0] ?? "");
+        const args = expr.arguments.map((arg) => this.addressedOperand(arg.value, "REF_LINK", expr));
+        return this.referenceTo(expr.arguments[0]?.value, args[0] ?? "");
       }
       if (nameUpper === "REF" && expr.invalidRef === true && this.libraryFunctionDeclaration("REF", expr.libraryFunction) === void 0 && this.libraryFunctions.get("REF") === void 0) {
         return "0";
       }
       if (nameUpper === "LOWER_BOUND" || nameUpper === "UPPER_BOUND") {
         const method = nameUpper === "LOWER_BOUND" ? "lower_bound" : "upper_bound";
-        const args2 = stripEnEno(expr.arguments);
-        const named2 = (name) => args2.find((a) => a.name?.toUpperCase() === name)?.value;
-        const positional = (idx) => args2[idx]?.name === void 0 ? args2[idx]?.value : void 0;
+        const args = stripEnEno(expr.arguments);
+        const named2 = (name) => args.find((a) => a.name?.toUpperCase() === name)?.value;
+        const positional = (idx) => args[idx]?.name === void 0 ? args[idx]?.value : void 0;
         const arr = named2("ARR") ?? positional(0);
         const dim = named2("DIM") ?? positional(1);
-        if (args2.length !== 2 || arr === void 0 || dim === void 0) {
+        if (args.length !== 2 || arr === void 0 || dim === void 0) {
           this.codegenErrors.push({
             message: `${nameUpper} takes two arguments, the array and the dimension (ARR, DIM)`,
             line: expr.sourceSpan.startLine,
@@ -139336,20 +140108,20 @@ var CodeGenerator = class _CodeGenerator {
         return `${bitCopy}(${this.generateExpression(expr.arguments[0].value)})`;
       }
       if (conversion) {
-        const args2 = expr.arguments.map((arg, idx) => {
+        const args = expr.arguments.map((arg, idx) => {
           const generated = this.bitConversionArg(arg.value, this.generateExpression(arg.value));
           if (idx !== 0)
             return generated;
           const from = conversion.fromType.toUpperCase();
           if (arg.value.addressInto === void 0 && INTEGER_RANGES[from] !== void 0 && this.isAddressOperand(arg.value)) {
-            return this.addressAsInteger(from, generated);
+            return this.scaleConversionArg(this.addressAsInteger(from, generated), from, conversion.toType.toUpperCase());
           }
           const source = this.elementaryAliasBase(this.baseTypeName(arg.value));
           if ((from === "REAL" || from === "LREAL") && INTEGER_BITS[source ?? ""] !== void 0) {
             return this.scaleConversionArg(`static_cast<${from}_t>(${generated})`, from, conversion.toType.toUpperCase());
           }
           if (this.wrapsIntoInput(arg.value, from)) {
-            return `static_cast<${from}_t>(${generated})`;
+            return this.scaleConversionArg(`static_cast<${from}_t>(${generated})`, from, conversion.toType.toUpperCase());
           }
           const calculated3 = this.calculationType(arg.value, conversion.toType.toUpperCase(), expr.cutsArgument === true && /^(U|BYTE|WORD)/.test(from));
           if (calculated3 !== void 0 && (getTypeBits(from) ?? 64) <= 16) {
@@ -139361,7 +140133,7 @@ var CodeGenerator = class _CodeGenerator {
           const scaled2 = this.scaleConversionArg(asFrom ?? generated, from, conversion.toType.toUpperCase());
           return conversion.cppName === "TO_STRING" && (from === "REAL" || from === "LREAL") ? `static_cast<${from}_t>(${scaled2})` : scaled2;
         });
-        return `${bitCopy ?? conversion.cppName}(${args2.join(", ")})`;
+        return `${bitCopy ?? conversion.cppName}(${args.join(", ")})`;
       }
       if ((nameUpper === "TO_STRING" || nameUpper === "TO_WSTRING") && expr.arguments.length === 1) {
         const from = expr.arguments[0].value.addressInto === void 0 ? this.temporalBase(expr.arguments[0].value) : void 0;
@@ -139380,7 +140152,7 @@ var CodeGenerator = class _CodeGenerator {
         }
       }
       if (stdFunc) {
-        const args2 = expr.arguments.map((arg, idx) => {
+        const args = expr.arguments.map((arg, idx) => {
           let generated = this.generateExpression(arg.value);
           if (stdFunc.isConversion && arg.value.addressInto !== void 0) {
             return generated;
@@ -139408,77 +140180,94 @@ var CodeGenerator = class _CodeGenerator {
           }
           return generated;
         });
-        const charCall = this.charStdCall(stdFunc, expr, args2);
+        const charCall = this.charStdCall(stdFunc, expr, args);
         if (charCall !== void 0)
           return charCall;
         if (expr.unsignedAbs !== void 0) {
-          return `static_cast<${expr.unsignedAbs}_t>(${args2[0]})`;
+          return `static_cast<${expr.unsignedAbs}_t>(${args[0]})`;
         }
-        if (nameUpper === "ABS" && args2.length === 1) {
+        if (nameUpper === "ABS" && args.length === 1) {
           const type2 = this.baseTypeName(expr.arguments[0].value);
           if (type2 !== void 0 && /^U(S|D|L)?INT$/.test(type2) && withoutParentheses(expr.arguments[0].value).kind !== "BinaryExpression" && !dividesMixedSigns(expr.arguments[0].value) && !isNegation(expr.arguments[0].value)) {
-            return `(${args2[0]})`;
+            return `(${args[0]})`;
           }
         }
-        this.castComputedShiftOperand(args2, expr, stdFunc.name);
+        this.castComputedShiftOperand(args, expr, stdFunc.name);
         if (nameUpper === "SEL" || nameUpper === "MUX") {
-          this.castSelectedInputs(args2, expr);
+          this.castSelectedInputs(args, expr);
         }
         if (nameUpper === "MUX") {
-          this.clampMuxSelector(args2, expr);
-          this.widenMuxInputs(args2, expr);
+          this.clampMuxSelector(args, expr);
+          this.widenMuxInputs(args, expr);
         }
         if (["SEL", "MUX", "MAX", "MIN", "LIMIT"].includes(nameUpper)) {
-          this.widenTemporalInputs(args2, expr);
-          this.selectAsInterface(args2, expr);
+          this.widenTemporalInputs(args, expr);
+          this.selectAsInterface(args, expr);
         }
-        if (!this.castBitwiseCallArgs(args2, expr, stdFunc.name)) {
-          this.harmonizeStdFuncArgs(args2, expr.arguments, stdFunc);
+        if (!this.castBitwiseCallArgs(args, expr, stdFunc.name)) {
+          this.harmonizeStdFuncArgs(args, expr.arguments, stdFunc);
         }
-        for (let i = 0; i < args2.length; i++) {
+        for (let i = 0; i < args.length; i++) {
           const value = expr.arguments[i]?.value;
           if (value !== void 0) {
-            args2[i] = stringLiteralValue(value, args2[i]);
+            args[i] = stringLiteralValue(value, args[i]);
           }
         }
         if (expr.integerAsLreal === true) {
           expr.arguments.forEach((a, i) => {
             if (!isEnEnoArgument(a)) {
-              args2[i] = `::strucpp::TO_LREAL(${args2[i]})`;
+              args[i] = `::strucpp::TO_LREAL(${args[i]})`;
             }
           });
         }
-        if (stdFunc.params[0]?.types !== void 0 && args2.length > 0) {
-          args2[0] = this.atElementaryType(args2[0], expr.arguments[0]?.value);
+        if (stdFunc.params[0]?.types !== void 0 && args.length > 0) {
+          args[0] = this.atElementaryType(args[0], expr.arguments[0]?.value);
+        }
+        if (stdFunc.isConversion && stdFunc.specificReturnType !== void 0 && expr.arguments[0] !== void 0 && (expr.arguments[0].value.addressInto !== void 0 || this.isAddressOperand(expr.arguments[0].value))) {
+          args[0] = this.scaleConversionArg(args[0], "LWORD", stdFunc.specificReturnType.toUpperCase());
         }
         if (BYTE_ORDER_FUNCTIONS.has(nameUpper)) {
-          this.addByteOrderSwap(args2, expr);
+          this.addByteOrderSwap(args, expr);
         }
-        if (stdFunc.returnTypeFor && args2.length > 0) {
-          args2[0] = this.atRealType(args2[0], expr.arguments[0]?.value);
+        if (stdFunc.returnTypeFor && args.length > 0) {
+          args[0] = this.atRealType(args[0], expr.arguments[0]?.value);
           if (this.truncToDint(expr))
-            return `TRUNC_DINT(${args2.join(", ")})`;
+            return `TRUNC_DINT(${args.join(", ")})`;
         }
         if (this.libraryFunctionTakesStringsOf(expr)) {
-          this.sizeRuntimeNamedStrings(args2, expr);
+          this.sizeRuntimeNamedStrings(args, expr);
         }
         const selector = nameUpper === "MUX" && expr.arguments.some((a) => a.value.integerAddress === true) ? "strucpp::mux_address" : stdFunc.cppName;
-        return selectedLiteralValue(expr, `${selector}(${args2.join(", ")})`);
+        return selectedLiteralValue(expr, `${selector}(${args.join(", ")})`);
       }
       const typedTrunc = this.typedTrunc(nameUpper);
       if (typedTrunc) {
-        const args2 = expr.arguments.map((arg) => this.generateExpression(arg.value));
-        if (typedTrunc.params[0]?.specificType === void 0 && args2.length > 0) {
-          args2[0] = this.atRealType(args2[0], expr.arguments[0]?.value);
+        const args = expr.arguments.map((arg) => this.generateExpression(arg.value));
+        if (typedTrunc.params[0]?.specificType === void 0 && args.length > 0) {
+          args[0] = this.atRealType(args[0], expr.arguments[0]?.value);
         }
-        return `${typedTrunc.cppName}(${args2.join(", ")})`;
+        return `${typedTrunc.cppName}(${args.join(", ")})`;
       }
     }
     const hasNamedArgs = expr.arguments.some((arg) => arg.name !== void 0) || expr.omittedArguments !== void 0 && expr.omittedArguments.length > 0;
     if (hasNamedArgs && this.ast) {
-      const reordered = this.reorderNamedArguments(expr);
+      const reorder = () => {
+        const reordered2 = this.reorderNamedArguments(expr);
+        if (reordered2)
+          this.sizeRuntimeNamedStrings(reordered2, expr);
+        return reordered2;
+      };
+      const valueless = expr.firstOutputResult === true ? declarationNamed(this.ast.functions, nameUpper) ?? this.libraryFunctionDeclaration(nameUpper, expr.libraryFunction) : void 0;
+      if (valueless !== void 0) {
+        return this.firstOutputOfCall(expr, valueless.varBlocks, () => {
+          const args = reorder();
+          if (args)
+            return args;
+          throw new Error(`Internal error: no parameters of '${expr.functionName}'`);
+        });
+      }
+      const reordered = reorder();
       if (reordered) {
-        this.sizeRuntimeNamedStrings(reordered, expr);
         return `${expr.functionName}(${reordered.join(", ")})`;
       }
     }
@@ -139493,40 +140282,50 @@ var CodeGenerator = class _CodeGenerator {
     const funcDecl = declarationNamed(this.ast?.functions, nameUpper);
     const calleeBlocks = funcDecl?.varBlocks ?? this.libraryFunctionDeclaration(nameUpper, expr.libraryFunction)?.varBlocks ?? this.findMethodDeclaration(this.currentFBName ?? this.currentProgramName, nameUpper)?.varBlocks;
     const calleeParams = calleeBlocks ? this.callParameterDecls(calleeBlocks) : void 0;
-    const args = expr.arguments.map((arg, idx) => {
-      const param = calleeParams?.[idx];
-      return arg.inOutTemp === true && param?.blockType === "VAR_IN_OUT" ? this.tempInOutArgument(arg.value, param.type) : this.generateExpression(arg.value);
-    });
-    if (calleeBlocks === void 0 && RUNTIME_TEXT_HELPERS.has(nameUpper)) {
-      expr.arguments.forEach(({ value }, i) => {
-        let text = value;
-        while (text.kind === "ParenthesizedExpression")
-          text = text.expression;
-        if (text.kind === "LiteralExpression" && text.literalType === "STRING") {
-          args[i] = `TO_STRING(${args[i]})`;
-        }
+    const generateArgs = () => {
+      const args = expr.arguments.map((arg, idx) => {
+        const param = calleeParams?.[idx];
+        return arg.inOutTemp === true && param?.blockType === "VAR_IN_OUT" ? this.tempInOutArgument(arg.value, param.type) : this.generateExpression(arg.value);
       });
+      if (calleeBlocks === void 0 && RUNTIME_TEXT_HELPERS.has(nameUpper)) {
+        expr.arguments.forEach(({ value }, i) => {
+          let text = value;
+          while (text.kind === "ParenthesizedExpression")
+            text = text.expression;
+          if (text.kind === "LiteralExpression" && text.literalType === "STRING") {
+            args[i] = `TO_STRING(${args[i]})`;
+          }
+        });
+      }
+      if (calleeBlocks === void 0 && RUNTIME_HELPERS.has(nameUpper)) {
+        expr.arguments.forEach(({ value }, i) => {
+          args[i] = this.runtimeHelperArgument(value, args[i]);
+        });
+      }
+      const suppliedArgs = args.length;
+      if (calleeBlocks)
+        this.padOmittedArguments(args, calleeBlocks, expr.arguments);
+      const paramTypes = this.getParamTypes(nameUpper);
+      if (paramTypes) {
+        this.coerceUserFuncArgs(args, expr.arguments, paramTypes);
+      }
+      if (calleeBlocks) {
+        this.temporalInputs(args, expr.arguments, calleeBlocks);
+        const supplied = args.slice(0, suppliedArgs);
+        this.bindPositionalReferenceInputs(supplied, calleeBlocks, expr.arguments);
+        args.splice(0, suppliedArgs, ...supplied);
+      }
+      this.sizeRuntimeNamedStrings(args, expr);
+      return args;
+    };
+    if (expr.firstOutputResult === true && calleeBlocks !== void 0) {
+      return this.firstOutputOfCall(expr, calleeBlocks, generateArgs);
     }
-    if (calleeBlocks === void 0 && RUNTIME_HELPERS.has(nameUpper)) {
-      expr.arguments.forEach(({ value }, i) => {
-        args[i] = this.runtimeHelperArgument(value, args[i]);
-      });
-    }
-    const suppliedArgs = args.length;
-    if (calleeBlocks)
-      this.padOmittedArguments(args, calleeBlocks, expr.arguments);
-    const paramTypes = this.getParamTypes(nameUpper);
-    if (paramTypes) {
-      this.coerceUserFuncArgs(args, expr.arguments, paramTypes);
-    }
-    if (calleeBlocks) {
-      this.temporalInputs(args, expr.arguments, calleeBlocks);
-      const supplied = args.slice(0, suppliedArgs);
-      this.bindPositionalReferenceInputs(supplied, calleeBlocks, expr.arguments);
-      args.splice(0, suppliedArgs, ...supplied);
-    }
-    this.sizeRuntimeNamedStrings(args, expr);
-    return `${expr.functionName}(${args.join(", ")})`;
+    return `${expr.functionName}(${generateArgs().join(", ")})`;
+  }
+  /** A call of a FUNCTION without a result used as a value: its first VAR_OUTPUT. */
+  firstOutputOfCall(expr, varBlocks, generateArgs) {
+    return this.generateOutputMethodCall({ varBlocks }, expr, generateArgs, (args) => this.qualifyHiddenFunctionCall(expr, `${expr.functionName}(${args.join(", ")})`));
   }
   /** STRING or WSTRING when `name` is one, also through TYPE aliases of the sources and libraries. */
   stringKindNamed(name) {
@@ -139894,6 +140693,11 @@ var CodeGenerator = class _CodeGenerator {
       this.padOmittedArguments(args, method.varBlocks, callArgs, defaultCall);
     }
     return args;
+  }
+  /** The type name of a call's value: the result, else the first VAR_OUTPUT. */
+  valueTypeName(routine) {
+    const type2 = routine.returnType ?? this.methodOutputParam(routine)?.type;
+    return type2?.name.toUpperCase();
   }
   /** The first VAR_OUTPUT of a value-less METHOD: the TwinCAT/CODESYS call result. */
   methodOutputParam(method) {
@@ -144300,7 +145104,7 @@ function unlockedTaskRaces(ast, model, libraryBlocks) {
       for (const b of running) {
         if (a === b)
           continue;
-        const add = (key, kind) => {
+        const add2 = (key, kind) => {
           const shared = tracer.staticVariable(key);
           const declared3 = shared ?? globals.get(key);
           if (declared3 === void 0 || found.has(key))
@@ -144319,13 +145123,13 @@ function unlockedTaskRaces(ast, model, libraryBlocks) {
             continue;
           const hit = others.some((o) => o.global === global2 && meet(path, o.path) && severalWordsAt(ast, type2, path.length > o.path.length ? path : o.path));
           if (hit)
-            add(global2, "value");
+            add2(global2, "value");
         }
         const run = b.runs.flatMap((r) => r.instanceBodies);
         for (const one2 of a.runs.flatMap((r) => r.instanceBodies)) {
           const both = run.some((o) => o.root === one2.root && o.body === one2.body && samePlace(o.path, one2.path));
           if (both)
-            add(one2.root, one2.path.length > 0 ? "held" : "instance");
+            add2(one2.root, one2.path.length > 0 ? "held" : "instance");
         }
         const uses = b.runs.flatMap((r) => r.statics);
         for (const { variable, path, store } of a.runs.flatMap((r) => r.statics)) {
@@ -144334,7 +145138,7 @@ function unlockedTaskRaces(ast, model, libraryBlocks) {
             continue;
           const hit = uses.some((o) => o.variable === variable && meet(path, o.path) && (o.store || severalWordsAt(ast, type2, path.length > o.path.length ? path : o.path)));
           if (hit)
-            add(variable, "static");
+            add2(variable, "static");
         }
       }
     }
@@ -146396,7 +147200,7 @@ function nestedScopeLocals(n, isBlock) {
 function blockMemberScope(fb, ast, dependencies, isBlock) {
   const reads = /* @__PURE__ */ new Set();
   const instances = /* @__PURE__ */ new Set();
-  const add = (s) => {
+  const add2 = (s) => {
     for (const n of s.reads)
       reads.add(n);
     for (const n of s.instances)
@@ -146407,7 +147211,7 @@ function blockMemberScope(fb, ast, dependencies, isBlock) {
   let base;
   while (own !== void 0) {
     seen.add(own.name.toUpperCase());
-    add(scopeOf(own.varBlocks, isBlock, own.properties.map((p) => p.name)));
+    add2(scopeOf(own.varBlocks, isBlock, own.properties.map((p) => p.name)));
     base = own.extends?.toUpperCase();
     own = base === void 0 || seen.has(base) ? void 0 : declarationNamed(ast.functionBlocks, base);
   }
@@ -146683,7 +147487,7 @@ function computeChunkDeps(kind, name, ast, ownership, index, fbInitGlobals, depe
   const deps = [];
   let written2;
   const writtenInCpp = () => written2 ??= new Set([...code.matchAll(/\b[A-Za-z_]\w*__\w+/g)].map(([n]) => n.toUpperCase()));
-  const add = (library, declared3, kind2) => {
+  const add2 = (library, declared3, kind2) => {
     if (library === void 0)
       return;
     const beside = clashRenamedName(declared3, library);
@@ -146698,22 +147502,22 @@ function computeChunkDeps(kind, name, ast, ownership, index, fbInitGlobals, depe
   };
   for (const n of referenced2.types) {
     const library = ownership.types.get(n) ?? ownership.names.get(n);
-    add(library, n, library === void 0 ? void 0 : depKind(library, n, "type"));
+    add2(library, n, library === void 0 ? void 0 : depKind(library, n, "type"));
   }
   for (const n of referenced2.names) {
     const library = ownership.names.get(n);
-    add(library, n, library === void 0 ? void 0 : depKind(library, n, "call"));
+    add2(library, n, library === void 0 ? void 0 : depKind(library, n, "call"));
   }
   for (const n of referenced2.variables) {
     const library = ownership.variables.get(n);
-    add(library, n, library === void 0 ? void 0 : depKind(library, n, "value"));
+    add2(library, n, library === void 0 ? void 0 : depKind(library, n, "value"));
   }
   for (const n of referenced2.addresses) {
     const library = ownership.variables.get(n) ?? ownership.names.get(n);
-    add(library, n, library === void 0 ? void 0 : depKind(library, n, "address"));
+    add2(library, n, library === void 0 ? void 0 : depKind(library, n, "address"));
   }
   for (const dep of inherited)
-    add(dep.library, dep.name, dep.kind);
+    add2(dep.library, dep.name, dep.kind);
   deps.sort((a, b) => {
     if (a.library !== b.library)
       return a.library < b.library ? -1 : 1;
@@ -147309,7 +148113,7 @@ function describeChunkCandidate(candidate) {
 function buildChunkOriginCandidates(ownership, options) {
   const byUpper = /* @__PURE__ */ new Map();
   const errors = [];
-  const add = (candidate) => {
+  const add2 = (candidate) => {
     const key = `${candidate.kind}:${candidate.name.toUpperCase()}`;
     const list = byUpper.get(key) ?? [];
     list.push(candidate);
@@ -147323,7 +148127,7 @@ function buildChunkOriginCandidates(ownership, options) {
   const addDecl = (kind, name, declarationKind, declarationName, library, span, origin = "declaration") => {
     if (library === void 0)
       return;
-    add({
+    add2({
       kind,
       name,
       library,
@@ -147368,7 +148172,7 @@ function buildChunkOriginCandidates(ownership, options) {
   } else {
     for (const declaration of ownership.declarations) {
       if (declaration.kind === "function") {
-        add({
+        add2({
           kind: "function",
           name: declaration.name,
           library: declaration.library,
@@ -147380,7 +148184,7 @@ function buildChunkOriginCandidates(ownership, options) {
           column: declaration.column
         });
       } else if (declaration.kind === "functionBlock") {
-        add({
+        add2({
           kind: "functionBlock",
           name: declaration.name,
           library: declaration.library,
@@ -147392,7 +148196,7 @@ function buildChunkOriginCandidates(ownership, options) {
           column: declaration.column
         });
       } else if (declaration.kind === "program") {
-        add({
+        add2({
           kind: "functionBlock",
           name: `Program_${declaration.name}`,
           library: declaration.library,
@@ -147404,7 +148208,7 @@ function buildChunkOriginCandidates(ownership, options) {
           column: declaration.column
         });
       } else if (declaration.kind === "type" || declaration.kind === "interface") {
-        add({
+        add2({
           kind: "type",
           name: declaration.name,
           library: declaration.library,
@@ -147416,7 +148220,7 @@ function buildChunkOriginCandidates(ownership, options) {
           column: declaration.column
         });
       } else if (declaration.kind === "global") {
-        add({
+        add2({
           kind: "inlineGlobal",
           name: declaration.name,
           library: declaration.library,
@@ -147432,7 +148236,7 @@ function buildChunkOriginCandidates(ownership, options) {
   }
   for (const library of options?.fbInitGlobalsLibraries ?? []) {
     const name = libraryGlobalsFbInitName(library);
-    add({
+    add2({
       kind: "function",
       name,
       library,
@@ -147823,7 +148627,7 @@ function identicalDeclarations(ast, metadata, outside, ownerOf = groupOwnerOf(me
     l.name.toUpperCase()
   ]));
   const declared3 = /* @__PURE__ */ new Map();
-  const add = (node, name) => {
+  const add2 = (node, name) => {
     const library = ownerOf(node);
     if (library === void 0)
       return;
@@ -147840,12 +148644,12 @@ function identicalDeclarations(ast, metadata, outside, ownerOf = groupOwnerOf(me
     ...ast.functions,
     ...ast.programs
   ]) {
-    add(d, d.name);
+    add2(d, d.name);
   }
   for (const block of ast.globalVarBlocks) {
     for (const decl of block.declarations) {
       for (const name of decl.names)
-        add(block, name);
+        add2(block, name);
     }
   }
   const memberOf2 = /* @__PURE__ */ new Map();
@@ -149615,7 +150419,7 @@ var SectionReader = class {
     const { name, next } = this.header(i);
     const kind = this.word(i);
     const memberName = this.word(this.is(name + 1, "Dot") ? name + 2 : name);
-    const add = (start, from, to, memberKind) => {
+    const add2 = (start, from, to, memberKind) => {
       const varBlocks = [];
       const body = this.varBlocks(from, to, varBlocks);
       const closed = this.isClosed(start, to);
@@ -149632,7 +150436,7 @@ var SectionReader = class {
         this.actions.push({ pouName: this.word(name), ...section });
     };
     if (kind !== "PROPERTY") {
-      add(i, next, end, kind === "METHOD" ? "METHOD" : "ACTION");
+      add2(i, next, end, kind === "METHOD" ? "METHOD" : "ACTION");
       return end + 1;
     }
     for (let at2 = next; at2 < end; at2++) {
@@ -149640,7 +150444,7 @@ var SectionReader = class {
       if (accessor !== "GET" && accessor !== "SET")
         continue;
       const last2 = this.endOf(at2);
-      add(at2, at2 + 1, Math.min(last2, end), accessor);
+      add2(at2, at2 + 1, Math.min(last2, end), accessor);
       at2 = last2;
     }
     return end + 1;
@@ -151192,9 +151996,22 @@ function parameterDirection(blockType) {
   }
 }
 function manifestVisibility(member2) {
-  if (member2.internal === true)
-    return { visibility: "PROTECTED" };
+  if (member2.internal === true) {
+    return { visibility: "PROTECTED", internal: true };
+  }
   return member2.visibility === "PUBLIC" ? {} : { visibility: member2.visibility };
+}
+function accessorVisibilities(prop) {
+  const exported = (accessor) => {
+    const access = accessorAccess(prop, accessor);
+    return access.internal === true ? "PROTECTED" : access.visibility;
+  };
+  return {
+    ...prop.getterAccess !== void 0 ? { getVisibility: exported("getter") } : {},
+    ...prop.setterAccess !== void 0 ? { setVisibility: exported("setter") } : {},
+    ...prop.getterAccess?.specifier === "INTERNAL" ? { getInternal: true } : {},
+    ...prop.setterAccess?.specifier === "INTERNAL" ? { setInternal: true } : {}
+  };
 }
 function serializeProperty(prop) {
   return {
@@ -151204,6 +152021,7 @@ function serializeProperty(prop) {
     ...prop.getter !== void 0 ? { get: true } : {},
     ...prop.setter !== void 0 ? { set: true } : {},
     ...manifestVisibility(prop),
+    ...accessorVisibilities(prop),
     ...prop.isFinal === true ? { isFinal: true } : {},
     ...prop.isAbstract === true ? { isAbstract: true } : {}
   };
@@ -151285,7 +152103,7 @@ function serializeLocal(name, decl, block, ctx) {
     entry.access = access;
   return entry;
 }
-var POU_HEADER_RE = /^[ \t]*(FUNCTION_BLOCK|FUNCTION|PROGRAM|TYPE)[ \t]+(\w+)/gm;
+var POU_HEADER_RE = /^[ \t]*(FUNCTION_BLOCK|FUNCTION|PROGRAM|TYPE)[ \t]+(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL)[ \t]+(?=\w))*(\w+)/gm;
 function buildCategoryByPouName(sources) {
   const map2 = /* @__PURE__ */ new Map();
   for (const src of sources) {
@@ -151358,6 +152176,8 @@ function buildLibraryManifest(input) {
     const declared3 = libraryDeclaredNameOf(node) ?? node.name;
     const cppName = input.renamed.get(node.name.toUpperCase()) ?? node.name;
     entry.name = declared3;
+    if (node.access?.specifier === "INTERNAL")
+      entry.internal = true;
     if (cppName !== declared3)
       entry.cppName = cppName;
     return entry;
@@ -151662,19 +152482,19 @@ function buildLibraryManifest(input) {
 }
 function manifestNames2(manifest) {
   const names = /* @__PURE__ */ new Set();
-  const add = (entries) => {
+  const add2 = (entries) => {
     for (const e of entries ?? [])
       names.add(e.name.toUpperCase());
   };
   const addMethods = (methods) => {
-    add(methods);
+    add2(methods);
     for (const m of methods)
-      add(m.parameters);
+      add2(m.parameters);
   };
-  add(manifest.functions);
+  add2(manifest.functions);
   for (const f of manifest.functions)
-    add(f.parameters);
-  add(manifest.functionBlocks);
+    add2(f.parameters);
+  add2(manifest.functionBlocks);
   for (const fb of manifest.functionBlocks) {
     for (const vars of [
       fb.inputs,
@@ -151683,22 +152503,22 @@ function manifestNames2(manifest) {
       fb.locals,
       fb.temps
     ]) {
-      add(vars);
+      add2(vars);
     }
     addMethods(fb.methods ?? []);
-    add(fb.properties);
+    add2(fb.properties);
   }
-  add(manifest.types);
+  add2(manifest.types);
   for (const t of manifest.types) {
-    add(t.fields);
-    add(t.members);
+    add2(t.fields);
+    add2(t.members);
   }
-  add(manifest.interfaces);
+  add2(manifest.interfaces);
   for (const itf of manifest.interfaces ?? []) {
     addMethods(itf.methods);
-    add(itf.properties);
+    add2(itf.properties);
   }
-  add(manifest.globals);
+  add2(manifest.globals);
   return names;
 }
 function plainListVariableNames(ast) {
@@ -155483,7 +156303,7 @@ function libraryClashLosers(ast, archives, all, shadowed, blocked) {
 }
 function userDeclaredNames(ast, archives, collidingOnly = false) {
   const names = /* @__PURE__ */ new Set();
-  const add = (n) => {
+  const add2 = (n) => {
     names.add(n.toUpperCase());
   };
   for (const pou of [
@@ -155493,7 +156313,7 @@ function userDeclaredNames(ast, archives, collidingOnly = false) {
     ...ast.interfaces.filter((i) => i.library === void 0),
     ...ast.types
   ]) {
-    add(pou.name);
+    add2(pou.name);
   }
   const blocks = [
     ...ast.globalVarBlocks,
@@ -155501,7 +156321,7 @@ function userDeclaredNames(ast, archives, collidingOnly = false) {
   ];
   for (const block of blocks) {
     for (const decl of block.declarations)
-      decl.names.forEach(add);
+      decl.names.forEach(add2);
   }
   const cppNames = libraryDeclaredCppNames(archives);
   const shadowed = /* @__PURE__ */ new Set();
@@ -156892,6 +157712,10 @@ function runPipeline(source, options, continueOnError, unused) {
   stringByteIndex = hasFeature(dialect.features, FEATURES.string_byte_index);
   stringDefaultLength = defaultStringLength(dialect.features);
   const qualifiedOnlyEnabled = hasFeature(dialect.features, FEATURES.qualified_only_attribute);
+  const internalAccess = {
+    ...mergedOptions.libraryGroup === void 0 && mergedOptions.libraryName !== void 0 ? { library: mergedOptions.libraryName } : {},
+    librariesWarn: mergedOptions.strict !== true && hasFeature(dialect.features, FEATURES.library_internal_access)
+  };
   const strictEnumsEnabled = hasFeature(dialect.features, FEATURES.strict_enumerations);
   const unusedDeclarationsEnabled = hasFeature(dialect.features, FEATURES.unused_declarations);
   const iec3Rules = dialect.id === IEC_PROFILE.id;
@@ -157296,6 +158120,12 @@ function runPipeline(source, options, continueOnError, unused) {
       const plan = groupSharedPlan;
       const functionNames = new Set(ast.functions.map((f) => f.name.toUpperCase()));
       warnings.push(...siblingBareNameWarnings(ast, siblingNamespacesForWarnings, groupOwnerOf(groupMetadata), (upper, library) => plan.byLibrary.get(library.toUpperCase())?.get(upper)?.types?.mergedInto ?? library, mergedOptions.libraries ?? [], locateSuperArgument, (upper) => namedElsewhere(upper, functionNames.has(upper) ? "function" : "other")));
+    }
+    const internalUses = groupMetadata !== void 0 && siblingNamespacesForWarnings !== void 0 ? siblingInternalNameUses(ast, siblingNamespacesForWarnings, groupOwnerOf(groupMetadata), mergedOptions.libraries ?? [], locateSuperArgument) : internalLibraryNameUses(ast, mergedOptions.libraries ?? [], mergedOptions.libraryName, locateSuperArgument);
+    if ((groupMetadata !== void 0 || mergedOptions.libraryName !== void 0) && internalAccess.librariesWarn) {
+      warnings.push(...internalUses);
+    } else {
+      errors.push(...internalUses.map((use) => ({ ...use, severity: "error" })));
     }
     for (const archive of mergedOptions.libraries ?? []) {
       registerLibraryElementTypes(archive.manifest.types);
@@ -157781,6 +158611,7 @@ function runPipeline(source, options, continueOnError, unused) {
   };
   const newAnalyzer = () => new SemanticAnalyzer({
     strict: mergedOptions.strict === true,
+    internalAccess,
     features: dialect.features,
     dialect,
     sources: sourcesByFile
@@ -158295,7 +159126,7 @@ function leftOutOfAnalysis(pipeline, ast, source) {
 }
 function libraryDeclaredTypeNames(ast, archives, ownCppNames2 = {}) {
   const names = /* @__PURE__ */ new Map();
-  const add = (cppName, name) => {
+  const add2 = (cppName, name) => {
     if (cppName.toUpperCase() !== name.toUpperCase()) {
       names.set(cppName.toUpperCase(), name);
     }
@@ -158307,16 +159138,16 @@ function libraryDeclaredTypeNames(ast, archives, ownCppNames2 = {}) {
       ...m.interfaces ?? []
     ]) {
       if (cppName !== void 0)
-        add(cppName, name);
+        add2(cppName, name);
     }
   }
   for (const d of [...ast.types, ...ast.functionBlocks, ...ast.interfaces]) {
     const name = libraryDeclaredNameOf(d);
     if (name !== void 0)
-      add(d.name, name);
+      add2(d.name, name);
   }
   for (const [name, cppName] of Object.entries(ownCppNames2))
-    add(cppName, name);
+    add2(cppName, name);
   return names;
 }
 function declaringLibraryOf(pipeline) {

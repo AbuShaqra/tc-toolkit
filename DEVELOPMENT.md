@@ -2441,9 +2441,11 @@ TwinCAT switches, so the profile lists all 102 ids of the fork's own TwinCAT pro
 renamed; a UNION with a STRUCT of another library builds with packs compiled as a group; a library's own name qualifies its
 types; mixed signed and unsigned arithmetic follows TwinCAT's machine code), `a6a45a34` (2026-12-24;
 fork #639-#641, no patch: calls on the result of a block's own PROPERTY build in g++, a check with many libraries takes half
-the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY), and `d8cbb67c` (2026-12-25;
+the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY), `d8cbb67c` (2026-12-25;
 fork #642-#652, no patch: ten more TwinCAT switches, 113 ids; messages name a symbol as the code writes it; a program is
-refused when a pack was compiled with a declaration that another pack has otherwise now).
+refused when a pack was compiled with a declaration that another pack has otherwise now), and `18a92fc5` (2026-12-25; fork
+#653-#655, no patch: four more TwinCAT switches, 117 ids; what a library declares INTERNAL is refused in a test run, once the
+pack is compiled with this version, whose manifest records `internal`).
 
 ### C++ generation and the g++ build (roadmap R13)
 

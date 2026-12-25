@@ -193,6 +193,17 @@ function scanSource() {
     assert(fb.includes('VAR_INPUT') && fb.includes('VAR_OUTPUT') && !fb.includes('DoIt := nX > 0'), 'a block declaration holds its pins, not its body');
     assert(names.get('DoIt').declaration.includes('nX : DINT') && !names.get('DoIt').declaration.includes('DoIt := nX'), 'a method declaration holds its pins, not its body');
     assert(names.get('F_MISSING') && names.get('F_MISSING').kind === 'FUNCTION', 'a manifest entry the scan missed is still listed');
+    const marked = stlibSymbols({ formatVersion: 1, manifest: { name: 'L', version: '1', namespace: 'L',
+        functionBlocks: [{ name: 'FB_M', methods: [{ name: 'INNER' }, { name: 'FINAL' }], properties: [{ name: 'HID' }] }] },
+    sources: [{ fileName: 'L.st', source: [
+        'TYPE INTERNAL ST_In : STRUCT a : INT; END_STRUCT END_TYPE', 'FUNCTION INTERNAL F_In : BOOL', 'END_FUNCTION',
+        'FUNCTION_BLOCK INTERNAL ABSTRACT FB_M', 'METHOD INTERNAL Inner : BOOL', 'VAR_INPUT', 'nIn : INT;', 'END_VAR', 'END_METHOD',
+        'METHOD PROTECTED FINAL Final : BOOL', 'END_METHOD', 'PROPERTY INTERNAL Hid : INT', 'GET', 'END_GET', 'END_PROPERTY', 'END_FUNCTION_BLOCK'].join('\n') }] });
+    assert(marked.map((s) => s.name).sort().join() === 'FB_M,F_In,Final,Hid,Inner,ST_In', `a modifier is not taken for the name (${marked.map((s) => s.name).join()})`);
+    assert(marked.find((s) => s.name === 'Inner')?.declaration.includes('nIn : INT'), 'a member with a modifier keeps its parameters');
+    const same = stlibSymbols({ formatVersion: 1, manifest: { name: 'L', version: '1', namespace: 'L' },
+        sources: [{ fileName: 'L.st', source: 'FUNCTION_BLOCK Internal EXTENDS FB_B\nEND_FUNCTION_BLOCK\nINTERFACE INTERNAL Internal IMPLEMENTS I_B\nEND_INTERFACE' }] });
+    assert(same.map((s) => s.name).join() === 'Internal,Internal', `a block may itself be named like a modifier (${same.map((s) => s.name).join()})`);
     const masked = maskComments("a := 'x(* y'; (* c *) b; // tail");
     assert(masked.includes("'x(* y'") && masked.includes('b;') && !masked.includes(' c ') && !masked.includes('tail'),
         'comments are masked, a comment marker in a string is not');

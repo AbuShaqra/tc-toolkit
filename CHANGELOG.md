@@ -40,7 +40,7 @@
   enabled, the variant and group names.
 - **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
   declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
-- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 113 features, among them omitted named
+- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 117 features, among them omitted named
   arguments, trailing commas in calls and enums, short-circuit boolean operators, statement labels, `S=`/`R=`
   assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT` variables, arguments on ACTION calls and
   `VAR_IN_OUT CONSTANT`. As in TwinCAT, an integer stored into a pointer is now a warning, and an error in a
@@ -75,6 +75,8 @@
   like a keyword (`Protected`).
 - **Build Project knows more library symbols, and C++ generation no longer stops on them:** `HRESULT`, symbols only a
   downloaded stub pack declares, and library constants whose value the project's `.tmc` does not give.
+- **Build Project accepts more TwinCAT code:** a function without a result used as a value (its first output), an access
+  modifier on `GET` or `SET` of a property, an empty initial value `:= ()`, and a pointer converted to a time or a date.
 - **False errors from library declarations in Build Project**, on correct code:
   - a constant or a literal for a library's `VAR_IN_OUT CONSTANT` parameter (C++ generation still stops on one given to a block's own, or on an address given to a function's pointer);
   - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
