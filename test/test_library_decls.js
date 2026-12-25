@@ -966,6 +966,28 @@ function inputsOf(project) {
         { functionBlocks: [{ name: 'FB_SYNPACKED', methods: [{ name: 'MRUN' }] }], functions: [{ name: 'F_SYNPACKED' }, { name: 'F_SYNPACKEDMIXED' }], globals: [{ name: 'CSYNPACKED' }] });
         pack('SynPackBase', 'FUNCTION_BLOCK FB_SynBase\nVAR_INPUT\n    stHead : ST_SynHead;\nEND_VAR\nEND_FUNCTION_BLOCK\n\nTYPE ST_SynHead :\nSTRUCT\n    a : INT;\nEND_STRUCT\nEND_TYPE\n');
         fs.writeFileSync(path.join(cache, 'index.json'), JSON.stringify({ index: { packVersion: '1.0.0', libraries: { SynMotion: { dependencies: ['SynPackBase'] }, SynPackBase: { dependencies: ['SynMotion'] } } } }));
+        // A pack of the version the project pins is read in the place of the newest one, once it is in the cache
+        {
+            const file = fs.readdirSync(project.projectDir, { recursive: true }).map(f => path.join(project.projectDir, String(f))).find(f => /\.plcproj$/i.test(f)) || '';
+            const title = 'SynMotion';
+            const before = fs.readFileSync(file, 'utf8');
+            const index = { packVersion: '1.0.0', libraries: { [title]: { libraryVersion: '9.0.0.0', dependencies: [], olderVersions: [{ libraryVersion: '8.0.0.0', dependencies: [] }] } } };
+            const versionsCache = path.join(SCRATCH, 'packs-older');
+            const write = (/** @type {string} */ folder, /** @type {string} */ name) => {
+                fs.mkdirSync(path.join(versionsCache, '1.0.0', folder), { recursive: true });
+                fs.writeFileSync(path.join(versionsCache, '1.0.0', folder, `${title}.stlib`), JSON.stringify({ manifest: { name: title, namespace: 'SynMotion', functions: [{ name }] }, sources: [{ fileName: `${title}.st`, source: `FUNCTION ${name} : BOOL\nEND_FUNCTION\n` }] }));
+            };
+            write(title, 'F_SynNewest');
+            fs.writeFileSync(path.join(versionsCache, 'index.json'), JSON.stringify({ index }));
+            const namesNow = () => ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: versionsCache }).knownNames;
+            fs.writeFileSync(file, before.replace('Synthetic Motion Library, * (', 'SynMotion, 8.0.0.0 ('));
+            assert(fs.readFileSync(file, 'utf8') !== before, 'PACK: the project pins the older version');
+            assert(namesNow().has('f_synnewest'), 'PACK: until the older pack is downloaded, the newest one is read');
+            write(`${title}@8.0.0.0`, 'F_SynOlder');
+            assert(namesNow().has('f_synolder') && !namesNow().has('f_synnewest'), 'PACK: the pack of the version the project pins is read');
+            fs.writeFileSync(file, before);
+            assert(namesNow().has('f_synnewest') && !namesNow().has('f_synolder'), 'PACK: and the newest for a project that does not pin it');
+        }
         const packed = ld.gatherLibraryKnowledge({ projectDir: project.projectDir, roots: [project.ws], stubCacheDir: cache });
         assert(packed.stats.stubPacks === 1, `PACK: the referenced library's pack is read (${packed.stats.stubPacks})`);
         const use = (/** @type {string} */ unit) => {

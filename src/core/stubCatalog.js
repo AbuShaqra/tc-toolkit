@@ -21,6 +21,7 @@
 'use strict';
 
 const fs = require('fs');
+const { agreedVersions } = require('./stubPacks');
 
 const DIRECTION_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
@@ -284,4 +285,13 @@ function catalogLibraryNames(catalog) {
     return names;
 }
 
-module.exports = { stlibTypes, fillTypes, withStubTypes, catalogLibraryNames };
+/**
+ * The version of each library a catalog's projects use, by the library's own name, where they agree.
+ * @param {Array<Object>} catalog
+ * @returns {Map<string, string>} Upper-cased title → version.
+ */
+function catalogLibraryVersions(catalog) {
+    return agreedVersions(catalog.map((entry) => [entry.title, String(entry.version || '')]));
+}
+
+module.exports = { stlibTypes, fillTypes, withStubTypes, catalogLibraryNames, catalogLibraryVersions };

@@ -1154,6 +1154,13 @@ src/
                         An index entry's optional `libraryVersion` is the library version its pack describes: shown
                         by the Libraries view and the MCP library tools, and noted in a test run when the project
                         pins another one (stubVersionRelation compares concrete versions only).
+                        `olderVersions` lists a library's packs of older versions, cached as `<name>@<version>` beside the
+                        newest: `indexForVersions` puts the one the project pins (`projectVersions`) in the place of the
+                        newest, for test runs, the editor's views (`agreedVersions`: projects that differ share the
+                        newest) and Compile Project (`libraryDecls.js`, from the cache only). `conflictsWith` names the packs
+                        the compiler refuses beside it; stubPacksFor checks that again on what really got loaded, and
+                        takes the newest instead, as when the older pack cannot be fetched. Older packs come first on
+                        `-L`: of two declarations with one name the compiler takes the first pack's.
                         `onProgress` reports the index fetch when the cached copy is stale, each pack that
                         actually needs fetching (its step counted among the packs fetched in that batch), and a
                         local stub when `ensureLocalStub` is about to build one (never for a cached or

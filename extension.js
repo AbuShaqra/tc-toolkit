@@ -33,7 +33,7 @@ const { TwinCatTreeDataProvider } = require('./src/treeDataProvider');
 const { TwinCatReferencesProvider } = require('./src/referencesProvider');
 const { TwinCatLibraryTreeDataProvider } = require('./src/libraryTreeProvider');
 const { stubPacksFor } = require('./src/core/stubPacks');
-const { withStubTypes, catalogLibraryNames } = require('./src/core/stubCatalog');
+const { withStubTypes, catalogLibraryNames, catalogLibraryVersions } = require('./src/core/stubCatalog');
 const { createStubDownloadStatus } = require('./src/stubDownloadStatus');
 const { checkSetup } = require('./src/compileCheck');
 // Lives under media/ because the webview loads it with a <script> tag; it is written to require()
@@ -402,7 +402,7 @@ function activate(context) {
         }
         const scope = stubDownloadStatus.scope();
         try {
-            return await stubPacksFor(catalogLibraryNames(catalog), { ...options, onProgress: scope.progress });
+            return await stubPacksFor(catalogLibraryNames(catalog), { ...options, versions: catalogLibraryVersions(catalog), onProgress: scope.progress });
         } finally {
             scope.end();
         }

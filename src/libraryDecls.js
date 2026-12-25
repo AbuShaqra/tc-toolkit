@@ -46,7 +46,7 @@ const path = require('path');
 const libsymbols = require('./lsp/libsymbols');
 const { indexLibraryNamespaces, getLibraryNamespaces, VIRTUAL_NAMESPACES, globalTypesNamespace } = require('./lsp/libraries');
 const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
-const { defaultCacheDir, packFolder } = require('./core/stubPacks');
+const { defaultCacheDir, packFolder, projectVersions, agreedVersions, indexForVersions } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
 const { projectArchiveDeclarations } = require('./core/libraryArchiveDecls');
 const { packRecords, packDeclarations } = require('./core/stubPackDecls');
@@ -551,6 +551,8 @@ const MAX_STUB_PACK_BYTES = 32 * 1024 * 1024;
  * @param {Map<string, {library: string, namespace: string}>} referenced Upper-cased library name (Include head, title
  *   or namespace) → the library as the project references it.
  * @param {string} [cacheDir]
+ * @param {Map<string, string>} [versions] Upper-cased library title → the version the project uses: an older one with a
+ *   pack of its own is read from that, once it is downloaded.
  * @returns {{names: Set<string>, namespaces: Set<string>, titles: string[], packs: number, parsed: number,
  *   found: Array<{library: string, namespace: string, referenced: boolean, records: any}>}}
  *   Names lower-cased; the namespace values as written (their heads are added by the caller).
@@ -558,7 +560,7 @@ const MAX_STUB_PACK_BYTES = 32 * 1024 * 1024;
  *   `packs`: how many cached packs were used; `parsed`: how many had to be read this call (the
  *   others came from the `(path, size, mtime)` cache).
  */
-function cachedStubKnowledge(referenced, cacheDir = defaultCacheDir()) {
+function cachedStubKnowledge(referenced, cacheDir = defaultCacheDir(), versions = new Map()) {
     /** @type {Set<string>} */
     const names = new Set();
     /** @type {Set<string>} */
@@ -578,6 +580,7 @@ function cachedStubKnowledge(referenced, cacheDir = defaultCacheDir()) {
         // No cached pack index: local stub packs are still read below.
     }
     const indexed = index && index.libraries && typeof index.libraries === 'object' ? index.libraries : null;
+    const forProject = indexed ? indexForVersions(index, referenced.keys(), versions) : index;
     const byUpper = new Map(Object.keys(indexed || {}).map(n => [n.toUpperCase(), n]));
     let read = 0;
     /** A pack file's content, or null. */
@@ -594,15 +597,24 @@ function cachedStubKnowledge(referenced, cacheDir = defaultCacheDir()) {
         }
         return packed.content;
     };
+    /** @type {Map<string, any>} */
+    const entries = new Map();
     const downloaded = (/** @type {string} */ name) => {
-        try { return contentOf(path.join(packFolder(index, name, cacheDir), `${name}.stlib`)); } catch (e) { return null; }
+        // The newest one stands in until the pack of the project's version is downloaded
+        for (const from of forProject === index ? [index] : [forProject, index]) {
+            let content = null;
+            try { content = contentOf(path.join(packFolder(from, name, cacheDir), `${name}.stlib`)); } catch (e) { /* a name that is no folder */ }
+            if (content) { entries.set(name, from.libraries[name]); return content; }
+        }
+        return null;
     };
     /** @type {string[]} */
     const needed = [];
     /** @type {Set<string>} */
     const seen = new Set();
     const dependenciesOf = (/** @type {string} */ name) => {
-        const list = indexed && indexed[name] && indexed[name].dependencies;
+        const entry = entries.get(name);
+        const list = entry && entry.dependencies;
         return (Array.isArray(list) ? list : []).flatMap(n => byUpper.get(String(n).toUpperCase()) || []);
     };
     for (const [ref, as] of referenced) {
@@ -859,7 +871,8 @@ function gatherLibraryKnowledge(o) {
         const title = (b.resolution || b.include).split(',')[0].trim();
         if (title && !b.namespace && !referenced.has(title.toUpperCase())) referenced.set(title.toUpperCase(), { library: title, namespace: '' });
     }
-    const stubs = cachedStubKnowledge(referenced, o.stubCacheDir);
+    const versions = agreedVersions(plcprojs.flatMap(file => projectVersions(file)));
+    const stubs = cachedStubKnowledge(referenced, o.stubCacheDir, versions);
     applyPackDeclarations(stubs.found, decls, knownNames, callables);
     markListAccess(decls, projectDir);
     for (const n of stubs.names) knownNames.add(n);
