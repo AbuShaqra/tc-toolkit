@@ -201,6 +201,9 @@ function scanSource() {
         'METHOD PROTECTED FINAL Final : BOOL', 'END_METHOD', 'PROPERTY INTERNAL Hid : INT', 'GET', 'END_GET', 'END_PROPERTY', 'END_FUNCTION_BLOCK'].join('\n') }] });
     assert(marked.map((s) => s.name).sort().join() === 'FB_M,F_In,Final,Hid,Inner,ST_In', `a modifier is not taken for the name (${marked.map((s) => s.name).join()})`);
     assert(marked.find((s) => s.name === 'Inner')?.declaration.includes('nIn : INT'), 'a member with a modifier keeps its parameters');
+    const same = stlibSymbols({ formatVersion: 1, manifest: { name: 'L', version: '1', namespace: 'L' },
+        sources: [{ fileName: 'L.st', source: 'FUNCTION_BLOCK Internal EXTENDS FB_B\nEND_FUNCTION_BLOCK\nINTERFACE INTERNAL Internal IMPLEMENTS I_B\nEND_INTERFACE' }] });
+    assert(same.map((s) => s.name).join() === 'Internal,Internal', `a block may itself be named like a modifier (${same.map((s) => s.name).join()})`);
     const masked = maskComments("a := 'x(* y'; (* c *) b; // tail");
     assert(masked.includes("'x(* y'") && masked.includes('b;') && !masked.includes(' c ') && !masked.includes('tail'),
         'comments are masked, a comment marker in a string is not');

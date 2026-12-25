@@ -307,7 +307,7 @@ function declarationText(rawLines, maskedLines, from, end, header) {
 /** A declaration's first line: its keyword, any access modifiers and its name (`METHOD INTERNAL Reset`; a member may itself be named `Final`). */
 const MODIFIERS = '(?:(?:PUBLIC|PRIVATE|PROTECTED|INTERNAL|ABSTRACT|FINAL)\\s+)*';
 const memberHead = new RegExp(`^(METHOD|PROPERTY|ACTION)\\s+${MODIFIERS}([A-Za-z_]\\w*)`, 'i');
-const pouHead = new RegExp(`^(FUNCTION_BLOCK|FUNCTION|PROGRAM|INTERFACE)\\s+${MODIFIERS}([A-Za-z_]\\w*)`, 'i');
+const pouHead = new RegExp(`^(FUNCTION_BLOCK|FUNCTION|PROGRAM|INTERFACE)\\s+${MODIFIERS}(?!(?:EXTENDS|IMPLEMENTS)\\b)([A-Za-z_]\\w*)`, 'i');
 const typeHead = new RegExp(`^TYPE\\s+${MODIFIERS}([A-Za-z_]\\w*)\\s*:`, 'i');
 
 /**
