@@ -1191,7 +1191,7 @@ function indexLibrarySymbols(rootDir, index, filesOut) {
  * they carry no `<Type>`, so they cannot match. Verified on the sample's 10,657 SubItems — zero
  * non-identifier member names are captured.
  */
-const TMC_SUBITEM = /<SubItem>\s*<Name>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/SubItem>/g;
+const TMC_SUBITEM = /<SubItem>\s*<Name>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo\b[^>]*>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/SubItem>/g;
 
 /** One dimension of an array member. Multi-dimensional members repeat the block. */
 const TMC_ARRAY_DIM = /<LBound>(-?\d+)<\/LBound>\s*<Elements>(\d+)<\/Elements>/g;
@@ -1216,7 +1216,7 @@ const TMC_ENUM_TEXT = /<EnumInfo>\s*<Text>\s*(?:<!\[CDATA\[)?([^<\]]*)(?:\]\]>)?
 const TMC_METHOD = /<Method>\s*<Name[^>]*>([^<]+)<\/Name>([\s\S]*?)<\/Method>/g;
 
 /** A method's parameter. Shaped like a SubItem, and it carries the same optional `ItemType`. */
-const TMC_PARAM = /<Parameter>\s*<Name[^>]*>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/Parameter>/g;
+const TMC_PARAM = /<Parameter>\s*<Name[^>]*>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo\b[^>]*>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/Parameter>/g;
 
 /** A method's return type. Absent on a method that returns nothing. */
 const TMC_RETURN_TYPE = /<ReturnType([^>]*)>([^<]*)<\/ReturnType>/;
@@ -1230,7 +1230,8 @@ const ITEM_TYPE_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_
 /**
  * Rebuilds a member's Structured Text declaration type from its `.tmc` shape.
  * `PointerTo="N"` (N levels) / `ReferenceTo="true"` (outside them) become the ST wrappers; `<ArrayInfo>`
- * becomes `ARRAY [..] OF`.
+ * becomes `ARRAY [..] OF`; `PointerTo` / `ReferenceTo` on its first block are of the array itself. Any other attribute there
+ * is a form not known to occur, and the type is then unknown.
  * The type name is kept *bare* (unqualified): parseTypeString resolves a bare name against the index,
  * which is where the library node for it lives.
  * @param {string} attrs Raw attribute text of the member's `<Type>` tag.
@@ -1248,6 +1249,9 @@ function tmcMemberType(attrs, typeText, arrayInfo) {
     if (/\bReferenceTo\s*=\s*"(?:1|true)"/i.test(attrs)) t = 'REFERENCE TO ' + t;
 
     if (arrayInfo) {
+        const heads = [...arrayInfo.matchAll(/<ArrayInfo\b([^>]*)>/g)].map(m => m[1].trim());
+        const outer = /^(PointerTo|ReferenceTo)\s*=\s*"(?:1|true)"$/i.exec(heads[0] || '');
+        if ((heads[0] && !outer) || heads.slice(1).some(Boolean)) return '';
         const dims = [];
         TMC_ARRAY_DIM.lastIndex = 0;
         let dim;
@@ -1256,7 +1260,7 @@ function tmcMemberType(attrs, typeText, arrayInfo) {
             const count = parseInt(dim[2], 10);
             dims.push(`${lower}..${lower + count - 1}`);
         }
-        if (dims.length) t = `ARRAY [${dims.join(', ')}] OF ${t}`;
+        if (dims.length) t = `${outer ? `${/^p/i.test(outer[1]) ? 'POINTER' : 'REFERENCE'} TO ` : ''}ARRAY [${dims.join(', ')}] OF ${t}`;
     }
     return t;
 }

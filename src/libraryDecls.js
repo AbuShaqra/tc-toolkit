@@ -251,7 +251,8 @@ function readType(raw, namespaces, constants) {
  * @returns {{text: string, base: string, deps: string[]}|null}
  */
 function readNestedType(raw, namespaces, constants) {
-    const t = String(raw || '').trim().replace(/\s+/g, ' ');
+    // `INT (INT#1..10)`: a bound with its type written before it is that number
+    const t = String(raw || '').trim().replace(/\s+/g, ' ').replace(/(?<=[([,.] ?)(?:[SUDL]|US|UD|UL)?INT#(?=[+-]?\d)/gi, '');
     if (!t) return null;
     /** An integer literal, or a known library constant's value; null otherwise. */
     const bound = (/** @type {string} */ b) => {
@@ -389,9 +390,9 @@ function stripNamespaces(text, namespaces) {
  * @property {string} [library] The library title the signatures dump files it under ('' unknown).
  */
 
-const TMC_ANY_SUBITEM = /<SubItem>\s*<Name([^>]*)>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/SubItem>/g;
+const TMC_ANY_SUBITEM = /<SubItem>\s*<Name([^>]*)>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo\b[^>]*>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/SubItem>/g;
 const TMC_ENUM_PAIR = /<EnumInfo>\s*<Text>\s*(?:<!\[CDATA\[)?([^<\]]*)(?:\]\]>)?\s*<\/Text>\s*<Enum>([^<]*)<\/Enum>/g;
-const TMC_BASE_TYPE = /<BaseType([^>]*)>([^<]*)<\/BaseType>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)/;
+const TMC_BASE_TYPE = /<BaseType([^>]*)>([^<]*)<\/BaseType>((?:\s*<ArrayInfo\b[^>]*>[\s\S]*?<\/ArrayInfo>)*)/;
 const TMC_ACTION = /<Action>\s*<Name[^>]*>([^<]+)<\/Name>/g;
 
 /** `name` without `prefix`, when what is left is a name. */

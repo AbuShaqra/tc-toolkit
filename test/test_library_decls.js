@@ -704,8 +704,22 @@ function inputsOf(project) {
         assert(results === 'GetRef:REFERENCE TO DINT; GetPtr:POINTER TO POINTER TO ST_SynPos; GetRange:INT (0..5); pName:POINTER TO STRING(80)',
             `TMC: a method's and a property's result keep theirs (${results})`);
 
+        // The array itself behind a pointer or a reference: the attribute stands on its first dimension
+        const arrayInfo = (attrs = '', lower = 1, count = 4) => `<ArrayInfo${attrs}><LBound>${lower}</LBound><Elements>${count}</Elements></ArrayInfo>`;
+        const ARRAYS = dataType('ST_SynArrays', sub('pa', 'ST_SynPos', '', arrayInfo(' PointerTo="1"', 0, 10)) + sub('ra', 'INT', '', arrayInfo(' ReferenceTo="true"') + arrayInfo('', 0, 2))
+            + sub('pap', 'BYTE', ' PointerTo="1"', arrayInfo(' PointerTo="1"')) + sub('plain', 'INT', '', arrayInfo() + arrayInfo('', 0, 2)) + sub('odd', 'INT', '', arrayInfo(' Level="0"') + arrayInfo(' Level="1"')) + sub('last', 'DINT'));
+        const CALL = dataType('FB_SynTakes', `<Method><Name>Take</Name><Parameter><Name>pIn</Name><Type>ST_SynPos</Type>${arrayInfo(' PointerTo="1"')}<BitSize>64</BitSize></Parameter></Method>` + FB_PROPS);
+        const read = new Map(ld.parseTmcDeclarations(withTypes(ARRAYS, CALL)(TMC)).decls.map(d => [d.name, d]));
+        const arrays = read.get('ST_SynArrays').members.map(m => `${m.name}:${m.type}`).join('; ');
+        assert(arrays === 'pa:POINTER TO ARRAY [0..9] OF ST_SynPos; ra:REFERENCE TO ARRAY [1..4, 0..1] OF INT; pap:POINTER TO ARRAY [1..4] OF POINTER TO BYTE; plain:ARRAY [1..4, 0..1] OF INT; odd:; last:DINT',
+            `TMC: a pointer or a reference to an array keeps the array, and an array written another way has no type (${arrays})`);
+        const takes = read.get('FB_SynTakes').methods[0].params.map(p => p.type).join();
+        assert(takes === 'POINTER TO ARRAY [1..4] OF ST_SynPos', `TMC: so does a method's parameter (${takes})`);
+
         const t = (/** @type {string} */ s) => ld.readType(s, new Set());
         const textOf = (/** @type {string} */ s) => { const r = t(s); return r ? r.text : null; };
+        assert(textOf('INT (INT#1..10)') === 'INT (1..10)' && textOf('UINT (UINT#0..UINT#16#FF)') === 'UINT (0..16#FF)' && textOf('ARRAY [INT#1..DINT#-1] OF INT') === 'ARRAY [1..-1] OF INT' && textOf('INT (REAL#1..10)') === null,
+            'TYPE: a bound with its type written before it is that number');
         assert(textOf('INT (0..10)') === 'INT (0..10)' && textOf('uint(1..16#7FFF)') === 'UINT (1..16#7FFF)' && textOf('DINT (-5 .. 5)') === 'DINT (-5..5)' && textOf('ARRAY [0..1] OF INT') === 'ARRAY [0..1] OF INT',
             'TYPE: a subrange with literal bounds is written as it is');
         assert(textOf('POINTER TO INT (0..5)') === 'POINTER TO INT' && textOf('REFERENCE TO USINT (1..16)') === 'REFERENCE TO USINT' && textOf('POINTER TO POINTER TO INT (0..5)') === 'POINTER TO POINTER TO INT',
