@@ -280,6 +280,35 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
                 ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Plain']
             ]);
             assert(initStub.ok, `a pack with an FB_init that takes an argument compiles (${initStub.note})`);
+            // An older pack that cannot be fetched: the local pack is made beside the newest, never without the library
+            const packSource = path.join(cacheDir, 'dep-src');
+            fs.mkdirSync(packSource, { recursive: true });
+            fs.writeFileSync(path.join(packSource, 'b.st'), 'TYPE ST_B :\nSTRUCT\n a : INT;\nEND_STRUCT\nEND_TYPE\n');
+            const depBuild = spawnSync(process.execPath, [bundled, '--compile-lib', path.join(packSource, 'b.st'), '-o', packSource, '--lib-name', 'DepLib', '--lib-version', '2.0.0',
+                '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json')], { encoding: 'utf8', windowsHide: true });
+            assert(depBuild.status === 0, `the pack the local one needs compiles (${depBuild.stderr})`);
+            const depPack = fs.readFileSync(path.join(packSource, 'DepLib.stlib'));
+            const depIndex = { formatVersion: 1, packVersion: '1', libraries: { DepLib: {
+                libraryVersion: '2.0.0.0', file: 'DepLib.stlib', sha256: require('crypto').createHash('sha256').update(depPack).digest('hex'), dependencies: [],
+                stlibFormatVersion: JSON.parse(depPack.toString()).formatVersion,
+                olderVersions: [{ libraryVersion: '1.0.0.0', file: 'gone.stlib', sha256: '00', dependencies: [], stlibFormatVersion: 1 }] } } };
+            const readArchive = libraryFormat.readLibrary;
+            /** @type {any} */ (libraryFormat).readLibrary = () => archiveNodes([['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Mine\nVAR_INPUT\n  stIn : ST_B;\nEND_VAR']]);
+            try {
+                const loaded = await stubPacksFor(new Set(['DEPLIB', 'NEEDSDEP']), {
+                    cacheDir: path.join(cacheDir, 'retry-cache'), indexUrl: 'https://x.invalid/index.json', versions: new Map([['DEPLIB', '1.0.0.0']]), complete: true,
+                    fetchImpl: /** @type {any} */ (async (/** @type {string} */ url) => {
+                        const body = String(url).endsWith('/index.json') ? Buffer.from(JSON.stringify(depIndex)) : String(url).endsWith('/DepLib.stlib') ? depPack : null;
+                        return body ? { ok: true, arrayBuffer: async () => body } : { ok: false, status: 404 };
+                    }),
+                    localStubs: { libraryFile: initSource, compilerPath: bundled, nodeCommand: process.execPath, extensionRoot: path.resolve(__dirname, '..') }
+                });
+                const made = loaded.files.get('NEEDSDEP');
+                assert(loaded.files.has('DEPLIB') && made && /stIn/.test(JSON.parse(fs.readFileSync(made, 'utf8')).sources[0].source),
+                    `a local pack keeps what needs a library whose older pack is missing (${loaded.used}; ${loaded.notes.join(' ')})`);
+            } finally {
+                /** @type {any} */ (libraryFormat).readLibrary = readArchive;
+            }
             const errorsOf = (declaration, stub = initStub) => {
                 const program = path.join(cacheDir, 'init-main.st');
                 fs.writeFileSync(program, `PROGRAM MAIN\nVAR\n    ${declaration}\nEND_VAR\nEND_PROGRAM\n`);

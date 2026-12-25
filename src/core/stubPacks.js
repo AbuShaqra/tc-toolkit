@@ -421,8 +421,8 @@ async function stubPacksFor(names, options = {}) {
     for (;;) {
         const { older, ...loaded } = await loadPacks(names, options, without);
         // Only now is it known what is loaded: a local pack brings its own dependencies, and a pack may be missing.
-        const refused = older.filter(({ name, conflictsWith, problem }) => problem
-            || (loaded.files.has(name.toUpperCase()) && conflictsWith.some((/** @type {any} */ n) => loaded.files.has(String(n).toUpperCase()))));
+        const refused = older.filter(({ name, conflictsWith, problem }) => !without.has(name) && (problem
+            || (loaded.files.has(name.toUpperCase()) && conflictsWith.some((/** @type {any} */ n) => loaded.files.has(String(n).toUpperCase())))));
         if (refused.length === 0) return { ...loaded, notes: [...said, ...loaded.notes] };
         for (const { name, problem } of refused) {
             without.add(name);
@@ -538,6 +538,9 @@ async function loadPacks(names, options = {}, without = new Set()) {
         }
     };
     await fetchWanted();
+    // stubPacksFor starts again with the newest pack then. A local pack made now would lose what needs that library.
+    const again = () => older.some((o) => o.problem && !without.has(o.name));
+    if (again()) return { dirs, used, notes, files, versions, older };
     // Referenced libraries that the public index does not carry: a local pack generated from the installed
     // `.library` archive (the local stubs library, `<cacheDir>/local/<name>/`) is used, or made first when the
     // caller supplied the `localStubs` options (compiler, library store settings).
@@ -557,6 +560,7 @@ async function loadPacks(names, options = {}, without = new Set()) {
                 if (known) add(known);
             }
             await fetchWanted();
+            if (again()) return { dirs, used, notes, files, versions, older };
         }
         if (local && options.localStubs && typeof options.localStubs === 'object' && localStubStale(local.name, cacheDir, packDirs())) {
             const res = await ensureLocalStub(local.name, {

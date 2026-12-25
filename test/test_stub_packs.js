@@ -278,6 +278,8 @@ async function unit() {
         const unversioned = lib('B', [], { olderVersions: [old('B', [])] });
         delete unversioned.libraryVersion;
         assert((await load({ B: unversioned }, ['B'])).of('B') === 'B old', 'an older pack is used also where the index does not say the newest version');
+        const marked = await load({ B: lib('B', [], { olderVersion: true }) }, ['B'], { missing: ['B.stlib'] });
+        assert(!marked.used.includes('B') && marked.notes.length > 0, 'an index that uses our own mark on a newest pack does not make the loading go on for ever');
         const twice = plcproj(temp, ['B'], '1.0.0.0');
         fs.writeFileSync(twice, fs.readFileSync(twice, 'utf8').replace('</Project>', '<ItemGroup><LibraryReference Include="B,2.0.0.0,Some Vendor"><Namespace>B2</Namespace></LibraryReference></ItemGroup></Project>'));
         assert(JSON.stringify(projectVersions(twice)) === '[["B","1.0.0.0"],["B","2.0.0.0"]]', `a library referenced in two versions gives both (${JSON.stringify(projectVersions(twice))})`);
