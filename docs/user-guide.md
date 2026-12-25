@@ -242,9 +242,9 @@ definitions on this machine may no longer match. *Don't show again* turns the of
 
 **A library with no local data** (a fresh clone has no `_Libraries` folder or `.tmc`) shows the
 definitions from its unit-test stub pack, when there is one (see [Library stubs](#library-stubs)): its
-row says **stub**, and its tooltip says where the definitions come from. There is one stub per library, for one
-version of it: a row that says **stub for 3.3.75.0** means the stub describes that version while your project uses
-another one, or the latest installed. (A pack made from the public documentation alone does not say its version.)
+row says **stub**, and its tooltip says where the definitions come from. The stub is of
+the version your project uses where there is a pack of it, else of the newest: a row that says **stub for 3.3.75.0** means
+the stub describes that version while your project uses another one, or the latest installed. (A pack made from the public documentation alone does not say its version.)
 They are declarations without any code, and may leave out an input or output whose type the pack lacks.
 `tcToolkit.tests.libraryStubs` set to `off` turns this off too.
 
@@ -1079,7 +1079,8 @@ the library itself would do.
 
 How a test run uses them:
 
-- It looks at the libraries the `.plcproj` references and loads a pack for each one there is a pack for.
+- It looks at the libraries the `.plcproj` references and loads a pack for each one there is a pack for: of the version
+  the project uses when there is one, else of the newest, and the run says so.
 - The packs come from TC Toolkit's public stub releases,
   [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs), one compiled `.stlib` per library. They are
   downloaded once into `~/.tc-toolkit/library-stubs`, each file is checked against the release's SHA-256, they

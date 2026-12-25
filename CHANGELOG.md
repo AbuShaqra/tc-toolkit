@@ -17,7 +17,8 @@
   a pack generated on your machine from its declarations, with its documentation comments.
 - **Stub definitions in the editor.** PLC Libraries, completion and the diagnostics use a pack for a library
   this machine has no data for, and fill the gaps of one it knows only in part. Rows are marked **stub** or
-  **part stub**, and name the stub's library version when it is not the project's.
+  **part stub**, and name the stub's library version when it is not the project's. A project that uses an older version of
+  a library gets the stub pack of that version, where the releases have one.
 - **Installed libraries complete without an export or a build**: TwinCAT's own contents list of each installed
   library supplies the names of its blocks, functions, interfaces, types, methods and properties.
 - **Compare as ST.** **Compare with Git / Index / Revision (ST)** show an object's Structured Text with the XML

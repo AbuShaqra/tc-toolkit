@@ -871,7 +871,7 @@ function gatherLibraryKnowledge(o) {
         const title = (b.resolution || b.include).split(',')[0].trim();
         if (title && !b.namespace && !referenced.has(title.toUpperCase())) referenced.set(title.toUpperCase(), { library: title, namespace: '' });
     }
-    const versions = agreedVersions(plcprojs.flatMap(file => [...projectVersions(file)]));
+    const versions = agreedVersions(plcprojs.flatMap(file => projectVersions(file)));
     const stubs = cachedStubKnowledge(referenced, o.stubCacheDir, versions);
     applyPackDeclarations(stubs.found, decls, knownNames, callables);
     markListAccess(decls, projectDir);

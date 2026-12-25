@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
-const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, stubLibraryVersion, STLIB_FORMATS } = require('../src/core/stubPacks');
+const { stubPackDirs, stubPacksFor, referencedLibraries, stubVersionRelation, stubLibraryVersion, projectVersions, STLIB_FORMATS } = require('../src/core/stubPacks');
 const { stlibTypes, withStubTypes, fillTypes, catalogLibraryNames, catalogLibraryVersions } = require('../src/core/stubCatalog');
 const { runProjectTests } = require('../src/core/testRunner');
 const { resolveGpp, thisMachine } = require('../src/gpp');
@@ -156,7 +156,7 @@ async function unit() {
         assert(virtualOff.dirs.length === 0 && virtualOff.used.length === 0, '`off` still passes nothing, virtual pack or not');
         const virtualFolder = await stubPackDirs(noRefs, { cacheDir: path.join(temp, 'v4'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(virtualFiles), folder: own });
         assert(virtualFolder.dirs.length === 1 && virtualFolder.used[0] === 'Mine', 'a custom folder still passes exactly its own .stlib files');
-        const referencedOnly = await stubPacksFor(new Set(['LIBA']), { cacheDir: path.join(temp, 'older5'), indexUrl: INDEX_URL, now,
+        const referencedOnly = await stubPacksFor(new Set(['LIBA']), { cacheDir: path.join(temp, 'v5'), indexUrl: INDEX_URL, now,
             fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(index))], [`${base}LibA.stlib`, packA]])) });
         assert(JSON.stringify(referencedOnly.used) === '["LibA"]' && !referencedOnly.used.some((name) => /^Tc3_GlobalTypes_/i.test(name)),
             'an index with no virtual pack behaves exactly as before');
@@ -241,11 +241,46 @@ async function unit() {
         assert(content(chosen) === packB.toString() && chosen.used.includes('LibC') && /stub 3\.3\.75\.0, project 3\.3\.40\.0/.test(chosen.notes.join(' ')), `beside a pack it cannot be loaded with, the newest is used, with the note (${chosen.notes.join(' ')})`);
         assert(content(await pick('older3', ['LibB'], '3.3.40.0', { conflictsWith: ['LibC'] })) === packOld.toString(), 'and the older one where that pack is not loaded');
         assert(content(await pick('older4', ['LibB'], '3.3.40.0', { stlibFormatVersion: 99 })) === packB.toString(), 'an older pack of a format the compiler does not read is not used');
-        for (const olderVersions of ['x', [null, 3, { libraryVersion: '../..' }]]) {
+        for (const [n, olderVersions] of ['x', [null, 3, { libraryVersion: '../..' }]].entries()) {
             const malformed = { ...versioned, libraries: { ...versioned.libraries, LibB: { ...versioned.libraries.LibB, olderVersions } } };
-            const got = await stubPackDirs(plcproj(temp, ['LibB'], '3.3.40.0'), { cacheDir: path.join(temp, 'older5'), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(malformed))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
+            const got = await stubPackDirs(plcproj(temp, ['LibB'], '3.3.40.0'), { cacheDir: path.join(temp, `malformed${n}`), indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(new Map([[INDEX_URL, Buffer.from(JSON.stringify(malformed))], [`${base}LibA.stlib`, packA], [`${base}LibB.stlib`, packB]])) });
             assert(content(got) === packB.toString(), 'a malformed list of older versions is ignored');
         }
+        // What is loaded decides, whatever brings it: a dependency, the packs always loaded, a local pack, another choice dropped.
+        const lib = (name, dependencies = [], extra = {}) => ({ libraryVersion: '2.0.0.0', file: `${name}.stlib`, sha256: sha(Buffer.from(name)), dependencies, stlibFormatVersion: 1, ...extra });
+        const old = (name, conflictsWith, dependencies = []) => ({ libraryVersion: '1.0.0.0', file: `${name}.old.stlib`, sha256: sha(Buffer.from(`${name} old`)), dependencies, stlibFormatVersion: 1, conflictsWith });
+        let world = 0;
+        const load = async (libraries, libs, { missing = [], prepare = () => {}, version = '1.0.0.0' } = {}) => {
+            const packCache = path.join(temp, `world${world++}`);
+            prepare(packCache);
+            const served = new Map([[INDEX_URL, Buffer.from(JSON.stringify({ formatVersion: 1, packVersion: '9.0.0', platform: 'twincat3', libraries }))]]);
+            for (const name of Object.keys(libraries)) {
+                served.set(`${base}${name}.stlib`, Buffer.from(name));
+                served.set(`${base}${name}.old.stlib`, Buffer.from(`${name} old`));
+            }
+            for (const file of missing) served.delete(`${base}${file}`);
+            const got = await stubPackDirs(plcproj(temp, libs, version), { cacheDir: packCache, indexUrl: INDEX_URL, now, fetchImpl: fakeFetch(served) });
+            return { ...got, of: (name) => (got.used.includes(name) ? fs.readFileSync(path.join(got.dirs[got.used.indexOf(name)], `${name}.stlib`)).toString() : 'not loaded') };
+        };
+        let got = await load({ B: lib('B', [], { olderVersions: [old('B', ['C'])] }), C: lib('C'), D: lib('D', ['C']) }, ['B', 'D']);
+        assert(got.of('B') === 'B' && got.of('C') === 'C', `a conflicting pack that comes as a dependency counts (${got.used})`);
+        got = await load({ B: lib('B', [], { olderVersions: [old('B', ['Tc3_GlobalTypes_X'])] }), Tc3_GlobalTypes_X: lib('Tc3_GlobalTypes_X') }, ['B']);
+        assert(got.of('B') === 'B', 'so does one that is always loaded');
+        got = await load({ B: lib('B', ['C'], { olderVersions: [old('B', ['A'])] }), C: lib('C'), A: lib('A'), E: lib('E', [], { olderVersions: [old('E', ['C'])] }) }, ['A', 'B', 'E']);
+        assert(got.of('B') === 'B' && got.of('E') === 'E', 'one that comes in only because another older pack was dropped counts too');
+        got = await load({ B: lib('B', [], { olderVersions: [old('B', ['C'])] }), C: lib('C') }, ['B', 'MyLocal'], { prepare: (packCache) => {
+            fs.mkdirSync(path.join(packCache, 'local', 'MyLocal'), { recursive: true });
+            fs.writeFileSync(path.join(packCache, 'local', 'MyLocal', 'MyLocal.stlib'), JSON.stringify({ formatVersion: 1, manifest: { name: 'MyLocal' }, dependencies: [{ name: 'C' }] }));
+        } });
+        assert(got.used.includes('MyLocal') && got.of('C') === 'C' && got.of('B') === 'B', `and one that a local pack needs (${got.used})`);
+        got = await load({ B: lib('B', [], { olderVersions: [old('B', [])] }), D: lib('D', ['B']) }, ['B', 'D'], { missing: ['B.old.stlib'] });
+        assert(got.of('B') === 'B' && got.used.includes('D') && /stub 2\.0\.0\.0, project 1\.0\.0\.0/.test(got.notes.join(' ')), `an older pack that cannot be fetched gives way to the newest, with the note (${got.notes.join(' ')})`);
+        const unversioned = lib('B', [], { olderVersions: [old('B', [])] });
+        delete unversioned.libraryVersion;
+        assert((await load({ B: unversioned }, ['B'])).of('B') === 'B old', 'an older pack is used also where the index does not say the newest version');
+        const twice = plcproj(temp, ['B'], '1.0.0.0');
+        fs.writeFileSync(twice, fs.readFileSync(twice, 'utf8').replace('</Project>', '<ItemGroup><LibraryReference Include="B,2.0.0.0,Some Vendor"><Namespace>B2</Namespace></LibraryReference></ItemGroup></Project>'));
+        assert(JSON.stringify(projectVersions(twice)) === '[["B","1.0.0.0"],["B","2.0.0.0"]]', `a library referenced in two versions gives both (${JSON.stringify(projectVersions(twice))})`);
         const pinned = (...list) => catalogLibraryVersions(list.map(([title, version]) => ({ title, include: title, namespace: title, version })));
         assert([...pinned(['LibB', '3.3.40.0'], ['LibA', '*'])].join(' ') === 'LIBB,3.3.40.0 LIBA,*', 'the versions of a catalog');
         assert(!pinned(['LibB', '3.3.40.0'], ['LibB', '3.3.75.0']).has('LIBB') && pinned(['LibB', '3.3.40.0'], ['LibB', '3.3.40']).has('LIBB'), 'projects that pin different versions share one view: it shows the newest');
