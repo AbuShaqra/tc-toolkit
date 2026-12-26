@@ -2445,9 +2445,11 @@ the time again, and `method_under_property`, the profile's id 103, lets a METHOD
 fork #642-#652, no patch: ten more TwinCAT switches, 113 ids; messages name a symbol as the code writes it; a program is
 refused when a pack was compiled with a declaration that another pack has otherwise now), `18a92fc5` (2026-12-25; fork
 #653-#655, no patch: four more TwinCAT switches, 117 ids; what a library declares INTERNAL is refused in a test run, once the
-pack is compiled with that version, whose manifest records `internal`), and `d9858c3b` (2026-12-25; fork #656-#658, no patch:
+pack is compiled with that version, whose manifest records `internal`), `d9858c3b` (2026-12-25; fork #656-#658, no patch:
 two more TwinCAT switches, 119 ids; `ANY_TO_<type>` conversions and arrays without elements are accepted, a constant index
-outside an ARRAY's bounds is an error, and `__DELETE(THIS)` builds in g++).
+outside an ARRAY's bounds is an error, and `__DELETE(THIS)` builds in g++), and `dda69343` (2026-12-26; fork #659-#669, no
+patch: one more TwinCAT switch, 120 ids; `__DELETE` runs the `FB_exit` of the block that was created, once its library is
+compiled with this commit or a newer one, and a bare name means the open declaration, not another library's INTERNAL one).
 
 ### C++ generation and the g++ build (roadmap R13)
 
