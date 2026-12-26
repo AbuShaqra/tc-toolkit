@@ -1169,6 +1169,8 @@ src/
                         background LSP stub load; Test Explorer passes the same scope factory through
                         `runProjectTests` for the stub-resolution step alone, via src/stubDownloadStatus.js
                         (below).
+    accessModifiers     PRIVATE/PROTECTED/INTERNAL, ABSTRACT and FINAL of a stub pack's manifest (`access`, `getAccess`,
+                        `setAccess`, `abstract`, `final` on a view's or registry's type and member) and their text
     stubCatalog         The "PLC Libraries" view's stub definitions: stlibTypes turns a `.stlib` manifest
                         into the view's type list (spelling from the pack's shipped ST source, since the
                         manifest upper-cases names; every pointer/reference level, on an array's elements
@@ -1469,7 +1471,8 @@ src/
                           external (.tmc) type members, chained library member walks
       sources.js          the push* candidate sources, ranking prefixes, snippets and keyword lists;
                           pushLibraryTypes offers the referenced libraries' types without their namespace
-      libraryKinds.js     how a library type is shown, and which names are internal (ranked last)
+      libraryKinds.js     how a library type is shown, which names are internal (ranked last), and which members a
+                          project may use (`projectMayUse`: PROTECTED in a derived block, never PRIVATE or INTERNAL)
     features/configReferences.js  Rename's non-code half: PLC symbol references inside visualizations, text lists and task configs
     builtins.js         Standard IEC/TwinCAT types, keywords, functions/FBs, implicit globals (TC_EVENTS)
     types.js            Type model, resolver, member lookup, assignability
@@ -2183,7 +2186,7 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
 - **Installed `.library` archives come first** (`core/libraryArchiveDecls.js`, `applyArchiveDeclarations`): for a
   referenced library installed as a readable `.library`, the archive's own declarations replace those of the `.tmc`
   and the dump for the same symbol. They add what the other two lack: a block's variables and constants
-  (`VAR CONSTANT`, also used for its array bounds), `PROTECTED` members, FB_init, interfaces, unions, actions.
+  (`VAR CONSTANT`, also used for its array bounds), members with an access modifier, FB_init, interfaces, unions, actions.
   `VAR_STAT` is not read. A reference that takes the newest version skips an archive older than an installed compiled
   one; a reference means the libraries with its title before those that only share its namespace
   (`referencedLibraries`). From the other sources come: every symbol the archive does not have; a list's constant
@@ -2193,6 +2196,9 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   knows them only in a project block that extends it. A global list whose name several libraries use (`GVL`) keeps the
   variables of all of them and then has no `qualified_only` mark (`mergeLists`). An archive that cannot be read
   leaves the other sources in use.
+- **Access modifiers** come from an archive and from a pack that writes them (0.11.0 on). The compiler takes these declarations for
+  part of the project and does not enforce INTERNAL, so an INTERNAL member is written PRIVATE (plain when an interface of the block
+  asks for it) and `reclassify` puts INTERNAL back into the message. An access error stays where the source states the access.
 - **Interfaces**: from an archive, or a `.tmc` type whose base is `PVOID` or another such type (an older `.tmc` marks
   them `TcPlcInterfaceType`; those are skipped). A block names the interfaces its `<Implements>` or its archive gives,
   and gets the members and accessors of theirs that its own entry lacks, since the compiler refuses a block without
