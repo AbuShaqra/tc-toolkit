@@ -19,6 +19,7 @@
  *   compiler.cjs                 dist/strucpp-bundle.cjs, renamed so no product name reaches the UI
  *   libs/<name>.stlib            the libraries a `--check` needs (the bundle loads every .stlib in
  *                                the `libs/` directory next to itself)
+ *   libs/dialects/<name>.stlib   the libraries the dialect profile loads by name (its `libraries`)
  *   include/<name>.hpp           the C++ runtime headers (src/runtime/include/), which the optional
  *                                g++ build of generated C++ compiles against (GPL-3.0-only WITH
  *                                the runtime library exception, per the fork's COPYING)
@@ -44,9 +45,10 @@ const DEFAULT_REPO_URL = 'https://github.com/AbuShaqra/STruCpp';
 /**
  * The libraries shipped. Only the IEC standard function blocks (TON, R_TRIG, CTU …) and the IEC
  * standard functions: the fork's other libraries (OSCAT, softmotion, extra FBs) are not TwinCAT's,
- * so shipping them would make names resolve that TwinCAT would refuse.
+ * so shipping them would make names resolve that TwinCAT would refuse. `dialects/` holds the library
+ * resources/dialects/twincat3.json names: TwinCAT's standard blocks and string functions.
  */
-const LIBS = ['iec-standard-fb.stlib', 'iec-std-functions.stlib'];
+const LIBS = ['iec-standard-fb.stlib', 'iec-std-functions.stlib', 'dialects/twincat3-standard.stlib'];
 
 /** Bundled npm packages whose licences ship with the bundle: package → [licence file, shipped name]. */
 const THIRD_PARTY = [
@@ -171,7 +173,7 @@ function main() {
         ] : []),
         `- Compiler version: ${pkg.version}`,
         '- Built with: `npm ci && npm run build:bundle` (Node.js 22 or newer)',
-        '- `compiler.cjs` is that build\'s `dist/strucpp-bundle.cjs`, renamed; `libs/` holds two of the',
+        '- `compiler.cjs` is that build\'s `dist/strucpp-bundle.cjs`, renamed; `libs/` holds three of the',
         '  libraries the same build writes to `libs/` (their sources are under `libs/sources/` in the',
         '  repository).',
         '- `include/` holds the C++ runtime headers of the same commit (`src/runtime/include/`, every',

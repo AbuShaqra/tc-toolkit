@@ -94,6 +94,14 @@ function assert(cond, msg) {
         const ok = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: pou('PROGRAM P_Libs\r\nVAR\r\n\tt : TON;\r\n\tr : R_TRIG;\r\n\tc : CTU;\r\n\tx : INT;\r\nEND_VAR', 't(IN := TRUE, PT := T#1S);\r\nx := LIMIT(0, x, 5);') });
         assert(ok.status === 'done' && ok.errors === 0, `LIBS: TON, R_TRIG, CTU and LIMIT resolve from the bundled libraries (${ok.status} ${ok.message} ${ok.errors} error(s))`);
+        // Fork 762ca6e9: the blocks and string functions of the dialect's own library, with TwinCAT's names and types
+        const checkText = (/** @type {string} */ decl, /** @type {string} */ impl) => cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile, inputs: pou(decl, impl) });
+        const std = await checkText('PROGRAM P_Libs\r\nVAR\r\n\tt : TON;\r\n\tc : CTU;\r\n\tw : WORD;\r\n\tn : INT;\r\n\ts : STRING;\r\n\tws : WSTRING;\r\n\ta, b : ARRAY [0..3] OF BYTE;\r\nEND_VAR',
+            't(IN := TRUE, PT := T#1S);\r\nc(CU := t.Q, RESET := FALSE, PV := 3);\r\nw := c.CV;\r\nn := LEN(STR := s);\r\ns := CONCAT(STR1 := s, STR2 := s);\r\nn := WLEN(ws);\r\nMEMCPY(destAddr := ADR(a), srcAddr := ADR(b), n := SIZEOF(a));');
+        assert(std.status === 'done' && std.errors === 0 && std.warnings === 0,
+            `LIBS: CTU, LEN, CONCAT, WLEN and MEMCPY take TwinCAT's parameters (${std.status} ${std.message} ${std.diagnostics.map(d => d.message).join('; ')})`);
+        const iec = await checkText('PROGRAM P_Libs\r\nVAR\r\n\tn : INT;\r\n\ts : STRING;\r\nEND_VAR', 'n := LEN(IN := s);\r\ns := CONCAT(s, s, s);');
+        assert(iec.status === 'done' && iec.errors === 2, `LIBS: the IEC parameter name of LEN and a third text of CONCAT are errors, as in TwinCAT (${iec.errors})`);
         const bad = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: pou('PROGRAM P_Libs\r\nVAR\r\n\tp : PID;\r\nEND_VAR', '') });
         assert(bad.status === 'done' && bad.errors === 1, `LIBS: a function block from a library that is NOT shipped (PID) is an error (${bad.errors})`);

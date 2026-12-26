@@ -179,6 +179,8 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         const staleFile = path.join(staleDir, 'StaleLib.stlib');
         const withoutDeps = fs.readFileSync(staleFile);
         fs.writeFileSync(staleFile, JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [{ name: 'DepLib' }, { name: 'iec-std-functions' }] }));
+        fs.writeFileSync(staleFile, JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [{ name: 'DepLib' }, { name: 'iec-std-functions' }, { name: 'twincat3-standard' }, { name: 'TwinCAT3-Memory' }] }));
+        assert(local.localDependencies(staleFile).join() === 'DepLib', `the compiler's own libraries are no dependencies of a local pack (${local.localDependencies(staleFile).join()})`);
         const depFile = path.join(depDir, 'DepLib.stlib');
         fs.writeFileSync(depFile, '{}');
         const depStat = fs.statSync(depFile);

@@ -39,7 +39,7 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
 /** Written into the sidecar; raised when the generated declarations or the C++ the compiler makes of them change, so that older packs are made again. */
-const STUB_REVISION = 9;
+const STUB_REVISION = 10;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
@@ -792,13 +792,16 @@ function scanLocalStubs(cacheDir = defaultCacheDir()) {
     return out;
 }
 
+/** The libraries that are part of the compiler, which a pack compiled with them records as well. */
+const COMPILER_LIBRARY = /^(?:iec-|twincat3-(?:standard|memory)$)/i;
+
 /** The non-builtin dependency names a compiled local `.stlib` records. */
 function localDependencies(file) {
     try {
         const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
         return (Array.isArray(pack.dependencies) ? pack.dependencies : [])
             .map((d) => String((d && d.name) || '').trim())
-            .filter((n) => n && !/^iec-/i.test(n));
+            .filter((n) => n && !COMPILER_LIBRARY.test(n));
     } catch {
         return [];
     }

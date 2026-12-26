@@ -42,7 +42,7 @@ const headers = fs.existsSync(path.join(DIR, 'include')) ? fs.readdirSync(path.j
 const patches = fs.existsSync(path.join(DIR, 'patches')) ? fs.readdirSync(path.join(DIR, 'patches')).sort() : [];
 const notice = (/^- \*\*Changed from that commit\*\* by (.*), which the repository does not hold:$/m.exec(source) || [])[1] || '';
 assert(JSON.stringify([...notice.matchAll(/`patches\/([^`]+)`/g)].map(m => m[1]).sort()) === JSON.stringify(patches), `SOURCE.md says which patches the files were built with (${patches.join(', ') || 'none'})`);
-const expected = ['compiler.cjs', 'libs/iec-standard-fb.stlib', 'libs/iec-std-functions.stlib', 'LICENSE', 'COPYING', 'COPYING.RUNTIME',
+const expected = ['compiler.cjs', 'libs/iec-standard-fb.stlib', 'libs/iec-std-functions.stlib', 'libs/dialects/twincat3-standard.stlib', 'LICENSE', 'COPYING', 'COPYING.RUNTIME',
     'third-party/chevrotain-LICENSE.txt', 'third-party/lodash-es-LICENSE.txt', ...headers.map(h => `include/${h}`), ...patches.map(p => `patches/${p}`)];
 assert(JSON.stringify(rows.map(r => r.file).sort()) === JSON.stringify(expected.slice().sort()), `SOURCE.md lists exactly the vendored files (${rows.map(r => r.file).join(', ')})`);
 for (const r of rows) {
@@ -88,7 +88,8 @@ assert(ignore.includes('scripts/vendor-compiler.js'), '.vscodeignore drops the v
 const dialects = fs.readdirSync(path.join(REPO, 'resources', 'dialects')).sort();
 assert(JSON.stringify(dialects) === '["twincat3.json"]', `resources/dialects/ holds exactly twincat3.json (${dialects.join(', ')})`);
 assert(!walk(DIR).some(f => /\.json$/i.test(f)), 'resources/compiler/ carries no .json (no dialect profile from the fork)');
-const profileFiles = walk(path.join(REPO, 'resources')).filter(f => /dialect/i.test(rel(f)) || /[\\/]dialects[\\/]/.test(f));
+// libs/dialects/ of the compiler holds a library the profile loads, not a profile.
+const profileFiles = walk(path.join(REPO, 'resources')).filter(f => (/dialect/i.test(rel(f)) || /[\\/]dialects[\\/]/.test(f)) && !/\.stlib$/.test(f));
 assert(profileFiles.length === 1 && path.basename(profileFiles[0]) === 'twincat3.json', `the only dialect profile under resources/ is twincat3.json (${profileFiles.map(f => path.relative(REPO, f)).join(', ')})`);
 // {IF defined(X)} … {END_IF} is TwinCAT code: without the feature every such block is an error.
 const profile = JSON.parse(fs.readFileSync(path.join(REPO, 'resources', 'dialects', 'twincat3.json'), 'utf8'));
@@ -145,6 +146,10 @@ try {
         [path.join(DIR, 'compiler.cjs'), '--dialect-file', path.join(REPO, 'resources', 'dialects', 'twincat3.json'), '--print-dialect'],
         { encoding: 'utf8' }));
     const unresolved = profile.features.filter(f => !printed.features.includes(f));
+    // Fork 762ca6e9: the profile loads TwinCAT's own standard blocks and string functions; memory_builtins loads the memory functions
+    assert(JSON.stringify(profile.libraries) === '["twincat3-standard"]' && ['twincat3-standard', 'twincat3-memory'].every(n => (printed.libraries || []).includes(n)),
+        `the TwinCAT profile loads the libraries of the dialect (${(printed.libraries || []).join(', ') || 'none'})`);
+    assert(profile.libraries && profile.libraries.every(n => fs.existsSync(path.join(DIR, 'libs', 'dialects', `${n}.stlib`))), 'each library the profile names ships beside the compiler');
     assert(printed.id === 'twincat3' && unresolved.length === 0,
         `the bundled compiler resolves the TwinCAT profile with every listed feature (unresolved: ${unresolved.join(', ') || 'none'})`);
 } catch (e) {

@@ -124,5 +124,6 @@
     "empty_arrays",
     "interface_access_specifiers"
   ],
+  "libraries": ["twincat3-standard"],
   "semantics": {}
 }
