@@ -50,7 +50,7 @@ You need no TwinCAT to edit, check and test a project.
 | **Run unit tests** | No | Node.js 22 or newer, and **g++ 7 or later** |
 | **Review changes as ST** | No | A project in a Git repository |
 | **Work with an AI agent** | No | An MCP client, or VS Code 1.101 or newer for its own agent mode |
-| **Update Library Definitions** | Only for libraries not installed as `.library` archives | For those: Windows, Windows PowerShell and TwinCAT XAE |
+| **Update Library Definitions** | Only if a library your project references is not installed as a `.library` archive | Then: Windows, Windows PowerShell and TwinCAT XAE. Without XAE the command changes nothing, also not for the other libraries |
 | **Build and activate through XAE** | Yes: XAE | Windows |
 | **Monitor online, as XAE does** | Yes: XAE or XAR | A running PLC, on this PC or reached over a route set up in XAE |
 | **Monitor online in direct mode** | No | A running PLC with a static route to this PC, and the [direct mode settings](docs/user-guide.md#connection-modes) |
@@ -141,7 +141,8 @@ allow it — run the tests and build through XAE.
 
 Click **Connect AI Agent…** (the sparkle button in the PLC Objects title bar, or the Start Page's AI agents
 card; also **TC Toolkit: Connect AI Agent…** in the Command Palette), pick your clients and restart them; VS Code's agent mode needs no
-setup. An agent never writes a file you have unsaved edits in, its deletes are permanent (use version
+setup. An agent does not write a file you have unsaved edits in (except in a [remote window](docs/user-guide.md#remote-windows) with the
+server on your own PC), its deletes are permanent (use version
 control), it cannot rename, and XAE builds and test runs by an agent stay off unless you turn on
 `tcToolkit.mcp.allowXaeBuild` or `tcToolkit.mcp.allowTestRun` in your user settings. Details, safety and troubleshooting:
 **[user guide, AI agents](docs/user-guide.md#ai-agents-mcp-server)**.

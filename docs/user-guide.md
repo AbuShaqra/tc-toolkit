@@ -233,7 +233,8 @@ Each check can be turned off: see [Settings](#settings). For the full check of a
 ### Go to Definition
 
 Works across components and files. It jumps into the right file and pane and highlights the symbol,
-including named parameters at call sites and in the initializers of function block instances.
+including named parameters at call sites and in the initializers of function block instances. It stays in your
+project: a library's block has no source to jump to.
 
 ### Find References
 
@@ -462,16 +463,17 @@ live checks and test runs use it like any other pack.
   and archive, without compiling again.
 - **Not covered**: libraries installed only as compiled archives are not read this way.
 
-A local pack is for compiling and unit tests on a PC only. A notice in its `.docs.json` and `<Library>.local.json` says that it was generated locally
-from the installed library, holds declarations only, is not affiliated with or endorsed by Beckhoff
-Automation, and grants no license to the underlying declarations. Do not use it on a real controller, and
-check the library vendor's terms before you pass it on.
+A local pack is for compiling and unit tests on a PC only. A notice in its `.docs.json` and
+`<Library>.local.json` says that it was generated locally from the installed library, holds declarations only,
+is not affiliated with or endorsed by Beckhoff Automation, and grants no license to the underlying declarations.
+Do not use it on a real controller, and check the library vendor's terms before you pass it on.
 
 ### Use your own packs, or none
 
 - Set `tcToolkit.tests.libraryStubsFolder` to a folder of your own `.stlib` files to use those instead.
 - Set `tcToolkit.tests.libraryStubs` to `off` to use no packs in test runs, in PLC Libraries, in completion
-  and in the live checks. The agent's library tools then use only what is already cached.
+  and in the live checks. The agent's library tools then use only what is already cached. **Build Project still
+  uses packs that were already downloaded**, for what no other source describes.
 
 ### Limits of the stubs
 
@@ -620,7 +622,8 @@ nothing.
 
 1. **Pick the library.** The list has the libraries of the [stub packs](#library-stubs) that this machine does
    not have installed yet, each with its category. It is refreshed when the command runs, so new packs are
-   included; offline, the cached list is used.
+   included; offline, the cached list is used. With `tcToolkit.tests.libraryStubs` set to `off`, or a folder of
+   your own packs, it is not refreshed.
 2. **Close XAE.** The command checks that TwinCAT XAE is closed, and keeps asking with **Retry** / **Cancel**
    while it is open.
 3. **Read the exact command** in the dialog. Nothing runs without **Run**.
@@ -645,9 +648,9 @@ TF product package, the list and the confirmation say so.
 
 ## Update Library Definitions
 
-> **TwinCAT XAE is needed only for libraries that are not installed as `.library` archives.** On a machine
-> without TwinCAT, the command says so and changes nothing for them. The editor, the explorers, the language
-> support and *Build Project* keep working offline.
+> **TwinCAT XAE is needed as soon as one referenced library is not installed as a `.library` archive.** Without
+> XAE, the command then names those libraries and changes nothing at all, also not for the other libraries. The
+> editor, the explorers, the language support and *Build Project* keep working offline.
 
 The button at the top of the Libraries view gives TC Toolkit the full signatures of your libraries: function
 parameters and return types, the inputs and outputs of function blocks your project has not used yet, and global
@@ -782,8 +785,8 @@ code is compiled and run on your PC.
   pacman -S mingw-w64-ucrt-x86_64-gcc
   ```
 
-  If g++ is not on your `PATH`, set `tcToolkit.tests.gppPath` to it. While that setting is empty, the g++ in
-  `tcToolkit.compiler.gppPath` is used, else the one on `PATH`.
+  It is [found by itself](#how-g-is-found) on your `PATH`, in MSYS2 and in the usual install folders. To use another
+  one, set `tcToolkit.tests.gppPath`. While that setting is empty, `tcToolkit.compiler.gppPath` goes first.
 
 ### Write and run a first test
 
@@ -1305,13 +1308,13 @@ listed in the **TC Toolkit AI Agents** output channel (*Show Details*), and *Ope
 
 ### Which project the server works on
 
-The server works on one **project root**, the first of these that holds a TwinCAT project:
+The server works on one **project root**, the first of these:
 
-1. the folder named in the entry (`--root`);
-2. the folder the client runs in;
-3. the first folder the client names to it.
+1. the folder named in the entry (`--root`). It is used as it is, whatever it holds, and the others are not tried;
+2. the folder the client runs in, if it holds a TwinCAT project;
+3. the first folder the client names to it that holds one.
 
-It is never your home folder or a drive root. With none, every tool says so: see
+The last two are never your home folder or a drive root. With none, every tool says so: see
 [Troubleshooting](#troubleshooting-the-connection). Nothing outside the root is read or written. An object a `.plcproj`
 names outside it is left out, and the tool says how many were.
 
@@ -1393,8 +1396,8 @@ Clients that show MCP prompts also get two: **review-plc-change** (checks, then 
 
 Both checks read the files **as saved on disk**.
 
-- **`diagnostics`** runs the editor's language checks. They are advisory. It works without the library stubs, so it knows
-  less about a library this machine has no data for.
+- **`diagnostics`** runs the editor's language checks. They are advisory. It works without the library stubs, so a
+  library this machine has no data for is reported as unknown here.
 - **`compile`** is the same check as **Build Project**, without C++ or g++.
 
 A write is refused, with the reason:
@@ -1435,9 +1438,10 @@ First the agent asks which library is made for the task:
 ```text
 suggest_libraries  task: "switch a servo axis on and move it to an absolute position"
 
-1. Tc2_MC2 — PLCopen motion control for NC axes: enable, home, move absolute/relative/velocity,
-   stop, gearing, camming hooks and axis status via AXIS_REF.
-2. Tc2_Hydraulics — Positioning for hydraulic axes: power, home, move, stop, encoder and valve handling, …
+Libraries for "switch a servo axis on and move it to an absolute position":
+1. Tc2_MC2 — PLCopen motion control for NC axes: enable, home, move absolute/relative/velocity, stop, gearing, camming hooks and axis status via AXIS_REF.
+…
+2. Tc2_Hydraulics — Positioning for hydraulic axes: power, home, move, stop, encoder and valve handling, with PLCopen-style blocks.
 …
 ```
 
@@ -1448,6 +1452,7 @@ find_library_symbol  name: "MC_PowerOn"
 
 No library declares "MC_PowerOn" in the stub packs.
 Did you mean: MC_Power?
+…
 ```
 
 Then it reads the declaration:
@@ -1457,8 +1462,10 @@ get_library_symbol  name: "MC_Power"  library: "Tc2_MC2"
 
 Library: Tc2_MC2 (pack version 0.10.0)
 Describes library version: 3.3.75.0 (the project may use another one)
+Symbol: MC_Power
+Folder: POU
 Kind: FUNCTION_BLOCK
-Summary: Enables or disables an NC axis while Enable is TRUE, for both or one travel direction, …
+Summary: Enables or disables an NC axis while Enable is TRUE, for both or one travel direction, and sets its velocity override.
 Public page: https://infosys.beckhoff.com/content/1033/tcplclib_tc2_mc2/70049419.html
 Declaration:
 FUNCTION_BLOCK MC_Power
@@ -1544,13 +1551,13 @@ What protects your work and your machine while an agent uses the [MCP server](#a
 
 | What | By default |
 |---|---|
-| Overwriting your unsaved edits | Never. The write is refused. |
+| Overwriting your unsaved edits | The write is refused. Exception: a server on your own PC does not see the edits in a [remote window](#remote-windows). |
 | Deleting objects | Allowed, and **permanent**. Keep the project in version control. |
 | Running unit tests (`run_tests`) | Off, until you turn on `tcToolkit.mcp.allowTestRun`. |
 | Building through XAE (`xae_build`) | Off, until you turn on `tcToolkit.mcp.allowXaeBuild`. Each build is then confirmed by you where something can ask. |
 | Activating, going online, writing PLC values | Not possible. There is no tool for it. |
 
-### Your unsaved edits are never overwritten
+### How your unsaved edits are protected
 
 Each VS Code window lists the files you have unsaved changes or unsynced pending edits in, at once and every 30 seconds
 (in `~/.tc-toolkit/mcp/unsaved-edits/`). Every write tool refuses a listed file, or a folder holding one, names the window
@@ -1716,8 +1723,8 @@ All settings start with `tcToolkit.` Open them with **Settings** in the TC Toolk
 |---------|---------|-------------|
 | `tcToolkit.tests.enabled` | `true` | List and run sidecar `*.test.st` files in the Test Explorer. Off hides them without touching the files. |
 | `tcToolkit.tests.timeoutMs` | `120000` | Timeout for one project's test run (compile, build and execute). |
-| `tcToolkit.tests.gppPath` | *(empty)* | Full path to the `g++` that runs the tests. Empty = `tcToolkit.compiler.gppPath`, else `g++` on `PATH`. Per machine. |
-| `tcToolkit.tests.libraryStubs` | `download` | `download` loads a [stub pack](#library-stubs) for each library the project references (downloaded once into `~/.tc-toolkit/library-stubs`), in test runs and in the editor. `off` loads none. |
+| `tcToolkit.tests.gppPath` | *(empty)* | Full path to the `g++` that runs the tests. Empty = `tcToolkit.compiler.gppPath`, else the first one [found](#how-g-is-found): on `PATH`, then the usual Windows install folders. Per machine. |
+| `tcToolkit.tests.libraryStubs` | `download` | `download` loads a [stub pack](#library-stubs) for each library the project references (downloaded once into `~/.tc-toolkit/library-stubs`), in test runs and in the editor. `off` loads none there; *Build Project* still uses packs already downloaded. |
 | `tcToolkit.tests.libraryStubsFolder` | *(empty)* | A folder of your own `.stlib` files to use in test runs instead of the downloaded packs. Every `.stlib` in it is compiled into each test run. Per machine. |
 
 ### Libraries settings
@@ -1820,7 +1827,8 @@ Referenced libraries are **indexed, not guessed**: no symbol is invented, and an
 
 ### The sources
 
-Each source contributes something the others cannot. The first four are on your disk without you doing anything:
+Each source contributes something the others cannot. The archives, the `.plcproj` and the browse cache are on
+your disk without you doing anything. The `.tmc` is there once the project was built in XAE:
 
 | Source | What it gives |
 |---|---|

@@ -443,6 +443,9 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   has disconnected). The STruCpp repo has its own CLAUDE.md process rules — read them before changing it.
 
 ## Traps
+- **The site's dialogs went out unstyled (review, 2026-12-26):** the build wrote `ui-search`, the stylesheet still said `#search`;
+  the checks used the search but never looked at it open. `test_site_build.js` now fails on an id in `site.css` or `site.js` that
+  no page has. After a change there, open the search and a screenshot, at 1440 and 390 px, and look.
 - **Playwright's browser install hangs on Node 26 (2026-12-26, ~10 min):** `playwright-core` 1.56.1 downloads the zip, then
   stops while unpacking, with no error. Stop it by its process id, take the address from `install --dry-run`, and unpack with
   `C:\Windows\System32\tar.exe -xf`; WebKit also needs `winldd`. WebKit's Windows build does not load the demo's WebM and does
