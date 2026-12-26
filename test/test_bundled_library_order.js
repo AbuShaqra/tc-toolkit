@@ -20,6 +20,12 @@ const COMPILER = path.join(REPO, 'resources', 'compiler', 'compiler.cjs');
 const LIBS = path.join(REPO, 'resources', 'compiler', 'libs');
 const DIALECT = path.join(REPO, 'resources', 'dialects', 'twincat3.json');
 
+// The compiler needs Node 22 (CI's Node 16 and 20 legs have none; its main job runs this)
+if (Number(process.versions.node.split('.')[0]) < 22) {
+    console.log(`[SKIP] the compiler needs Node 22, this is ${process.versions.node}`);
+    process.exit(0);
+}
+
 let errors = 0;
 function assert(cond, msg) {
     if (cond) console.log(`[PASS] ${msg}`);
