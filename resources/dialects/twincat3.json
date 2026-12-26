@@ -121,7 +121,8 @@
     "pou_access_specifiers",
     "library_internal_access",
     "any_to_conversions",
-    "empty_arrays"
+    "empty_arrays",
+    "interface_access_specifiers"
   ],
   "semantics": {}
 }
