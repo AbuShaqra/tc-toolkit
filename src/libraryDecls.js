@@ -104,13 +104,26 @@ const SUBRANGE_BASES = new Set(['BYTE', 'WORD', 'DWORD', 'LWORD', 'SINT', 'USINT
 /** @type {Set<string>} */
 const EMPTY_NAMES = new Set();
 
+/**
+ * The memory functions of the compiler's library `twincat3-memory` (feature `memory_builtins`), which is part of the
+ * compiler and so has no manifest to read: name → its inputs.
+ * @type {Array<[string, Array<[string, string]>]>}
+ */
+const MEMORY_FUNCTIONS = [
+    ['MEMCPY', [['destAddr', '__XWORD'], ['srcAddr', '__XWORD'], ['n', 'UDINT']]],
+    ['MEMMOVE', [['destAddr', '__XWORD'], ['srcAddr', '__XWORD'], ['n', 'UDINT']]],
+    ['MEMSET', [['destAddr', '__XWORD'], ['fillByte', 'USINT'], ['n', 'UDINT']]],
+    ['MEMCMP', [['pBuf1', '__XWORD'], ['pBuf2', '__XWORD'], ['n', 'UDINT']]]
+];
+
 /** The function blocks of IEC_FALLBACK: the fallback names that are types. */
 const IEC_FALLBACK_FBS = ['TON', 'TOF', 'TP', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD', 'CTUD', 'SR', 'RS', 'SEMA'];
 
 /** @typedef {{inputs: Array<{name: string, type: string}>}} CompilerFunction What a FUNCTION of the compiler takes. */
 
 /**
- * Reads the manifests of the libraries next to the compiler (`<compiler dir>/libs/*.stlib`).
+ * Reads the manifests of the libraries next to the compiler (`<compiler dir>/libs/*.stlib`), then of those the
+ * dialect profile loads (`libs/dialects/*.stlib`), whose functions take the place of the bundled ones of the same name.
  * @param {string} compilerPath The compiler's command-line file.
  * @returns {{names: Set<string>, types: Set<string>, functions: Map<string, CompilerFunction>, found: boolean}}
  *   Upper-cased: every name, the names that are types (`types` and `functionBlocks` entries; never a
@@ -123,13 +136,12 @@ function readCompilerManifests(compilerPath) {
     const functions = new Map();
     let found = false;
     const libDir = path.join(path.dirname(String(compilerPath || '')), 'libs');
-    /** @type {string[]} */
-    let entries;
-    try { entries = fs.readdirSync(libDir); } catch (e) { entries = []; }
-    for (const file of entries) {
-        if (!/\.stlib$/i.test(file)) continue;
+    const files = [libDir, path.join(libDir, 'dialects')].flatMap((dir) => {
+        try { return fs.readdirSync(dir).filter(f => /\.stlib$/i.test(f)).map(f => path.join(dir, f)); } catch (e) { return []; }
+    });
+    for (const file of files) {
         try {
-            const manifest = JSON.parse(fs.readFileSync(path.join(libDir, file), 'utf8')).manifest || {};
+            const manifest = JSON.parse(fs.readFileSync(file, 'utf8')).manifest || {};
             for (const list of ['functions', 'functionBlocks', 'types', 'globals']) {
                 for (const item of Array.isArray(manifest[list]) ? manifest[list] : []) {
                     if (!item || typeof item.name !== 'string') continue;
@@ -146,12 +158,18 @@ function readCompilerManifests(compilerPath) {
             }
         } catch (e) { /* an unreadable manifest adds nothing; the fallback still applies */ }
     }
+    if (found) {
+        for (const [name, inputs] of MEMORY_FUNCTIONS) {
+            names.add(name);
+            functions.set(name, { inputs: inputs.map(([input, type]) => ({ name: input, type })) });
+        }
+    }
     return { names, types, functions, found };
 }
 
 /**
  * The names the compiler provides itself: the function blocks, functions, types and globals of the
- * libraries next to it (`<compiler dir>/libs/*.stlib`, JSON manifests), plus the elementary types.
+ * libraries next to it (readCompilerManifests), plus the elementary types.
  * A library declaration of one of these is never written (Tc2_Standard duplicates TON, R_TRIG …).
  * @param {string} compilerPath The compiler's command-line file.
  * @returns {Set<string>} Upper-cased names.
@@ -2205,9 +2223,9 @@ function classifyMessage(message) {
 
 /**
  * @typedef {Object} CallMessage What a compiler message says is wrong with a FUNCTION's call.
- * @property {'count'|'parameter'|'absent'|'type'|'missing'} kind The number of arguments; a parameter it
+ * @property {'count'|'surplus'|'parameter'|'absent'|'type'|'missing'} kind The number of arguments; a parameter it
  *   does not have; one the call leaves out (`absent` for the compiler's own functions, `missing` for declared
- *   ones); an argument's type.
+ *   ones); an argument's type. `surplus`: more arguments than `expected`; the message does not say how many.
  * @property {string} name The function.
  * @property {number} [expected]
  * @property {number} [got]
@@ -2224,6 +2242,8 @@ function classifyCall(message) {
     const s = String(message || '');
     let m = /^'([A-Za-z_]\w*)' requires (?:at least )?(\d+) argument(?:s|\(s\))?, got (\d+)$/.exec(s);
     if (m) return { kind: 'count', name: m[1], expected: Number(m[2]), got: Number(m[3]) };
+    m = /^Too many arguments: '([A-Za-z_]\w*)' has (\d+) parameters?$/.exec(s);
+    if (m) return { kind: 'surplus', name: m[1], expected: Number(m[2]) };
     m = /^Function '([A-Za-z_]\w*)' has no parameter named '([A-Za-z_]\w*)'/.exec(s);
     if (m) return { kind: 'parameter', name: m[1], inputs: [m[2]] };
     m = /^Function '([A-Za-z_]\w*)' is missing parameter '([A-Za-z_]\w*)'$/.exec(s);
@@ -2334,6 +2354,7 @@ function libraryAllowsCall(call, variants, compiler, written) {
             if (p) return p.optional !== false;
             return sameCount ? 'paired' : true;
         };
+        if (call.kind === 'surplus') return io.length > Number(call.expected);
         if (call.kind === 'count') {
             const got = Number(call.got);
             return got <= io.length && got >= inputs.filter(p => p.optional === false).length;
@@ -2963,6 +2984,7 @@ module.exports = {
     applyArchiveDeclarations,
     ELEMENTARY,
     MAX_DECLARATION_FILES,
+    readCompilerManifests,
     compilerProvidedNames,
     compilerProvidedTypeNames,
     isConversionName,

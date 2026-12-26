@@ -740,8 +740,8 @@ pragma, instead of the cascade of undeclared-variable errors from the branch it 
 
 ### What Build Project knows about libraries
 
-The IEC standard function blocks and functions (`TON`, `R_TRIG`, `CTU`, `LIMIT` …) are known to the compiler. Calls
-into other libraries (Tc2_System, Tc2_Utilities, Tc3_… and third-party ones) are checked like your own, argument and
+The standard function blocks and functions (`TON`, `R_TRIG`, `CTU`, `LEN`, `LIMIT` …) are known to the compiler, those
+of Tc2_Standard with TwinCAT's own parameter names. Calls into other libraries (Tc2_System, Tc2_Utilities, Tc3_… and third-party ones) are checked like your own, argument and
 parameter names and types, from the declarations your machine has:
 
 - **A library installed as a `.library` file**: the declarations in that file, read directly.
@@ -764,7 +764,8 @@ no library code and no library documentation. They are deleted with it. Nothing 
 
 ### Use another build of the compiler
 
-Point `tcToolkit.compiler.path` at its command-line file (`.cjs`). The compiler is free software under the GNU GPL
+Point `tcToolkit.compiler.path` at its command-line file (`.cjs`). It must be of the same version as the bundled one or
+newer: an older one refuses the toolkit's TwinCAT profile. The compiler is free software under the GNU GPL
 v3. Its licence, source link and third-party notices are in `resources/compiler/` and
 [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
@@ -1710,7 +1711,7 @@ All settings start with `tcToolkit.` Open them with **Settings** in the TC Toolk
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `tcToolkit.compiler.path` | *(empty)* | Full path to the command-line file (`.cjs`) of an external IEC 61131-3 compiler for **Build Project** to run instead of the bundled one. Empty = the bundled compiler. Per machine. |
+| `tcToolkit.compiler.path` | *(empty)* | Full path to the command-line file (`.cjs`) of an external IEC 61131-3 compiler for **Build Project** to run instead of the bundled one. Empty = the bundled compiler. It must be of the same version as the bundled one or newer: an older one refuses the toolkit's TwinCAT profile. Per machine. |
 | `tcToolkit.compiler.nodePath` | *(empty)* | Full path to a Node.js 22+ executable that runs the compiler. Empty = found by itself: `node` on `PATH`, the usual Windows install locations, then VS Code's own runtime when it is Node.js 22+. Per machine. |
 | `tcToolkit.compiler.generateCpp` | `false` | **Generate C++**: after a check with no errors, write the project as C++ into `CPP_Files/` next to its `.plcproj`. Turning it off also turns off the g++ build. Also in the editor's Actions menu. |
 | `tcToolkit.compiler.buildWithGpp` | `false` | **Build with g++**: also compile that C++ with g++ (a compile check; errors in the Problems panel). Turning it on also turns on *Generate C++*. Also in the editor's Actions menu. |

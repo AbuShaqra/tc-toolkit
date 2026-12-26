@@ -55,6 +55,8 @@
   - `{attribute 'qualified_only'}` is honoured on global variable lists and enumerations, also on a library's lists: a
     variable of such a library list written without the list's name is an error that says what to write.
   - `__DELETE` through a pointer to a base block runs the `FB_exit` of the block that was created.
+  - The standard blocks and string functions are TwinCAT's: `LEN(STR := …)`, `CONCAT` of exactly two texts, the `W`
+    functions for a `WSTRING`, and `CTU`/`CTUD` that count past `PV`.
 - **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages, a search, and light and dark following
   your system.
 - **A clearer user guide.** Short sections with their own headings, what each feature needs, and the library stubs as a
@@ -97,6 +99,8 @@
   - one name in two library global lists, such as `PI` ("is declared in lists …"). A plain `PI` is checked as
     Tc2_System's when the other list is a system library's or VisuElemMeter's `CommonConstants`.
   In the last three cases the call is otherwise not checked against the library.
+- **`MEMCPY` with TwinCAT's parameter names** (`destAddr`, `srcAddr`), a `WORD` count, or a `BYTE` as the value of
+  `MEMSET` was reported as an error.
 - **PLC Libraries, hover and completion** showed a stub's array of pointers and pointer to pointer with a level
   missing.
 - **Local stubs** for OSCAT and Tc3_Mc3PlanarMotion can be built.

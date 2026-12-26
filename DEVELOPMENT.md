@@ -1553,7 +1553,8 @@ resources/
   compiler/             The bundled STruC++ compiler (R3.3), WRITTEN by scripts/vendor-compiler.js —
                         never hand-edited: compiler.cjs (the fork's dist/strucpp-bundle.cjs, renamed so
                         no product name reaches the UI), libs/iec-standard-fb.stlib +
-                        iec-std-functions.stlib, the GPL-3.0 LICENSE/COPYING/COPYING.RUNTIME,
+                        iec-std-functions.stlib, libs/dialects/twincat3-standard.stlib (what the
+                        profile's `libraries` names), the GPL-3.0 LICENSE/COPYING/COPYING.RUNTIME,
                         third-party/ (chevrotain Apache-2.0, lodash-es MIT), SOURCE.md (repo, commit,
                         size + SHA-256 per file), include/*.hpp (the fork's src/runtime/include, R13:
                         what the g++ build compiles against; GPL-3.0-only WITH the runtime library
@@ -2472,9 +2473,11 @@ outside an ARRAY's bounds is an error, and `__DELETE(THIS)` builds in g++), `dda
 patch: one more TwinCAT switch, 120 ids; `__DELETE` runs the `FB_exit` of the block that was created, whatever
 compiled its library, and a bare name means the open declaration, not another library's INTERNAL one), `19731d97` (2026-12-26; fork
 #670-#672, no patch, 120 ids: a library's block may provide an INTERFACE's member as INTERNAL, with a warning, and a
-redeclared member's access specifier is compared without OVERRIDE too), and `396844c8` (2026-12-26; fork #673-#675, no
+redeclared member's access specifier is compared without OVERRIDE too), `396844c8` (2026-12-26; fork #673-#675, no
 patch, 120 ids: an ABSTRACT block that passes an interface's ABSTRACT member on builds in g++, and one error at the
-block names the library that is not loaded, in place of errors about its members).
+block names the library that is not loaded, in place of errors about its members), and `762ca6e9` (2026-12-26; fork
+#676-#686, no patch, 120 ids: the profile's new `libraries` key loads `twincat3-standard`, TwinCAT's standard blocks and
+string functions, from `libs/dialects/`; the memory functions are the library `twincat3-memory` inside the bundle).
 
 ### C++ generation and the g++ build (roadmap R13)
 

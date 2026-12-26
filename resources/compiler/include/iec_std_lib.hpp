@@ -3164,18 +3164,17 @@ inline IEC_UDINT IEC_SIZEOF(const IEC_REFERENCE_TO<T>&) noexcept {
 }
 
 /**
- * MEMCPY(dest, src, n) - Copies n bytes from src to dest.
+ * MEMCPY(destAddr, srcAddr, n) - Copies n bytes from src to dest.
  * CODESYS extension. Accepts uintptr_t addresses from ADR() for
- * pointer arithmetic compatibility. A null address copies nothing and gives 0.
+ * pointer arithmetic compatibility. Gives the number of bytes copied, 0 for a
+ * null address.
  */
-inline IEC_ULINT MEMCPY(IEC_ULINT dest, IEC_ULINT src, std::size_t n) {
+inline IEC_UDINT MEMCPY(IEC_ULINT dest, IEC_ULINT src, std::size_t n) {
     const std::uintptr_t d = static_cast<std::uintptr_t>(dest);
     const std::uintptr_t s = static_cast<std::uintptr_t>(src);
-    if (d == 0 || s == 0) return IEC_ULINT(0);
-    if (n != 0) {
-        std::memcpy(reinterpret_cast<void*>(d), reinterpret_cast<const void*>(s), n);
-    }
-    return dest;
+    if (d == 0 || s == 0 || n == 0) return IEC_UDINT(0);
+    std::memcpy(reinterpret_cast<void*>(d), reinterpret_cast<const void*>(s), n);
+    return IEC_UDINT(static_cast<UDINT_t>(n));
 }
 
 } // namespace strucpp

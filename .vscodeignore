@@ -64,7 +64,7 @@ docs/**
 resources/templates/xae-3.1.4024/**
 scripts/build-project-templates.js
 
-# R3.3: the bundled compiler under resources/compiler/ SHIPS (the bundle, its two libraries, its
+# R3.3: the bundled compiler under resources/compiler/ SHIPS (the bundle, its three libraries, its
 # licence files and SOURCE.md — the GPL-3.0 notices must reach every recipient). The script that
 # writes it from a fork checkout is developer tooling.
 scripts/vendor-compiler.js
