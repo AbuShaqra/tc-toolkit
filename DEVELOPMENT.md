@@ -126,7 +126,7 @@ already up a no-op. Publish's token is read-only (`contents: read`).
 The project's landing page and its docs are a static site, published by `.github/workflows/pages.yml` on
 every push to `main` that touches them (and by hand). None of it ships in the VSIX (`.vscodeignore`).
 
-- **`site/`** — the landing page (`index.html`) and the assets every page shares: `assets/site.css` (one stylesheet; the
+- **`site/`** — the landing page (`index.html`) and the assets every page shares: `assets/site.css` (one stylesheet, linked like `site.js` with its content's hash; the
   colours are variables at its top, once for light and once for dark, and `prefers-color-scheme` picks), `assets/site.js`
   (the only script: menu, search, copy buttons, full-size screenshots, the settings filter, moved anchors; pages read
   without it), the IDE demo (`demo.mp4`, `demo.webm`, `demo-poster.png`; it plays by itself, muted, in a loop, by the
