@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-26 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
+**Last updated:** 2026-12-27 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -508,6 +508,7 @@ Newest first; details are in each PR.
 - **Local stubs for a project's own blocks** (2026-12-23) - PR [#181](https://github.com/AbuShaqra/tc-toolkit/pull/181) into `dev`: local stubs carry what a project's blocks use of a library, and are rebuilt when a pack changes.
 - **Stub packs of the library version a project uses** (2026-12-25) - PR [#200](https://github.com/AbuShaqra/tc-toolkit/pull/200) into `dev`: a project that pins an older version of a library gets that version's pack where the index has one (from packs 0.11.0 on), else the newest with a note.
 - **Access modifiers of library members** (2026-12-26) - PR [#206](https://github.com/AbuShaqra/tc-toolkit/pull/206) into `dev`: PRIVATE, PROTECTED, INTERNAL, ABSTRACT and FINAL from stub packs (0.11.0 on) and installed `.library` archives. Completion offers what the code at that place can use, the Libraries view shows the modifier, and Build Project reports a wrong use.
+- **Compiler pinned at fork `755534ba`** (2026-12-27) - into `dev`: fork #687, no patch. `IF (a := b) = 0 THEN` is accepted, a wrong argument names the function and its parameter, a `POINTER TO ARRAY` is an address for `MEMCPY` (121 profile ids).
 - **Compiler pinned at fork `762ca6e9`** (2026-12-26) - PR [#208](https://github.com/AbuShaqra/tc-toolkit/pull/208) into `dev`: fork #676-#686, no patch. The standard blocks and string functions are TwinCAT's own (`LEN(STR)`, `CONCAT` of two texts, `CTU` counting past `PV`), and `MEMCPY` takes TwinCAT's parameter names, a `WORD` count and a `BYTE` fill (120 profile ids).
 - **Compiler pinned at fork `396844c8`** (2026-12-26) - PR [#207](https://github.com/AbuShaqra/tc-toolkit/pull/207) into `dev`: fork #673-#675, no patch. An ABSTRACT block that passes an interface's ABSTRACT member on builds in g++, and one error at the block names a library that is not loaded, in place of errors about its members (120 profile ids).
 - **Compiler pinned at fork `19731d97`** (2026-12-26) - PR [#205](https://github.com/AbuShaqra/tc-toolkit/pull/205) into `dev`: fork #670-#672, no patch. A library whose blocks provide an interface's member as `INTERNAL` builds again, a redeclared member with another access specifier is reported without `OVERRIDE` too, and names shared with a library's namespace resolve the same in every build (120 profile ids).

@@ -102,6 +102,14 @@ function assert(cond, msg) {
             `LIBS: CTU, LEN, CONCAT, WLEN and MEMCPY take TwinCAT's parameters (${std.status} ${std.message} ${std.diagnostics.map(d => d.message).join('; ')})`);
         const iec = await checkText('PROGRAM P_Libs\r\nVAR\r\n\tn : INT;\r\n\ts : STRING;\r\nEND_VAR', 'n := LEN(IN := s);\r\ns := CONCAT(s, s, s);');
         assert(iec.status === 'done' && iec.errors === 2, `LIBS: the IEC parameter name of LEN and a third text of CONCAT are errors, as in TwinCAT (${iec.errors})`);
+        // Fork 755534ba: an assignment inside an expression, a POINTER TO ARRAY as an address, a shifted constant into any integer
+        const forms = await checkText('PROGRAM P_Libs\r\nVAR\r\n\ta, b, n : INT;\r\n\tbyX : BYTE;\r\n\tarr : ARRAY [0..3] OF BYTE;\r\n\tpArr : POINTER TO ARRAY [0..3] OF BYTE;\r\nEND_VAR',
+            'IF (a := b) = 0 THEN\r\n\tn := 1;\r\nEND_IF\r\npArr := ADR(arr);\r\nMEMCPY(destAddr := pArr, srcAddr := ADR(arr), n := SIZEOF(arr));\r\nbyX := SHL(1, n);');
+        assert(forms.status === 'done' && forms.errors === 0,
+            `LIBS: an assignment in an expression, a pointer to an array and a shifted constant give no error (${forms.status} ${forms.diagnostics.map(d => d.message).join('; ')})`);
+        const wrong = await checkText('PROGRAM P_Libs\r\nVAR\r\n\tn : INT;\r\nEND_VAR', 'n := LEN(n);');
+        assert(wrong.errors === 1 && /'LEN'/.test(wrong.diagnostics[0].message) && /'STR'/.test(wrong.diagnostics[0].message),
+            `LIBS: a wrong argument is reported with the function and its parameter (${wrong.diagnostics.map(d => d.message).join('; ')})`);
         const bad = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: pou('PROGRAM P_Libs\r\nVAR\r\n\tp : PID;\r\nEND_VAR', '') });
         assert(bad.status === 'done' && bad.errors === 1, `LIBS: a function block from a library that is NOT shipped (PID) is an error (${bad.errors})`);
@@ -520,13 +528,15 @@ function assert(cond, msg) {
             const fn = (/** @type {string} */ name, /** @type {Array<[string, string]>} */ params, /** @type {string} */ ret) => `<TypeSignature type="Function"><Name>${name}</Name><Inputs>${params
                 .map(([n, t]) => `<Input><Name>${n}</Name><DataType>${t}</DataType></Input>`).join('')}</Inputs><Outputs><Output><Name>${name}</Name><DataType>${ret}</DataType></Output></Outputs></TypeSignature>`;
             const own = {
-                CONCAT: fn('CONCAT', [['a', 'STRING'], ['b', 'STRING'], ['c', 'STRING'], ['d', 'STRING']], 'STRING')
+                CONCAT: fn('CONCAT', [['a', 'STRING'], ['b', 'STRING'], ['c', 'STRING'], ['d', 'STRING']], 'STRING'),
+                FIND: fn('FIND', [['a', 'INT'], ['b', 'INT']], 'INT')
             };
             const stdLen = fn('LEN', [['STR', 'STRING(255)']], 'INT');
             const DECL = '\tsX : STRING;\r\n\twsX : WSTRING;\r\n\tnX : INT;\r\n\thX : UDINT;';
             const cases = /** @type {Array<[string, string, number]>} */ ([
                 [own.CONCAT, 'sX := SynMotion.CONCAT(sX, sX, sX, sX);', 0],
                 [own.CONCAT, 'nX := nX;\r\nnX := SynMotion.CONCAT(sX, sX, sX, sX);', 1],
+                [own.FIND, 'nX := SynMotion.FIND(nX, nX);', 0], // fork 755534ba names the function and the parameter
                 [stdLen, 'nX := LEN(nX);', 1],
                 [stdLen, 'nX := LEN(wsX);', 1],
                 [stdLen, 'nX := LEN(sX, sX);', 1],

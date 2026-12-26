@@ -122,7 +122,8 @@
     "library_internal_access",
     "any_to_conversions",
     "empty_arrays",
-    "interface_access_specifiers"
+    "interface_access_specifiers",
+    "assignment_expressions"
   ],
   "libraries": ["twincat3-standard"],
   "semantics": {}
