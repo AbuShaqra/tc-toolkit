@@ -352,8 +352,11 @@ function stripNamespaces(text, namespaces) {
  *   derived block of the project may use them.
  * @property {boolean} [ioComplete] The parameter list is known to be complete (the dump's is; a
  *   `.tmc`'s may not be — a call naming a parameter it lacks is then filtered like a missing member).
- * @property {Array<{name: string, returnType: string, params: RawMember[], visibility?: string, fromPack?: boolean}>} [methods]
- * @property {Array<{name: string, type: string, get: boolean, set: boolean, visibility?: string, fromPack?: boolean}>} [properties]
+ * @property {boolean} [abstract] An ABSTRACT function block.
+ * @property {boolean} [final] A FINAL function block.
+ * @property {Array<{name: string, returnType: string, params: RawMember[], visibility?: string, abstract?: boolean, final?: boolean, fromPack?: boolean}>} [methods]
+ *   `visibility` is absent where no source says it.
+ * @property {Array<{name: string, type: string, get: boolean, set: boolean, visibility?: string, getVisibility?: string, setVisibility?: string, abstract?: boolean, final?: boolean, fromPack?: boolean}>} [properties]
  * @property {string[]} [actions]
  * @property {string} [extendsType]
  * @property {string[]} [implementsTypes] The interfaces a block implements, or an interface extends; one that is
@@ -1953,9 +1956,22 @@ function renderDeclaration(d, c) {
         }
         return /** @type {RawDecl[]} */ ([...all]);
     };
+    /**
+     * The words before a member's name. The compiler takes these files for the project's own, so an INTERNAL member is
+     * written PRIVATE, or open where an interface asks for it (`asked`): the compiler would refuse the block.
+     */
+    const marks = (/** @type {any} */ m, asked = false) => {
+        const access = m.visibility === 'INTERNAL' ? (asked ? '' : 'PRIVATE') : m.visibility;
+        // A PRIVATE member cannot be ABSTRACT: no other block could provide it
+        return [access, m.abstract && access !== 'PRIVATE' && 'ABSTRACT', m.final && 'FINAL'].filter(Boolean).map(w => `${w} `).join('');
+    };
     /** The methods and properties of `of` whose types resolve, except the names in `taken`, which it adds to. */
-    const memberLines = (/** @type {Set<string>} */ taken, of = d) => {
+    const memberLines = (/** @type {Set<string>} */ taken, of = d, asked = new Set()) => {
         const out = [];
+        const accessor = (/** @type {string} */ word, /** @type {string|undefined} */ own, /** @type {boolean} */ open) => {
+            const access = marks({ visibility: own }, open).trim();
+            out.push(access ? `${word} ${access}` : word, `END_${word}`);
+        };
         // A subrange is written as its base type in some places. In an interface that would refuse a block that
         // implements it as it is, so such a member is left out there.
         const changed = (/** @type {string[]} */ ...types) => of.kind === 'interface' && types.some(t => /\([^()]*\.\./.test(t));
@@ -1968,16 +1984,16 @@ function renderDeclaration(d, c) {
             const params = isFbInit(m) ? m.params.filter(p => c.typeOk(p.type)) : m.params;
             if ((m.returnType && !c.typeOk(m.returnType, 'result')) || !params.every(p => writable(p.name) && c.typeOk(p.type))) continue;
             taken.add(key);
-            out.push(`METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returnType ? ` : ${c.typeText(m.returnType, 'result')}` : ''}`,
+            out.push(`METHOD ${marks(m, asked.has(key))}${m.name}${m.returnType ? ` : ${c.typeText(m.returnType, 'result')}` : ''}`,
                 ...parameters(params), 'END_METHOD');
         }
         for (const p of of.properties || []) {
             const key = p.name.toLowerCase();
             if (!writable(p.name) || taken.has(key) || !p.type || changed(p.type) || !c.typeOk(p.type, 'property')) continue;
             taken.add(key);
-            out.push(`PROPERTY ${p.visibility ? `${p.visibility} ` : ''}${p.name} : ${c.typeText(p.type, 'property')}`);
-            if (p.get) out.push('GET', 'END_GET');
-            if (p.set) out.push('SET', 'END_SET');
+            out.push(`PROPERTY ${marks(p, asked.has(key))}${p.name} : ${c.typeText(p.type, 'property')}`);
+            if (p.get) accessor('GET', p.getVisibility, asked.has(key));
+            if (p.set) accessor('SET', p.setVisibility, asked.has(key));
             out.push('END_PROPERTY');
         }
         return out;
@@ -1991,20 +2007,35 @@ function renderDeclaration(d, c) {
         const base = d.extendsType ? stripNamespaces(d.extendsType, c.ns) : '';
         // Members an ancestor already declares are not declared again, except FB_init: each block has its own.
         const inherited = new Set();
+        /** @type {Set<string>} */
+        const nearer = new Set();
+        /** @param {any} m @param {any[]} own Whether the block declares again what a base gives: one closed to it, or left ABSTRACT, or made FINAL. */
+        const again = (m, own) => {
+            const mine = own.find(x => x.name.toLowerCase() === m.name.toLowerCase());
+            return /^(?:PRIVATE|INTERNAL)$/.test(m.visibility || '') || (!!mine && (!!m.abstract || (!!mine.final && !m.final)));
+        };
+        const inherit = (/** @type {any[]} */ list, /** @type {any[]} */ own) => {
+            for (const m of list) {
+                const key = m.name.toLowerCase();
+                if (nearer.has(key)) continue;
+                nearer.add(key);
+                if (!again(m, own)) inherited.add(key);
+            }
+        };
         let cursor = base ? base.toLowerCase() : '';
         for (let guard = 0; cursor && guard < 32; guard++) {
             const parent = c.decls.get(cursor);
             if (!parent || !c.included.has(cursor)) break;
             for (const m of parent.io || []) inherited.add(m.name.toLowerCase());
             for (const m of parent.locals || []) inherited.add(m.name.toLowerCase());
-            for (const m of parent.methods || []) if (!isFbInit(m)) inherited.add(m.name.toLowerCase());
-            for (const p of parent.properties || []) inherited.add(p.name.toLowerCase());
+            inherit((parent.methods || []).filter(m => !isFbInit(m)), d.methods || []);
+            inherit(parent.properties || [], d.properties || []);
             cursor = parent.extendsType ? String(stripNamespaces(parent.extendsType, c.ns) || '').toLowerCase() : '';
         }
         // A derived block of the project may write to an in-out, so one that may be CONSTANT is not written so
         const io = (d.io || []).filter(m => !inherited.has(m.name.toLowerCase())).map(m => ({ ...m, anyConstant: false }));
         const implemented = interfaces();
-        lines.push(`FUNCTION_BLOCK ${d.name}${base ? ` EXTENDS ${base}` : ''}${implemented ? ` IMPLEMENTS ${implemented}` : ''}`,
+        lines.push(`FUNCTION_BLOCK ${marks({ abstract: d.abstract, final: d.final })}${d.name}${base ? ` EXTENDS ${base}` : ''}${implemented ? ` IMPLEMENTS ${implemented}` : ''}`,
             ...parameters(io));
         const taken = new Set(io.map(m => m.name.toLowerCase()));
         // The block's own variables, so a derived block of the project can use them. One whose type
@@ -2015,11 +2046,12 @@ function renderDeclaration(d, c) {
         // A block has every member of its interfaces: an accessor or a member its own entry leaves out is taken from
         // there, since the compiler refuses a block that lacks one.
         const required = implemented ? allInterfaces() : [];
+        const asked = new Set(required.flatMap(i => [...(i.methods || []), ...(i.properties || [])]).map(m => m.name.toLowerCase()));
         const properties = (d.properties || []).map(p => {
             const same = required.flatMap(i => i.properties || []).filter(q => q.name.toLowerCase() === p.name.toLowerCase());
             return { ...p, get: p.get || same.some(q => q.get), set: p.set || same.some(q => q.set) };
         });
-        lines.push(...vars('VAR CONSTANT', locals.filter(m => m.constant)), ...vars('VAR', locals.filter(m => !m.constant)), ...memberLines(taken, { ...d, properties }));
+        lines.push(...vars('VAR CONSTANT', locals.filter(m => m.constant)), ...vars('VAR', locals.filter(m => !m.constant)), ...memberLines(taken, { ...d, properties }, asked));
         for (const name of inherited) taken.add(name);
         for (const i of required) lines.push(...memberLines(taken, i));
         for (const a of d.actions || []) {
@@ -2660,11 +2692,14 @@ function prepareLibraryCheck(o) {
             if (ownMember(owner, name)) return false;
             return fromPack(owner) || libraryChain(libraryBase(owner) || '').some(d => [...(d.methods || []), ...(d.properties || [])].some(x => x.fromPack && is(x, name)));
         }
-        // Only an archive says that a member is PROTECTED, and none says it of a GET or SET alone
+        // An archive says every member's access, not that of a GET or SET alone; a pack only what it writes: one made before 0.11.0 writes none
         m = /^(Method|Property|[GS]ET of property) '[^']+' of FUNCTION_BLOCK '[^']+' is .+, the one of '([^']+)' it overrides is \w+: give both the same access specifier/.exec(s);
         if (m) {
             const base = userNames.has(m[2].toLowerCase()) ? undefined : knowledge.decls.get(m[2].toLowerCase());
-            return !!base && (base.origin !== 'archive' || /^[GS]ET/.test(m[1]));
+            const name = (/'([^']+)'/.exec(s) || ['', ''])[1];
+            const member = base && [...(base.methods || []), ...(base.properties || [])].find(x => is(x, name));
+            const said = member && /** @type {any} */ (member)[/^GET/.test(m[1]) ? 'getVisibility' : /^SET/.test(m[1]) ? 'setVisibility' : 'visibility'];
+            return !!base && !said && (base.origin !== 'archive' || /^[GS]ET/.test(m[1]));
         }
         m = /^VAR_IN_OUT '([^']+)' must be bound to a variable, not /.exec(s);
         if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => (d.io || []).some(p => p.anyConstant && is(p, m[1])));

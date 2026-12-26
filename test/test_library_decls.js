@@ -1109,6 +1109,23 @@ function inputsOf(project) {
             assert(c.drops(access("SET of property 'nProp'", 'PRIVATE')), 'ACCESS: but not the access of a GET or SET alone');
             assert(!checkOf({ SynA: HOOK }, [HOOK, HOOKED]).drops(access("Method 'Hook'")), 'ACCESS: a project block with the name of a library\'s is the project\'s');
 
+            // The modifiers a pack writes
+            const MARKED = 'INTERFACE I_K\nMETHOD Asked : BOOL\nEND_METHOD\nEND_INTERFACE\n'
+                + 'FUNCTION_BLOCK ABSTRACT FB_K IMPLEMENTS I_K\nMETHOD PROTECTED Prot : BOOL\nEND_METHOD\nMETHOD PRIVATE Priv : BOOL\nEND_METHOD\nMETHOD INTERNAL Int : BOOL\nEND_METHOD\n'
+                + 'METHOD INTERNAL Asked : BOOL\nEND_METHOD\nMETHOD FINAL Last : BOOL\nEND_METHOD\nMETHOD PROTECTED ABSTRACT Todo : BOOL\nEND_METHOD\nMETHOD Open : BOOL\nEND_METHOD\n'
+                + 'PROPERTY nSet : INT\nGET\nEND_GET\nSET PRIVATE\nEND_SET\nEND_PROPERTY\nPROPERTY FINAL nGet : INT\nGET INTERNAL\nEND_GET\nEND_PROPERTY\nEND_FUNCTION_BLOCK\n'
+                + 'FUNCTION_BLOCK FINAL FB_End\nEND_FUNCTION_BLOCK\n';
+            c = checkOf({ SynA: MARKED }, 'FB_K FB_End');
+            for (const line of ['FUNCTION_BLOCK ABSTRACT FB_K IMPLEMENTS I_K', 'FUNCTION_BLOCK FINAL FB_End', 'METHOD PROTECTED Prot : BOOL', 'METHOD PRIVATE Priv : BOOL', 'METHOD FINAL Last : BOOL',
+                'METHOD PROTECTED ABSTRACT Todo : BOOL', 'METHOD Open : BOOL', 'SET PRIVATE', 'PROPERTY FINAL nGet : INT'])
+                assert(c.text.replace(/^\[.*?\] /gm, '').split('\n').includes(line), `ACCESS: a pack's modifier is written for the check: ${line} (${c.text})`);
+            assert(/^METHOD PRIVATE Int : BOOL$/m.test(c.text) && /^GET PRIVATE$/m.test(c.text), 'ACCESS: an INTERNAL member is closed to the project, whose files the compiler takes the declarations for');
+            assert(/^METHOD Asked : BOOL$/m.test(c.text), 'ACCESS: one that an interface asks for stays open: the compiler refuses the block otherwise');
+            const other = (/** @type {string} */ name, /** @type {string} */ its) => `Method '${name}' of FUNCTION_BLOCK 'FB_U' is PUBLIC, the one of 'FB_K' it overrides is ${its}: give both the same access specifier`;
+            assert(!c.drops(other('Prot', 'PROTECTED')), 'ACCESS: a difference from an access that the pack writes is reported');
+            assert(c.drops(other('Open', 'PUBLIC')), 'ACCESS: a pack made before the modifiers does not say that a member without one is PUBLIC');
+            assert(!c.drops("SET of property 'nSet' of FUNCTION_BLOCK 'FB_U' is PUBLIC, the one of 'FB_K' it overrides is PRIVATE: give both the same access specifier"), 'ACCESS: so for a SET that the pack marks');
+
             // 6, 9: constants
             const level = (/** @type {any} */ row) => [{ kind: 'gvl', name: 'GVL_S', members: [{ name: 'nLevel', type: 'DINT', value: '', ...row }] }];
             c = checkOf({ SynB: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));

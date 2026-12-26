@@ -94,14 +94,14 @@ function archiveDeclarations(records, o) {
         // In the order the library declares them
         const params = (/** @type {any} */ p) => [...rows(p.inputs, 'VAR_INPUT'), ...rows(p.outputs, 'VAR_OUTPUT'), ...rows(p.in_out, 'VAR_IN_OUT')]
             .map((r, i) => ({ r, at: r.at === undefined ? i : r.at })).sort((a, b) => a.at - b.at).map(({ r: { at, ...r } }) => r);
-        const access = (/** @type {any} */ m) => (m.visibility ? { visibility: m.visibility } : {});
+        const access = (/** @type {any} */ m) => Object.fromEntries(['visibility', 'getVisibility', 'setVisibility', 'abstract', 'final'].filter((k) => m[k]).map((k) => [k, m[k]]));
         const members = () => ({
             methods: (d.methods || []).filter((/** @type {any} */ m) => IDENT.test(m.name)).map((/** @type {any} */ m) => ({ name: m.name, returnType: typeOf(m.returns), params: params(m), ...access(m) })),
             properties: (d.properties || []).filter((/** @type {any} */ p) => IDENT.test(p.name)).map((/** @type {any} */ p) => ({ name: p.name, type: typeOf(p.type), get: p.get !== false, set: !!p.set, ...access(p) }))
         });
         const bases = String(d.extends || '').split(',').map((b) => b.trim()).filter(Boolean);
         if (d.kind === 'FUNCTION_BLOCK') {
-            add(entry, { kind: 'fb', name: d.name, ioComplete: true, io: params(d), ...members(), actions: (d.actions || []).slice(), extendsType: bases[0] || '', implementsTypes: d.implements || [],
+            add(entry, { kind: 'fb', name: d.name, ...access({ abstract: d.abstract, final: d.final }), ioComplete: true, io: params(d), ...members(), actions: (d.actions || []).slice(), extendsType: bases[0] || '', implementsTypes: d.implements || [],
                 locals: [...rows((d.constants || []).map((/** @type {any} */ c) => ({ ...c, constant: true })), ''), ...rows(d.locals, '')] });
         } else if (d.kind === 'FUNCTION') {
             add(entry, { kind: 'function', name: d.name, io: params(d), returnType: String(d.returns || '') });
