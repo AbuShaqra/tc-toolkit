@@ -363,7 +363,11 @@ const ZERO_GUID = '00000000-0000-0000-0000-000000000000';
 const upper = (s) => String(s || '').toUpperCase();
 const IDENT = /^[A-Za-z_]\w*$/;
 const LIFECYCLE = /^FB_(?:init|exit|reinit|AfterInit)$/i;
-const OPEN_METHOD = (m) => IDENT.test(m.name) && !m.name.startsWith('__') && !LIFECYCLE.test(m.name);
+/** The two inputs the compiler passes to every `FB_init` itself. */
+const INIT_FLAG = /^b(?:InitRetains|InCopyCode)$/i;
+/** An `FB_init` that a declaration `fb : FB_X(nSize := 8)` passes arguments to. */
+const TAKES_INIT_ARGUMENTS = (m) => /^FB_init$/i.test(m.name) && (m.inputs || []).some((r) => !INIT_FLAG.test(r.name));
+const OPEN_METHOD = (m) => IDENT.test(m.name) && !m.name.startsWith('__') && (!LIFECYCLE.test(m.name) || TAKES_INIT_ARGUMENTS(m));
 
 // ---------------------------------------------------------------- the .library archives (ST source declarations)
 
@@ -381,6 +385,7 @@ const LIB_DUT_CODESYS = '40989022-e4d2-4dc7-89d2-9a412930b20e'; // the same, in 
 const LIB_GVL = 'ffbfa93a-b94d-45fc-a329-229860183b1d'; // global variable list object
 const LIB_METHOD = 'f8a58466-d7f6-439f-bbb8-d4600e41d099'; // a block's method
 const LIB_INTERFACE_METHOD = 'f89f7675-27f1-46b3-8abb-b7da8e774ffd'; // an interface's method
+const LIB_ACTION = '8ac092e5-3128-4e26-9e7e-11016c6684f2'; // a block's action
 const LIB_PROPERTY = '5a3b8626-d3e9-4f37-98b5-66420063d91e'; // a property
 const LIB_ACCESSOR = new Set(['792f2eb6-721e-4e64-ba20-bc98351056db', '28747452-a93d-4b34-8d05-d2c6018edd7d']); // Get/Set accessors
 const LIB_FOLDER_ALT = '55fce3f2-a3ee-4e8d-9ae0-7ce1efc6092b'; // a folder variant (CODESYS-written archives)
@@ -782,7 +787,8 @@ class StDeclarationParser {
 
     /** The VAR…END_VAR sections that follow a POU/method header. */
     parseSections() {
-        const out = { inputs: [], outputs: [], in_out: [], locals: [] };
+        const out = { inputs: [], outputs: [], in_out: [], locals: [], constants: [] };
+        let at = 0; // a parameter's place among all of them, which its section does not show
         for (;;) {
             this.collect();
             const t = this.toks[this.i];
@@ -805,15 +811,16 @@ class StDeclarationParser {
                 if (tok.type === 'ident' && tok.value.toUpperCase() === 'END_VAR') { this.eat(); break; }
                 if (tok.value === ';') { this.eat(); continue; }
                 const before = this.i;
-                const decl = this.parseVar(lead, heading === 'VAR_GLOBAL' ? constant : false);
+                const decl = this.parseVar(lead, heading === 'VAR_GLOBAL' || heading === 'VAR_IN_OUT' ? constant : false);
                 if (decl) rows.push(...decl);
                 else if (this.i === before) this.i++;
             }
+            if (/^VAR_(?:INPUT|OUTPUT|IN_OUT)$/.test(heading)) for (const r of rows) r.at = at++;
             if (heading === 'VAR_INPUT') out.inputs.push(...rows);
             else if (heading === 'VAR_OUTPUT') out.outputs.push(...rows);
             else if (heading === 'VAR_IN_OUT') out.in_out.push(...rows);
-            else if (heading === 'VAR' && !constant) out.locals.push(...rows);
-            // VAR CONSTANT, VAR_TEMP, VAR_STAT, VAR_INST, VAR_EXTERNAL: a stub keeps none
+            else if (heading === 'VAR') (constant ? out.constants : out.locals).push(...rows);
+            // VAR_TEMP, VAR_STAT, VAR_INST, VAR_EXTERNAL: a stub keeps none
         }
         return out;
     }
@@ -1061,7 +1068,7 @@ class StDeclarationParser {
 
 /** The next implicit enum value after `text`. */
 function stEnumNext(text, next) {
-    const t = String(text || '').trim();
+    const t = String(text || '').trim().replace(/_/g, '');
     const based = /^(-?)(2|8|16)#([0-9a-f]+)$/i.exec(t);
     if (based) {
         const radix = BigInt(based[2]);
@@ -1081,15 +1088,20 @@ function stEnumNext(text, next) {
  * The records of a `.library` archive: `{entries, globals, lists}` in the archive record shape. Declarations come from each object's ST `Interface` text; the implementation bodies are never
  * read. A method or property that is private, protected, internal or `hide` is not public and stays out;
  * `conditionalshow` and `Internal` top-level symbols are kept with their flag (the contents view leaves
- * them out; `internal.json` stays the pipeline's authority). With `options.docs` every record, method, row
+ * them out; `internal.json` stays the pipeline's authority). An `FB_init` that takes init arguments is kept,
+ * marked `hide` or not, with all its inputs, the two compiler flags and `hide` ones included. With `options.docs` every record, method, row
  * and enum member carries its `doc` text and every global row its list's `listDoc`. With
- * `options.derivable` a block also keeps what a project can use of it beyond the public signature: its
- * `FB_init` (init arguments), its protected methods and properties (`visibility`), its `VAR` rows
- * (`locals`, which a block that extends it reads) and what `hide` keeps out of completion lists only.
+ * `options.derivable` a block also keeps what a project can use of it beyond the public signature: an
+ * `FB_init` with only the compiler flags, its protected methods and properties (`visibility`), its `VAR` rows
+ * (`locals`, which a block that extends it reads), its `VAR CONSTANT` rows (`constants`, which its array bounds
+ * name), its actions' names and what `hide` keeps out of completion lists only. With `options.access` too, a block has its PRIVATE
+ * and INTERNAL members as well, and each block, member and accessor its modifiers (`visibility`, `getVisibility`, `setVisibility`,
+ * `abstract`, `final`). A list's record has its `qualified_only` mark.
  */
 function recordsLibrary(lib, options = {}) {
     const docs = Boolean(options && options.docs);
     const derivable = Boolean(options && options.derivable);
+    const access = derivable && Boolean(options.access);
     const entries = new Map();
     const lists = new Map();
     const globals = [];
@@ -1099,7 +1111,17 @@ function recordsLibrary(lib, options = {}) {
         const type = String(n.meta && n.meta.TypeGuid || '').toLowerCase();
         const text = interfaceText(n.object);
         let decl = null;
-        if (text) { try { decl = new StDeclarationParser(text).parseDeclaration(); } catch { decl = null; } }
+        if (text) {
+            try {
+                const parser = new StDeclarationParser(text);
+                decl = parser.parseDeclaration();
+                // A list may have several VAR_GLOBAL blocks
+                for (let more = decl; more && more.kind === 'GLOBAL';) {
+                    more = parser.parseDeclaration();
+                    if (more && more.kind === 'GLOBAL') decl.vars.push(...more.vars);
+                }
+            } catch { decl = null; }
+        }
         parsed.set(n, { type, decl });
     }
     const byOwner = new Map();
@@ -1110,9 +1132,16 @@ function recordsLibrary(lib, options = {}) {
         byOwner.get(parent).push(n);
     }
     const keyOf = (n) => String(n.meta.Guid || '').toLowerCase();
-    const restricted = (decl) => (decl.mods || []).some((m) => m === 'PRIVATE' || m === 'INTERNAL' || (m === 'PROTECTED' && !derivable));
-    const visibilityOf = (decl) => ((decl.mods || []).includes('PROTECTED') ? { visibility: 'PROTECTED' } : {});
-    const kept = (name) => OPEN_METHOD({ name }) || (derivable && /^FB_init$/i.test(name));
+    const restricted = (decl, inBlock) => !(access && inBlock) && (decl.mods || []).some((m) => m === 'PRIVATE' || m === 'INTERNAL' || (m === 'PROTECTED' && !derivable));
+    const closing = (word) => ['PRIVATE', 'PROTECTED', 'INTERNAL'].find((w) => w === word);
+    const visibilityOf = (decl, inBlock) => {
+        const mods = decl.mods || [];
+        const own = access && inBlock ? mods.find(closing) : mods.includes('PROTECTED') && 'PROTECTED';
+        return { ...(own ? { visibility: own } : {}), ...(access && inBlock && mods.includes('ABSTRACT') ? { abstract: true } : {}), ...(access && inBlock && mods.includes('FINAL') ? { final: true } : {}) };
+    };
+    /** An accessor's own access: its text starts with it. */
+    const accessorAccess = (node) => closing(((/^\s*(\w+)/.exec(interfaceText(node.object) || '') || [])[1] || '').toUpperCase());
+    const kept = (m) => OPEN_METHOD(m) || (derivable && /^FB_init$/i.test(m.name));
     const flagOf = (decl) => {
         const attrs = stPragmaAttrs(decl.pragmas);
         return {
@@ -1122,7 +1151,8 @@ function recordsLibrary(lib, options = {}) {
         };
     };
     const rowOut = (r) => {
-        const row = { name: r.name, type: r.type, default: r.default || '', constant: Boolean(r.constant) };
+        /** @type {any} */
+        const row = { name: r.name, type: r.type, default: r.default || '', constant: Boolean(r.constant), ...(r.at === undefined ? {} : { at: r.at }) };
         if (docs) row.doc = r.doc || '';
         return row;
     };
@@ -1131,51 +1161,57 @@ function recordsLibrary(lib, options = {}) {
     const hides = (r) => !derivable && stPragmaAttrs(r.pragmas || []).has('hide');
     const visible = (r) => !hides(r);
     const rowsOut = (rows) => (rows || []).filter(visible).map(rowOut);
-    const memberOf = (node) => {
+    const memberOf = (node, inBlock) => {
         const p = parsed.get(node);
         if (!p || !p.decl) return null;
         const d = p.decl;
         const nodeType = String(node.meta && node.meta.TypeGuid || '').toLowerCase();
         if (d.kind === 'METHOD') {
             if (nodeType !== LIB_METHOD && nodeType !== LIB_INTERFACE_METHOD) return null;
-            if (restricted(d) || hides(d)) return null;
-            if (!IDENT.test(d.name) || !kept(d.name)) return null;
+            const declared = { name: d.name, inputs: d.sections.inputs };
+            // `hide` keeps an FB_init out of lists only: a declaration still passes its arguments
+            if (restricted(d, inBlock) || (hides(d) && !TAKES_INIT_ARGUMENTS(declared))) return null;
+            if (!IDENT.test(d.name) || !kept(declared)) return null;
             /** @type {any} */
             const m = {
                 name: d.name,
-                inputs: rowsOut(d.sections.inputs),
+                // A declaration can pass a hidden init argument by name, so FB_init keeps every input
+                inputs: TAKES_INIT_ARGUMENTS(declared) ? declared.inputs.map(rowOut) : rowsOut(d.sections.inputs),
                 outputs: rowsOut(d.sections.outputs),
                 in_out: rowsOut(d.sections.in_out),
                 returns: d.returns || '',
-                ...visibilityOf(d),
+                ...visibilityOf(d, inBlock),
             };
             if (docs) m.doc = d.doc || '';
             return { method: m };
         }
         if (d.kind === 'PROPERTY') {
             if (nodeType !== LIB_PROPERTY) return null;
-            if (restricted(d) || hides(d)) return null;
+            if (restricted(d, inBlock) || hides(d)) return null;
             if (!IDENT.test(d.name)) return null;
             let get = false;
             let set = false;
+            const own = {};
             for (const ch of byOwner.get(keyOf(node)) || []) {
                 const ct = String(ch.meta.TypeGuid || '').toLowerCase();
                 if (!LIB_ACCESSOR.has(ct) || !ch.object || !ch.object.fields) continue;
                 if (ch.object.fields.IsGet === true) get = true;
                 else if (ch.object.fields.IsGet === false) set = true;
+                const word = access && inBlock && accessorAccess(ch);
+                if (word) own[ch.object.fields.IsGet === true ? 'getVisibility' : 'setVisibility'] = word;
             }
             /** @type {any} */
-            const pr = { name: d.name, type: d.type || '', get, set, ...visibilityOf(d) };
+            const pr = { name: d.name, type: d.type || '', get, set, ...own, ...visibilityOf(d, inBlock) };
             if (docs) pr.doc = d.doc || '';
             return { property: pr };
         }
         return null;
     };
-    const membersOfNode = (node) => {
+    const membersOfNode = (node, inBlock) => {
         const methods = [];
         const properties = [];
         for (const ch of byOwner.get(keyOf(node)) || []) {
-            const m = memberOf(ch);
+            const m = memberOf(ch, inBlock);
             if (!m) continue;
             if (m.method) methods.push(m.method);
             else if (m.property) properties.push(m.property);
@@ -1191,7 +1227,7 @@ function recordsLibrary(lib, options = {}) {
             const expected = type === LIB_INTERFACE ? ['INTERFACE'] : ['FUNCTION_BLOCK', 'FUNCTION', 'PROGRAM'];
             if (!expected.includes(decl.kind) || !IDENT.test(decl.name)) continue;
             const flags = flagOf(decl);
-            const members = membersOfNode(n);
+            const members = membersOfNode(n, decl.kind === 'FUNCTION_BLOCK');
             const record = {
                 name: decl.name,
                 kind: decl.kind,
@@ -1201,10 +1237,15 @@ function recordsLibrary(lib, options = {}) {
                 outputs: rowsOut(decl.sections.outputs),
                 in_out: rowsOut(decl.sections.in_out),
                 returns: decl.kind === 'FUNCTION' ? (decl.returns || '') : '',
-                methods: members.methods.filter((m) => kept(m.name)),
+                methods: members.methods.filter(kept),
                 properties: members.properties.filter((pr) => IDENT.test(pr.name)),
             };
-            if (derivable && decl.kind === 'FUNCTION_BLOCK') record.locals = rowsOut(decl.sections.locals);
+            if (derivable && decl.kind === 'FUNCTION_BLOCK') {
+                if (access) for (const mod of ['ABSTRACT', 'FINAL']) if ((decl.mods || []).includes(mod)) record[mod.toLowerCase()] = true;
+                record.locals = rowsOut(decl.sections.locals);
+                record.constants = rowsOut(decl.sections.constants);
+                record.actions = (byOwner.get(keyOf(n)) || []).filter((a) => String(a.meta.TypeGuid || '').toLowerCase() === LIB_ACTION && IDENT.test(a.meta.Name)).map((a) => a.meta.Name);
+            }
             if (docs) record.doc = decl.doc || '';
             entries.set(upper(decl.name), { name: decl.name, category: 'pou', ...flags, record });
         } else if (type === LIB_DUT || type === LIB_DUT_CODESYS) {
@@ -1225,13 +1266,14 @@ function recordsLibrary(lib, options = {}) {
                 record = { name: decl.name, kind: 'alias', base: decl.base, extends: null, fields: [], values: [] };
             }
             if (docs) record.doc = decl.doc || '';
-            entries.set(upper(decl.name), { name: decl.name, category: 'type', ...flags, record });
+            const marked = decl.shape === 'enum' && stPragmaAttrs(decl.pragmas).has('qualified_only');
+            entries.set(upper(decl.name), { name: decl.name, category: 'type', ...flags, ...(marked ? { qualified_only: true } : {}), record });
         } else if (type === LIB_GVL) {
             if (decl.kind !== 'GLOBAL') continue;
             const name = meta.Name;
             if (!IDENT.test(name)) continue;
             const flags = flagOf(decl);
-            lists.set(upper(name), { name, ...flags });
+            lists.set(upper(name), { name, ...flags, qualified_only: stPragmaAttrs(decl.pragmas).has('qualified_only') });
             if (flags.hidden) continue;
             const listDoc = docs ? decl.doc || '' : '';
             for (const v of decl.vars) {

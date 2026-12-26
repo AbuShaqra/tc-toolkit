@@ -316,6 +316,33 @@ struct union_traits<IECStringVar<N>, void>
     }
 };
 
+/**
+ * Member of an alias of STRING(N) or WSTRING(N) (plain IECString<N>): the
+ * bytes of the string it names.
+ */
+namespace detail {
+template<typename S, typename Var>
+struct union_alias_string_traits
+    : union_scalar_traits_base<S, typename union_traits<Var>::plain> {
+    using scalar = S;
+    static S load(const unsigned char* p) noexcept {
+        return union_traits<Var>::load(p).get();
+    }
+    static void store(unsigned char* p, const S& v) noexcept {
+        union_traits<Var>::store(p, Var(v));
+    }
+    static S to_scalar(const S& v) noexcept { return v; }
+};
+}  // namespace detail
+
+template<std::size_t N>
+struct union_traits<IECString<N>, void>
+    : detail::union_alias_string_traits<IECString<N>, IECStringVar<N>> {};
+
+template<std::size_t N>
+struct union_traits<IECWString<N>, void>
+    : detail::union_alias_string_traits<IECWString<N>, IECWStringVar<N>> {};
+
 /** WSTRING(N) member: plain NUL-terminated char16_t[N+1]. */
 template<std::size_t N>
 struct union_traits<IECWStringVar<N>, void>
@@ -340,6 +367,48 @@ struct union_traits<IECWStringVar<N>, void>
         return v.get();
     }
 };
+
+namespace detail {
+/** The type and number of the units of a string member: BYTEs or WORDs. */
+template<typename W> struct union_string_unit {};
+template<std::size_t N> struct union_string_unit<IECString<N>> {
+    using type = BYTE_t;
+    static constexpr std::size_t max = N;
+};
+template<std::size_t N> struct union_string_unit<IECStringVar<N>> : union_string_unit<IECString<N>> {};
+template<std::size_t N> struct union_string_unit<IECWString<N>> {
+    using type = WORD_t;
+    static constexpr std::size_t max = N;
+};
+template<std::size_t N> struct union_string_unit<IECWStringVar<N>> : union_string_unit<IECWString<N>> {};
+}  // namespace detail
+
+/** The units of a string member, counted from 0 up to its declared length. */
+template<typename U, std::size_t Max>
+class union_string_units {
+    unsigned char* bytes_;
+
+public:
+    explicit union_string_units(unsigned char* bytes) noexcept : bytes_(bytes) {}
+    union_scalar<IECVar<U>, union_at> at(int64_t index) const {
+        if (index < 0 || static_cast<uint64_t>(index) > Max) {
+            iec_string_index_fault();
+        }
+        return union_scalar<IECVar<U>, union_at>(bytes_ + static_cast<std::size_t>(index) * sizeof(U));
+    }
+};
+template<typename W, typename Loc, typename Unit = detail::union_string_unit<W>, typename U = typename Unit::type>
+inline union_string_units<U, Unit::max> iec_string_units(const union_scalar<W, Loc>& member) noexcept {
+    return union_string_units<U, Unit::max>(const_cast<unsigned char*>(member.union_addr()));
+}
+template<typename W, typename Loc, typename Unit = detail::union_string_unit<W>, typename U = typename Unit::type>
+inline union_string_units<U, Unit::max> iec_string_units(union_scalar<W, Loc>& member) noexcept {
+    return iec_string_units(static_cast<const union_scalar<W, Loc>&>(member));
+}
+template<typename W, typename Loc, typename Unit = detail::union_string_unit<W>, typename U = typename Unit::type>
+inline union_string_units<U, Unit::max> iec_string_units(union_scalar<W, Loc>&& member) noexcept {
+    return iec_string_units(static_cast<const union_scalar<W, Loc>&>(member));
+}
 
 /** Member declared through an alias of an elementary or enumeration type (plain T). */
 template<typename T>
@@ -636,6 +705,28 @@ struct union_traits<IEC_ARRAY_3D<W, ArrayBounds<L1, U1>, ArrayBounds<L2, U2>,
     template<std::size_t Off, std::size_t Size>
     using view = union_array3<W, L1, U1, L2, U2, L3, U3, union_inplace<Off, Size>>;
 };
+
+// =============================================================================
+// Retained bytes
+// =============================================================================
+
+namespace detail {
+/** Stands for a byte a target's tighter layout does not have. */
+template<typename Tag = void>
+struct union_spare {
+    static unsigned char byte;
+};
+template<typename Tag>
+unsigned char union_spare<Tag>::byte = 0;
+}  // namespace detail
+
+/** Byte I of a UNION's storage, for the retain table; N is the size the table was generated for. */
+template<std::size_t I, std::size_t N, typename U>
+constexpr unsigned char& union_byte(U& u) noexcept {
+    static_assert(sizeof(u.union_bytes_) <= N, "a retained UNION is larger than its retain entries");
+    return I < sizeof(u.union_bytes_) ? u.union_bytes_[I % sizeof(u.union_bytes_)]
+                                      : detail::union_spare<>::byte;
+}
 
 // =============================================================================
 // Reads

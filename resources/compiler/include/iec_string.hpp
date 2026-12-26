@@ -86,6 +86,10 @@ public:
         assign(other.c_str(), other.length());
     }
 
+    /** From a variable of another length (a parameter of an alias type). */
+    template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int> = 0>
+    IECString(const IECStringVar<OtherLen>& other) noexcept;
+
     IECString(const IECString&) = default;
     IECString(IECString&&) = default;
     IECString& operator=(const IECString&) = default;
@@ -105,6 +109,12 @@ public:
     // Cross-type assignment from IECStringVar (defined after IECStringVar class)
     template<size_t OtherLen>
     inline IECString& operator=(const IECStringVar<OtherLen>& other) noexcept;
+
+    /**
+     * Store `v` up to its terminator, for a REFERENCE TO of another length:
+     * nothing past it is written, as the variable may be shorter.
+     */
+    void store(const IECString& v) noexcept { assign(v.c_str(), v.length()); }
 
     /** Characters before the first NUL, at most MaxLen. */
     size_t length() const noexcept {
@@ -265,42 +275,17 @@ public:
         return IECString(data_ + pos, len);
     }
 
+    /** `len` characters from `pos` become `str`; what no longer fits is cut at the end. */
     void replace(size_t pos, size_t len, const char* str) noexcept {
         const size_t n = length();
         if (pos >= n) return;
-        if (pos + len > n) len = n - pos;
-
-        size_t str_len = str ? std::strlen(str) : 0;
-        size_t new_len = n - len + str_len;
-        if (new_len > MaxLen) {
-            str_len = MaxLen - (n - len);
-            new_len = MaxLen;
-        }
-
-        if (str_len != len) {
-            const size_t tail = n - pos - len;
-            const size_t keep = pos + str_len + tail > MaxLen ? MaxLen - pos - str_len : tail;
-            std::memmove(data_ + pos + str_len, data_ + pos + len, keep);
-        }
-        if (str_len > 0 && str) {
-            std::memcpy(data_ + pos, str, str_len);
-        }
-        data_[new_len] = '\0';
+        splice(n, pos, len > n - pos ? n - pos : len, str);
     }
 
+    /** `str` after the first `pos` characters; what no longer fits is cut at the end. */
     void insert(size_t pos, const char* str) noexcept {
         const size_t n = length();
-        if (pos > n) pos = n;
-        if (!str) return;
-
-        size_t str_len = std::strlen(str);
-        if (n + str_len > MaxLen) {
-            str_len = MaxLen - n;
-        }
-
-        std::memmove(data_ + pos + str_len, data_ + pos, n - pos);
-        std::memcpy(data_ + pos, str, str_len);
-        data_[n + str_len] = '\0';
+        splice(n, pos > n ? n : pos, 0, str);
     }
 
     void erase(size_t pos, size_t len = npos) noexcept {
@@ -316,6 +301,17 @@ public:
     static constexpr size_t npos = static_cast<size_t>(-1);
 
 private:
+    /** Put `str` in place of `len` characters at `pos` (pos + len <= n, the length) and cut the end past MaxLen. */
+    void splice(size_t n, size_t pos, size_t len, const char* str) noexcept {
+        size_t count = str ? std::strlen(str) : 0;
+        if (count > MaxLen - pos) count = MaxLen - pos;
+        size_t tail = n - pos - len;
+        if (tail > MaxLen - pos - count) tail = MaxLen - pos - count;
+        std::memmove(data_ + pos + count, data_ + pos + len, tail);
+        if (count > 0) std::memcpy(data_ + pos, str, count);
+        data_[pos + count + tail] = '\0';
+    }
+
     /** Store `len` characters of `str` (at most MaxLen, stopping at a NUL). */
     void assign(const char* str, size_t len) noexcept {
         if (len > MaxLen) len = MaxLen;
@@ -493,8 +489,102 @@ template<size_t MaxLen>
 inline IECStringVar<MaxLen>& iec_var_at(IECStringVar<MaxLen>& target) noexcept {
     return target;
 }
+/** The same of a constant or a value (a PROPERTY read), to read a character of it. */
+template<size_t MaxLen>
+inline const IECStringVar<MaxLen>& iec_var_at(const IECString<MaxLen>& target) noexcept {
+    return iec_var_at(const_cast<IECString<MaxLen>&>(target));
+}
+template<size_t MaxLen>
+inline const IECStringVar<MaxLen>& iec_var_at(const IECStringVar<MaxLen>& target) noexcept {
+    return target;
+}
+
+/** A character of a STRING held as its value, counted from 1 as of a variable. */
+template<size_t MaxLen, typename I>
+inline decltype(auto) iec_at(IECString<MaxLen>& text, iec_site site, I index) {
+    return iec_at(iec_var_at(text), site, index);
+}
+template<size_t MaxLen, typename I>
+inline decltype(auto) iec_at(const IECString<MaxLen>& text, iec_site site, I index) {
+    return iec_at(iec_var_at(text), site, index);
+}
+template<size_t MaxLen, typename I>
+inline decltype(auto) iec_at(IECString<MaxLen>&& text, iec_site site, I index) {
+    return iec_at(iec_var_at(static_cast<const IECString<MaxLen>&>(text)), site, index);
+}
+
+/** The BYTEs of a string, counted from 0 up to its declared length, its end mark included. */
+template<size_t MaxLen, bool Const>
+class IECStringUnits {
+    using string_type = std::conditional_t<Const, const IECString<MaxLen>, IECString<MaxLen>>;
+    using unit_type = std::conditional_t<Const, const IECVar<BYTE_t>, IECVar<BYTE_t>>;
+    string_type* text_;
+
+public:
+    explicit IECStringUnits(string_type& text) noexcept : text_(&text) {}
+    unit_type& at(int64_t index) const {
+        static_assert(sizeof(IECVar<BYTE_t>) == sizeof(char) && alignof(IECVar<BYTE_t>) == alignof(char),
+                      "a BYTE must have the layout of a character");
+        if (index < 0 || static_cast<uint64_t>(index) > MaxLen) {
+            iec_string_index_fault();
+        }
+        return reinterpret_cast<unit_type&>(text_->data()[index]);
+    }
+};
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, false> iec_string_units(IECString<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, false>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, true> iec_string_units(const IECString<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, true>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, false> iec_string_units(IECStringVar<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, false>(reinterpret_cast<IECString<MaxLen>&>(text));
+}
+template<size_t MaxLen>
+inline IECStringUnits<MaxLen, true> iec_string_units(const IECStringVar<MaxLen>& text) noexcept {
+    return IECStringUnits<MaxLen, true>(reinterpret_cast<const IECString<MaxLen>&>(text));
+}
+/** The same of a string value (a shared string read, a PROPERTY), which it keeps. */
+template<size_t MaxLen>
+class IECStringUnitsOf {
+    IECString<MaxLen> text_;
+
+public:
+    explicit IECStringUnitsOf(const IECString<MaxLen>& text) noexcept : text_(text) {}
+    IECVar<BYTE_t> at(int64_t index) const { return IECStringUnits<MaxLen, true>(text_).at(index); }
+};
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(IECString<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(const IECString<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(text);
+}
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(IECStringVar<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(reinterpret_cast<const IECString<MaxLen>&>(text));
+}
+template<size_t MaxLen>
+inline IECStringUnitsOf<MaxLen> iec_string_units(const IECStringVar<MaxLen>&& text) noexcept {
+    return IECStringUnitsOf<MaxLen>(reinterpret_cast<const IECString<MaxLen>&>(text));
+}
+
+/** What is no string is indexed as it is. */
+template<typename T>
+inline T&& iec_string_units(T&& value) noexcept {
+    return static_cast<T&&>(value);
+}
 
 using STRING_VAR = IECStringVar<254>;
+
+template<size_t MaxLen>
+template<size_t OtherLen, std::enable_if_t<OtherLen != MaxLen, int>>
+inline IECString<MaxLen>::IECString(const IECStringVar<OtherLen>& other) noexcept
+    : IECString(other.get()) {}
 
 // Deferred definition: IECString::operator=(const IECStringVar<OtherLen>&)
 // Template deduction doesn't consider user-defined conversions, so we need
@@ -639,43 +729,83 @@ inline bool operator>=(const IECStringVar<Len1>& a, const IECString<Len2>& b) no
     return !(a < b);
 }
 
+/** `p^ := v` or `r := v`: up to its terminator only, as the variable behind the address may be a shorter one. */
+template<size_t N, typename V>
+inline void iec_store_string(IECStringVar<N>& target, const V& v) noexcept {
+    IECStringVar<N> value;
+    value = v;
+    target.raw_ptr()->store(value.get());
+}
+template<size_t N, typename V>
+inline void iec_store_string(IECString<N>& target, const V& v) noexcept {
+    IECString<N> value;
+    value = v;
+    target.store(value);
+}
+
 // Non-template alias for codegen: IEC_STRING = IECStringVar<254>
 // For parameterized STRING(N), codegen emits IECStringVar<N> directly
 using IEC_STRING = IECStringVar<254>;
 
+namespace detail {
+/** A length or position given to a string function: a negative one counts as 0. */
+class char_count {
+    size_t value_;
+
+    template<typename T>
+    static size_t clamped(T v) noexcept {
+        constexpr size_t most = static_cast<size_t>(-1) / 2;
+        if (!(v > T(0))) return 0;
+        return static_cast<unsigned long long>(v) > most ? most : static_cast<size_t>(v);
+    }
+
+public:
+    template<typename T, std::enable_if_t<std::is_arithmetic<T>::value, int> = 0>
+    char_count(T v) noexcept : value_(clamped(v)) {}
+    template<typename T>
+    char_count(const IECVar<T>& v) noexcept : value_(char_count(v.get())) {}
+    template<typename T, std::enable_if_t<!std::is_arithmetic<T>::value && std::is_convertible<T, long long>::value, int> = 0>
+    char_count(const T& v) noexcept : value_(clamped(static_cast<long long>(v))) {}
+    operator size_t() const noexcept { return value_; }
+};
+
+/** A length or position as the INT that LEN and FIND give: 32767 when it is larger. */
+inline INT_t int_count(size_t n) noexcept { return static_cast<INT_t>(n < 32767u ? n : 32767u); }
+}  // namespace detail
+
+/** LEN(IN): an INT, as every length and position ST reads, so that it compares and divides signed. */
 template<size_t MaxLen>
-inline size_t LEN(const IECString<MaxLen>& s) noexcept {
-    return s.length();
+inline INT_t LEN(const IECString<MaxLen>& s) noexcept {
+    return detail::int_count(s.length());
 }
 
 // IECStringVar overload: template deduction doesn't go through implicit conversions
 template<size_t MaxLen>
-inline size_t LEN(const IECStringVar<MaxLen>& s) noexcept {
-    return s.get().length();
+inline INT_t LEN(const IECStringVar<MaxLen>& s) noexcept {
+    return LEN(s.get());
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> LEFT(const IECString<MaxLen>& s, size_t len) noexcept {
+inline IECString<MaxLen> LEFT(const IECString<MaxLen>& s, detail::char_count len) noexcept {
     return s.substr(0, len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> RIGHT(const IECString<MaxLen>& s, size_t len) noexcept {
+inline IECString<MaxLen> RIGHT(const IECString<MaxLen>& s, detail::char_count len) noexcept {
     if (len >= s.length()) return s;
     return s.substr(s.length() - len, len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> MID(const IECString<MaxLen>& s, size_t len, size_t pos) noexcept {
+inline IECString<MaxLen> MID(const IECString<MaxLen>& s, detail::char_count len, detail::char_count pos) noexcept {
     if (pos == 0) return IECString<MaxLen>();
     return s.substr(pos - 1, len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> DELETE_STR(const IECString<MaxLen>& s, size_t len, size_t pos) noexcept {
+inline IECString<MaxLen> DELETE_STR(const IECString<MaxLen>& s, detail::char_count len, detail::char_count pos) noexcept {
     IECString<MaxLen> result(s);
-    if (pos == 0) pos = 1;
-    result.erase(pos - 1, len);
+    result.erase(pos == 0 ? 0 : pos - 1, len);
     return result;
 }
 
@@ -685,22 +815,22 @@ inline IECString<MaxLen> DELETE_STR(const IECString<MaxLen>& s, size_t len, size
 // =============================================================================
 
 template<size_t MaxLen>
-inline IECString<MaxLen> LEFT(const IECStringVar<MaxLen>& s, size_t len) noexcept {
+inline IECString<MaxLen> LEFT(const IECStringVar<MaxLen>& s, detail::char_count len) noexcept {
     return LEFT(s.get(), len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> RIGHT(const IECStringVar<MaxLen>& s, size_t len) noexcept {
+inline IECString<MaxLen> RIGHT(const IECStringVar<MaxLen>& s, detail::char_count len) noexcept {
     return RIGHT(s.get(), len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> MID(const IECStringVar<MaxLen>& s, size_t len, size_t pos) noexcept {
+inline IECString<MaxLen> MID(const IECStringVar<MaxLen>& s, detail::char_count len, detail::char_count pos) noexcept {
     return MID(s.get(), len, pos);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> DELETE_STR(const IECStringVar<MaxLen>& s, size_t len, size_t pos) noexcept {
+inline IECString<MaxLen> DELETE_STR(const IECStringVar<MaxLen>& s, detail::char_count len, detail::char_count pos) noexcept {
     return DELETE_STR(s.get(), len, pos);
 }
 
@@ -710,27 +840,27 @@ inline IECString<MaxLen> DELETE_STR(const IECStringVar<MaxLen>& s, size_t len, s
 // =============================================================================
 
 template<size_t MaxLen>
-inline size_t LEN(const IECVar<IECString<MaxLen>>& s) noexcept {
-    return static_cast<IECString<MaxLen>>(s).length();
+inline INT_t LEN(const IECVar<IECString<MaxLen>>& s) noexcept {
+    return LEN(static_cast<IECString<MaxLen>>(s));
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> LEFT(const IECVar<IECString<MaxLen>>& s, size_t len) noexcept {
+inline IECString<MaxLen> LEFT(const IECVar<IECString<MaxLen>>& s, detail::char_count len) noexcept {
     return LEFT(static_cast<IECString<MaxLen>>(s), len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> RIGHT(const IECVar<IECString<MaxLen>>& s, size_t len) noexcept {
+inline IECString<MaxLen> RIGHT(const IECVar<IECString<MaxLen>>& s, detail::char_count len) noexcept {
     return RIGHT(static_cast<IECString<MaxLen>>(s), len);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> MID(const IECVar<IECString<MaxLen>>& s, size_t len, size_t pos) noexcept {
+inline IECString<MaxLen> MID(const IECVar<IECString<MaxLen>>& s, detail::char_count len, detail::char_count pos) noexcept {
     return MID(static_cast<IECString<MaxLen>>(s), len, pos);
 }
 
 template<size_t MaxLen>
-inline IECString<MaxLen> DELETE_STR(const IECVar<IECString<MaxLen>>& s, size_t len, size_t pos) noexcept {
+inline IECString<MaxLen> DELETE_STR(const IECVar<IECString<MaxLen>>& s, detail::char_count len, detail::char_count pos) noexcept {
     return DELETE_STR(static_cast<IECString<MaxLen>>(s), len, pos);
 }
 
@@ -810,52 +940,50 @@ CONCAT(const A& s1, const B& s2, const C& s3, const Rest&... rest) noexcept {
 
 /** INSERT(IN1, IN2, P): IN2 after the first P characters of IN1. */
 template<typename A, typename B, detail::if_string_pair<A, B> = 0>
-inline detail::joined_string<A, B> INSERT(const A& s1, const B& s2, size_t pos) noexcept {
+inline detail::joined_string<A, B> INSERT(const A& s1, const B& s2, detail::char_count pos) noexcept {
     detail::joined_string<A, B> result(detail::svalue(s1));
-    if (pos > result.length()) pos = result.length();
     result.insert(pos, detail::svalue(s2).c_str());
     return result;
 }
 
 /** REPLACE(IN1, IN2, L, P): L characters of IN1 from position P replaced by IN2. */
 template<typename A, typename B, detail::if_string_pair<A, B> = 0>
-inline detail::joined_string<A, B> REPLACE(const A& s1, const B& s2, size_t len, size_t pos) noexcept {
+inline detail::joined_string<A, B> REPLACE(const A& s1, const B& s2, detail::char_count len, detail::char_count pos) noexcept {
     detail::joined_string<A, B> result(detail::svalue(s1));
-    if (pos == 0) pos = 1;
-    result.replace(pos - 1, len, detail::svalue(s2).c_str());
+    result.replace(pos == 0 ? 0 : pos - 1, len, detail::svalue(s2).c_str());
     return result;
 }
 
 /** FIND(IN1, IN2): the position of IN2 in IN1, from 1; 0 when absent. */
 template<typename A, typename B, detail::if_string_pair<A, B> = 0>
-inline size_t FIND(const A& s1, const B& s2) noexcept {
+inline INT_t FIND(const A& s1, const B& s2) noexcept {
     const auto& haystack = detail::svalue(s1);
     const size_t pos = haystack.find(detail::svalue(s2));
-    return pos == std::remove_reference<decltype(haystack)>::type::npos ? 0 : pos + 1;
+    return pos == std::remove_reference<decltype(haystack)>::type::npos ? INT_t(0) : detail::int_count(pos + 1);
 }
 
 template<size_t N>
-inline size_t LEN(const char (&s)[N]) noexcept {
-    return STRING(s).length();
+inline INT_t LEN(const char (&s)[N]) noexcept {
+    return LEN(STRING(s));
 }
 
 template<size_t N>
-inline STRING LEFT(const char (&s)[N], size_t len) noexcept {
+inline STRING LEFT(const char (&s)[N], detail::char_count len) noexcept {
     return LEFT(STRING(s), len);
 }
 
 template<size_t N>
-inline STRING RIGHT(const char (&s)[N], size_t len) noexcept {
+inline STRING RIGHT(const char (&s)[N], detail::char_count len) noexcept {
     return RIGHT(STRING(s), len);
 }
 
 template<size_t N>
-inline STRING MID(const char (&s)[N], size_t len, size_t pos) noexcept {
+inline STRING MID(const char (&s)[N], detail::char_count len, detail::char_count pos) noexcept {
     return MID(STRING(s), len, pos);
 }
 
 template<size_t N>
-inline STRING DELETE_STR(const char (&s)[N], size_t len, size_t pos) noexcept {
+inline STRING DELETE_STR(const char (&s)[N], detail::char_count len, detail::char_count pos) noexcept {
     return DELETE_STR(STRING(s), len, pos);
 }
 
@@ -919,12 +1047,28 @@ inline IECString<254> TO_STRING(T v) noexcept {
     return IECString<254>(buf);
 }
 
+namespace detail {
+inline bool reads_back(const char* text, float v) noexcept { return std::strtof(text, nullptr) == v; }
+inline bool reads_back(const char* text, double v) noexcept { return std::strtod(text, nullptr) == v; }
+
+/** The text of `v` with the fewest digits, from `least` to `most`, that reads back as `v`. */
+template<typename T>
+inline IECString<254> real_text(T v, int least, int most) noexcept {
+    char buf[64];
+    for (int digits = least; digits <= most; ++digits) {
+        std::snprintf(buf, sizeof(buf), "%.*g", digits, static_cast<double>(v));
+        if (v != v || reads_back(buf, v)) break;
+    }
+    return IECString<254>(buf);
+}
+inline IECString<254> real_text(float v) noexcept { return real_text(v, 6, 9); }
+inline IECString<254> real_text(double v) noexcept { return real_text(v, 15, 17); }
+}  // namespace detail
+
 template<typename T,
     std::enable_if_t<std::is_floating_point<decltype(iec_unwrap(std::declval<T>()))>::value, int> = 0>
 inline IECString<254> TO_STRING(T v) noexcept {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "%g", static_cast<double>(iec_unwrap(v)));
-    return IECString<254>(buf);
+    return detail::real_text(iec_unwrap(v));
 }
 
 // BOOL → STRING; a plain bool (the literal TRUE) too, ahead of the integral template
@@ -935,15 +1079,15 @@ inline IECString<254> TO_STRING(bool v) noexcept {
     return IECString<254>(v ? "TRUE" : "FALSE");
 }
 
-// IECString → STRING (identity / cross-size copy)
+// IECString → STRING, as long as the argument when that is longer than a STRING
 template<size_t N>
-inline IECString<254> TO_STRING(const IECString<N>& v) noexcept {
-    return IECString<254>(v.c_str());
+inline IECString<(N > 254 ? N : 254)> TO_STRING(const IECString<N>& v) noexcept {
+    return IECString<(N > 254 ? N : 254)>(v);
 }
 
 template<size_t N>
-inline IECString<254> TO_STRING(const IECStringVar<N>& v) noexcept {
-    return IECString<254>(v.get().c_str());
+inline IECString<(N > 254 ? N : 254)> TO_STRING(const IECStringVar<N>& v) noexcept {
+    return TO_STRING(v.get());
 }
 
 // =============================================================================
@@ -1019,9 +1163,115 @@ inline IECString<N> UPPERCASE(const IECStringVar<N>& s) noexcept {
 // Placed here because they need both IECString and IEC_INT/IEC_REAL types.
 // =============================================================================
 
+/** Readers of the text of a literal: each takes the longest part in front that is one, and 0 when none is. */
+namespace iec_strparse {
+
+/** Past the blanks and a sign in front; whether it is a minus. */
+inline bool skip_sign(const char*& s) noexcept {
+    while (*s == ' ' || (*s >= '\t' && *s <= '\r')) ++s;
+    if (*s != '-' && *s != '+') return false;
+    return *s++ == '-';
+}
+
+/** The value of a digit of `base`, or `base` when `c` is none. */
+inline unsigned digit_value(char c, unsigned base) noexcept {
+    const unsigned v = c >= '0' && c <= '9' ? static_cast<unsigned>(c - '0')
+                     : c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A') + 10u
+                     : c >= 'a' && c <= 'f' ? static_cast<unsigned>(c - 'a') + 10u : base;
+    return v < base ? v : base;
+}
+inline bool is_digit(char c) noexcept { return c >= '0' && c <= '9'; }
+
+/** To the next character, over a single `_` before another digit. */
+inline void next_digit(const char*& s, unsigned base = 10) noexcept {
+    ++s;
+    if (*s == '_' && digit_value(s[1], base) < base) ++s;
+}
+
+struct integer_text {
+    uint64_t value;  // the magnitude, UINT64_MAX when it is larger
+    bool negative;
+    bool based;      // written with 2#, 8# or 16#
+};
+
+inline integer_text read_integer(const char* s) noexcept {
+    integer_text r = {0, skip_sign(s), false};
+    unsigned base = 10;
+    const unsigned written = s[0] == '2' && s[1] == '#' ? 2u : s[0] == '8' && s[1] == '#' ? 8u
+                           : s[0] == '1' && s[1] == '6' && s[2] == '#' ? 16u : 0u;
+    const char* digits = s + (written == 16u ? 3 : 2);
+    if (written != 0u && digit_value(*digits, written) < written) {
+        base = written;
+        s = digits;
+        r.based = true;
+    }
+    constexpr uint64_t most = static_cast<uint64_t>(-1);
+    bool over = false;
+    for (unsigned d; (d = digit_value(*s, base)) < base; next_digit(s, base)) {
+        if (r.value > (most - d) / base) over = true;
+        else r.value = r.value * base + d;
+    }
+    if (over) r.value = most;
+    return r;
+}
+
+/** As a bit string or an unsigned integer: a negative number wraps modulo 2^64. */
+inline uint64_t read_unsigned(const char* s) noexcept {
+    const integer_text t = read_integer(s);
+    return t.negative && t.value != static_cast<uint64_t>(-1) ? 0u - t.value : t.value;
+}
+
+/** As a signed integer, held at the limits of 64 bits; `16#` and the like give the bits. */
+inline int64_t read_signed(const char* s) noexcept {
+    const integer_text t = read_integer(s);
+    if (t.based) return static_cast<int64_t>(t.negative ? 0u - t.value : t.value);
+    const uint64_t most = (static_cast<uint64_t>(-1) >> 1) + (t.negative ? 1u : 0u);
+    const uint64_t held = t.value > most ? most : t.value;
+    return static_cast<int64_t>(t.negative ? 0u - held : held);
+}
+
+/** A decimal number with an optional fraction and exponent; strtod alone also takes hexadecimal, inf and nan. */
+template<size_t N>
+inline double read_real(const IECString<N>& text) noexcept {
+    char plain[N + 1];
+    size_t n = 0;
+    const char* s = text.c_str();
+    const auto digits = [&]() noexcept {
+        const size_t before = n;
+        for (; is_digit(*s); next_digit(s)) plain[n++] = *s;
+        return n != before;
+    };
+    if (skip_sign(s)) plain[n++] = '-';
+    bool number = digits();
+    if (*s == '.') {
+        plain[n++] = *s++;
+        number = digits() || number;
+    }
+    if (!number) return 0.0;
+    if ((*s == 'E' || *s == 'e') && is_digit(s[s[1] == '+' || s[1] == '-' ? 2 : 1])) {
+        plain[n++] = *s++;
+        if (!is_digit(*s)) plain[n++] = *s++;
+        digits();
+    }
+    plain[n] = '\0';
+    return std::strtod(plain, nullptr);
+}
+
+/** Whether the whole text is `TRUE`, in any case, or `1`. */
+inline bool read_bool(const char* s) noexcept {
+    if (s[0] == '1' && s[1] == '\0') return true;
+    const char* word = "TRUE";
+    for (; *word != '\0'; ++s, ++word) {
+        if (*s != *word && *s != static_cast<char>(*word - 'A' + 'a')) return false;
+    }
+    return *s == '\0';
+}
+
+}  // namespace iec_strparse
+
 template<size_t N>
 inline IEC_INT TO_INT(const IECString<N>& s) noexcept {
-    return IEC_INT(static_cast<INT_t>(std::strtol(s.c_str(), nullptr, 10)));
+    return IEC_INT(static_cast<INT_t>(iec_strparse::read_signed(s.c_str())));
 }
 template<size_t N>
 inline IEC_INT TO_INT(const IECStringVar<N>& s) noexcept {
@@ -1029,7 +1279,7 @@ inline IEC_INT TO_INT(const IECStringVar<N>& s) noexcept {
 }
 template<size_t N>
 inline IEC_REAL TO_REAL(const IECString<N>& s) noexcept {
-    return IEC_REAL(static_cast<REAL_t>(std::strtod(s.c_str(), nullptr)));
+    return IEC_REAL(static_cast<REAL_t>(iec_strparse::read_real(s)));
 }
 template<size_t N>
 inline IEC_REAL TO_REAL(const IECStringVar<N>& s) noexcept {
@@ -1037,7 +1287,7 @@ inline IEC_REAL TO_REAL(const IECStringVar<N>& s) noexcept {
 }
 template<size_t N>
 inline IEC_LREAL TO_LREAL(const IECString<N>& s) noexcept {
-    return IEC_LREAL(static_cast<LREAL_t>(std::strtod(s.c_str(), nullptr)));
+    return IEC_LREAL(static_cast<LREAL_t>(iec_strparse::read_real(s)));
 }
 template<size_t N>
 inline IEC_LREAL TO_LREAL(const IECStringVar<N>& s) noexcept {
@@ -1045,7 +1295,7 @@ inline IEC_LREAL TO_LREAL(const IECStringVar<N>& s) noexcept {
 }
 template<size_t N>
 inline IEC_DINT TO_DINT(const IECString<N>& s) noexcept {
-    return IEC_DINT(static_cast<DINT_t>(std::strtol(s.c_str(), nullptr, 10)));
+    return IEC_DINT(static_cast<DINT_t>(iec_strparse::read_signed(s.c_str())));
 }
 template<size_t N>
 inline IEC_DINT TO_DINT(const IECStringVar<N>& s) noexcept {
@@ -1054,7 +1304,7 @@ inline IEC_DINT TO_DINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_SINT TO_SINT(const IECString<N>& s) noexcept {
-    return IEC_SINT(static_cast<SINT_t>(std::strtol(s.c_str(), nullptr, 10)));
+    return IEC_SINT(static_cast<SINT_t>(iec_strparse::read_signed(s.c_str())));
 }
 template<size_t N>
 inline IEC_SINT TO_SINT(const IECStringVar<N>& s) noexcept {
@@ -1063,7 +1313,7 @@ inline IEC_SINT TO_SINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_LINT TO_LINT(const IECString<N>& s) noexcept {
-    return IEC_LINT(static_cast<LINT_t>(std::strtoll(s.c_str(), nullptr, 10)));
+    return IEC_LINT(static_cast<LINT_t>(iec_strparse::read_signed(s.c_str())));
 }
 template<size_t N>
 inline IEC_LINT TO_LINT(const IECStringVar<N>& s) noexcept {
@@ -1072,7 +1322,7 @@ inline IEC_LINT TO_LINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_USINT TO_USINT(const IECString<N>& s) noexcept {
-    return IEC_USINT(static_cast<USINT_t>(std::strtoul(s.c_str(), nullptr, 10)));
+    return IEC_USINT(static_cast<USINT_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_USINT TO_USINT(const IECStringVar<N>& s) noexcept {
@@ -1081,7 +1331,7 @@ inline IEC_USINT TO_USINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_UINT TO_UINT(const IECString<N>& s) noexcept {
-    return IEC_UINT(static_cast<UINT_t>(std::strtoul(s.c_str(), nullptr, 10)));
+    return IEC_UINT(static_cast<UINT_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_UINT TO_UINT(const IECStringVar<N>& s) noexcept {
@@ -1090,7 +1340,7 @@ inline IEC_UINT TO_UINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_UDINT TO_UDINT(const IECString<N>& s) noexcept {
-    return IEC_UDINT(static_cast<UDINT_t>(std::strtoul(s.c_str(), nullptr, 10)));
+    return IEC_UDINT(static_cast<UDINT_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_UDINT TO_UDINT(const IECStringVar<N>& s) noexcept {
@@ -1099,7 +1349,7 @@ inline IEC_UDINT TO_UDINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_ULINT TO_ULINT(const IECString<N>& s) noexcept {
-    return IEC_ULINT(static_cast<ULINT_t>(std::strtoull(s.c_str(), nullptr, 10)));
+    return IEC_ULINT(static_cast<ULINT_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_ULINT TO_ULINT(const IECStringVar<N>& s) noexcept {
@@ -1108,7 +1358,7 @@ inline IEC_ULINT TO_ULINT(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_BYTE TO_BYTE(const IECString<N>& s) noexcept {
-    return IEC_BYTE(static_cast<BYTE_t>(std::strtoul(s.c_str(), nullptr, 10)));
+    return IEC_BYTE(static_cast<BYTE_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_BYTE TO_BYTE(const IECStringVar<N>& s) noexcept {
@@ -1117,7 +1367,7 @@ inline IEC_BYTE TO_BYTE(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_WORD TO_WORD(const IECString<N>& s) noexcept {
-    return IEC_WORD(static_cast<WORD_t>(std::strtoul(s.c_str(), nullptr, 10)));
+    return IEC_WORD(static_cast<WORD_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_WORD TO_WORD(const IECStringVar<N>& s) noexcept {
@@ -1126,7 +1376,7 @@ inline IEC_WORD TO_WORD(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_DWORD TO_DWORD(const IECString<N>& s) noexcept {
-    return IEC_DWORD(static_cast<DWORD_t>(std::strtoul(s.c_str(), nullptr, 10)));
+    return IEC_DWORD(static_cast<DWORD_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_DWORD TO_DWORD(const IECStringVar<N>& s) noexcept {
@@ -1135,7 +1385,7 @@ inline IEC_DWORD TO_DWORD(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_LWORD TO_LWORD(const IECString<N>& s) noexcept {
-    return IEC_LWORD(static_cast<LWORD_t>(std::strtoull(s.c_str(), nullptr, 10)));
+    return IEC_LWORD(static_cast<LWORD_t>(iec_strparse::read_unsigned(s.c_str())));
 }
 template<size_t N>
 inline IEC_LWORD TO_LWORD(const IECStringVar<N>& s) noexcept {
@@ -1144,8 +1394,7 @@ inline IEC_LWORD TO_LWORD(const IECStringVar<N>& s) noexcept {
 
 template<size_t N>
 inline IEC_BOOL TO_BOOL(const IECString<N>& s) noexcept {
-    // "TRUE" or "1" → true, everything else → false
-    return IEC_BOOL(s.length() > 0 && (s[0] == 'T' || s[0] == 't' || s[0] == '1'));
+    return IEC_BOOL(iec_strparse::read_bool(s.c_str()));
 }
 template<size_t N>
 inline IEC_BOOL TO_BOOL(const IECStringVar<N>& s) noexcept {

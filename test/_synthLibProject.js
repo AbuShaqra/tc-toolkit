@@ -34,7 +34,7 @@ const SIGNATURES = `<?xml version="1.0"?>
         <Outputs><Output><Name>F_SynDistance</Name><DataType>LREAL</DataType></Output><Output><Name>bValid</Name><DataType>BOOL</DataType></Output></Outputs>
       </TypeSignature>
       <TypeSignature type="Function"><Name>F_SynLongTime</Name>
-        <Inputs><Input><Name>tSpan</Name><DataType>HRESULT</DataType></Input></Inputs>
+        <Inputs><Input><Name>tSpan</Name><DataType>T_SynMissing</DataType></Input></Inputs>
         <Outputs><Output><Name>F_SynLongTime</Name><DataType>BOOL</DataType></Output></Outputs>
       </TypeSignature>
       <TypeSignature type="Function"><Name>F_SynBounded</Name>
@@ -133,7 +133,7 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     `<SubItem><Name Static="true">cSynMax</Name><Type>DINT</Type><BitSize>32</BitSize><Default><Value>15</Value></Default></SubItem>` +
     `<SubItem><Name Static="true">cSynGain</Name><Type>LREAL</Type><BitSize>64</BitSize><Default><Value>2.5</Value></Default></SubItem>` +
     `<SubItem><Name Static="true">sSynBanner</Name><Type>STRING(20)</Type><BitSize>168</BitSize><Default><String>SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK</String></Default></SubItem>` +
-    `<Properties><Property><Name>qualified_only</Name></Property></Properties></DataType>` +
+    `</DataType>` +
     `<DataType><Name Namespace="SynMotion">ST_SynLimits</Name><BitSize>128</BitSize>` +
     `<SubItem><Name>fMin</Name><Type>LREAL</Type><BitSize>64</BitSize><BitOffs>0</BitOffs></SubItem>` +
     `<SubItem><Name>fMax</Name><Type>LREAL</Type><BitSize>64</BitSize><BitOffs>64</BitOffs></SubItem></DataType>` +
@@ -141,7 +141,7 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     io('bExecute', 'BOOL', 'Input') + io('fTarget', 'LREAL', 'Input') + io('sAxisName', 'T_SynName', 'Input', ' Namespace="SynMotion"') +
     io('bDone', 'BOOL', 'Output') + io('eState', 'E_SynState', 'Output', ' Namespace="SynMotion"') + io('stPos', 'ST_SynPos', 'InOut', ' Namespace="SynMotion"') +
     `<SubItem><Name>nInternal</Name><Type>DINT</Type><BitSize>32</BitSize></SubItem>` +
-    `<SubItem><Name>tSynSpan</Name><Type>HRESULT</Type><BitSize>64</BitSize></SubItem>` +
+    `<SubItem><Name>tSynSpan</Name><Type>T_SynMissing</Type><BitSize>64</BitSize></SubItem>` +
     `<Action><Name>ActSynHome</Name></Action>` +
     `<Method><Name>MSynReset</Name><ReturnType>BOOL</ReturnType><Parameter><Name>bHard</Name><Type>BOOL</Type><BitSize>8</BitSize></Parameter></Method>` +
     `<Method><Name>__getnSynCount</Name><ReturnType>DINT</ReturnType><Properties><Property><Name>property</Name></Property></Properties></Method>` +
@@ -160,7 +160,20 @@ const TMC = `<?xml version="1.0" encoding="utf-8"?><TcModuleClass><DataTypes>` +
     `<SubItem><Name>n</Name><Type>INT</Type><BitSize>16</BitSize><BitOffs>0</BitOffs></SubItem></DataType>` +
     `</DataTypes></TcModuleClass>`;
 
-const PLCPROJ = (objects) => `<?xml version="1.0" encoding="utf-8"?>
+/**
+ * The dump as TC Toolkit writes it from `.library` archives: with the FB_init inputs of a block of the first
+ * library (FB_SynSized; `itfSink` has a type no declaration can be written for) and of one the `.tmc` has too.
+ */
+const withFbInit = (xml) => {
+    const init = (rows) => `<TcToolkitFbInit>${[['bInitRetains', 'BOOL'], ['bInCopyCode', 'BOOL'], ...rows]
+        .map(([name, type]) => `<InitInput><Name>${name}</Name><DataType>${type}</DataType></InitInput>`).join('')}</TcToolkitFbInit>`;
+    return xml
+        .replace('<TypeSignature type="Type"><Name>T_SynOpaque</Name>', `<TypeSignature type="FunctionBlock"><Name>FB_SynSized</Name>`
+            + `<Outputs><Output><Name>bFull</Name><DataType>BOOL</DataType></Output></Outputs>${init([['nSize', 'UDINT'], ['itfSink', 'I_SynItf']])}</TypeSignature>$&`)
+        .replace('<InOuts><InOut><Name>stPos</Name><DataType>ST_SynPos</DataType></InOut></InOuts>', `$&${init([['nAxisId', 'UDINT']])}`);
+};
+
+const PLCPROJ = (objects, references = []) => `<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup><Name>SynProj_PLC</Name></PropertyGroup>
   <ItemGroup>
@@ -171,7 +184,11 @@ ${objects.map(o => `    <Compile Include="${o.replace(/\//g, '\\')}"><SubType>Co
       <DefaultResolution>Synthetic Motion Library, * (Synthetic Co)</DefaultResolution>
       <Namespace>SynMotion</Namespace>
     </PlaceholderReference>
-  </ItemGroup>
+${references.map(([title, ns]) => `    <PlaceholderReference Include="${title}">
+      <DefaultResolution>${title}, * (Synthetic Co)</DefaultResolution>
+      <Namespace>${ns}</Namespace>
+    </PlaceholderReference>
+`).join('')}  </ItemGroup>
 </Project>
 `;
 
@@ -283,7 +300,9 @@ const OPAQUE_IMPL = L('bFlag := F_SynLongTime(tSpan := T#1S);');
 
 /**
  * Builds the workspace. `edit(objectName, {decl, impl})` may change an object before it is written.
- * @param {{edit?: (name: string, o: {decl: string, impl: string}) => {decl: string, impl: string}, withDump?: boolean, root?: string}} [options]
+ * `signatures` may change the dump, `tmc` the .tmc; `references` are further libraries of the .plcproj ([title, namespace]).
+ * @param {{edit?: (name: string, o: {decl: string, impl: string}) => {decl: string, impl: string}, withDump?: boolean, root?: string,
+ *   signatures?: (xml: string) => string, tmc?: (xml: string) => string, references?: Array<[string, string]>}} [options]
  * @returns {{ws: string, projectDir: string, files: string[], cleanup: () => void}}
  */
 function buildSynthLibProject(options = {}) {
@@ -301,14 +320,68 @@ function buildSynthLibProject(options = {}) {
         [path.join(projectDir, 'POUs', 'P_Opaque.TcPOU'), pouXml('P_Opaque', opaque.decl, opaque.impl)],
         [path.join(projectDir, 'GVLs', 'GVL_User.TcGVL'), gvlXml('GVL_User', GVL_DECL)]
     ];
+    for (const [name, decl] of Object.entries(options.interfaces || {})) {
+        files.push([path.join(projectDir, 'POUs', `${name}.TcIO`), `<?xml version="1.0" encoding="utf-8"?>\r\n<TcPlcObject Version="1.1.0.1">\r\n  <Itf Name="${name}" Id="{00000000-0000-0000-0000-0000000000c1}">\r\n    <Declaration>${cdata(decl)}</Declaration>\r\n  </Itf>\r\n</TcPlcObject>`]);
+    }
     for (const [file, text] of files) fs.writeFileSync(file, text);
-    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL']));
-    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), TMC);
-    if (options.withDump !== false) fs.writeFileSync(path.join(ws, 'library-signatures.xml'), SIGNATURES);
+    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.plcproj'), PLCPROJ(['POUs/MAIN.TcPOU', 'POUs/FB_UserOwnName.TcPOU', 'POUs/P_Opaque.TcPOU', 'GVLs/GVL_User.TcGVL', ...Object.keys(options.interfaces || {}).map(n => `POUs/${n}.TcIO`)], options.references));
+    fs.writeFileSync(path.join(projectDir, 'SynProj_PLC.tmc'), options.tmc ? options.tmc(TMC) : TMC);
+    if (options.withDump !== false) {
+        fs.writeFileSync(path.join(ws, 'library-signatures.xml'), options.signatures ? options.signatures(SIGNATURES) : SIGNATURES);
+    }
     const archiveDir = path.join(projectDir, '_Libraries', 'synthetic co', 'synthetic motion library', '9.9.9.9');
     fs.mkdirSync(archiveDir, { recursive: true });
     fs.writeFileSync(path.join(archiveDir, 'SynMotion.compiled-library'), archiveOf(ARCHIVE_NAMES));
     return { ws, projectDir, files: files.map(f => f[0]), cleanup: () => fs.rmSync(ws, { recursive: true, force: true }) };
 }
 
-module.exports = { buildSynthLibProject, SIGNATURES, TMC, ARCHIVE_NAMES, MAIN_DECL, MAIN_IMPL, pouXml, gvlXml, LEAK_MARKER: 'SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK' };
+/**
+ * What core/libraryFormat.recordsLibrary (derivable) reads from an installed `.library` archive of the synthetic
+ * library: blocks with their own variables, constants, protected members, bases and interfaces, which neither the
+ * dump nor the `.tmc` of the fixture has. Every name is invented.
+ */
+function archiveRecords() {
+    const row = (/** @type {string} */ name, /** @type {string} */ type, def = '') => ({ name, type, default: def, constant: false });
+    const block = (/** @type {string} */ name, /** @type {any} */ rest) => ({ name, kind: 'FUNCTION_BLOCK', extends: null, implements: [], inputs: [], outputs: [], in_out: [], returns: '',
+        methods: [], properties: [], locals: [], constants: [], ...rest });
+    const method = (/** @type {string} */ name, /** @type {string} */ returns, inputs = [], rest = {}) => ({ name, inputs, outputs: [], in_out: [], returns, ...rest });
+    const pou = (/** @type {any} */ record, flags = {}) => [record.name.toUpperCase(), { name: record.name, category: 'pou', hidden: false, internal: false, conditional: false, ...flags, record }];
+    const type = (/** @type {any} */ record, flags = {}) => [record.name.toUpperCase(), { name: record.name, category: 'type', hidden: false, internal: false, conditional: false, ...flags, record: { base: '', extends: null, fields: [], values: [], ...record } }];
+    const itf = (/** @type {string} */ name, /** @type {string|null} */ ext, /** @type {any[]} */ methods, properties = []) => pou({ ...block(name, { extends: ext, methods, properties }), kind: 'INTERFACE' });
+    return {
+        entries: new Map([
+            itf('I_SynNamed', null, [], [{ name: 'SynName', type: 'STRING', get: true, set: false }]),
+            itf('I_SynLimits', 'I_SynNowhere', [method('SynPlain', 'DINT'), method('SynRange', 'INT (0..5)'), method('SynPoint', 'BOOL', [row('p', 'POINTER TO INT (0..5)')])], [{ name: 'SynPart', type: 'INT (0..5)', get: true, set: false }]),
+            itf('I_SynStep', 'I_SynNamed, __System.IQueryInterface', [method('SynStep', 'BOOL', [row('nBy', 'DINT')])]),
+            pou(block('FB_SynRoot', { implements: ['I_SynNamed'], locals: [row('_synParent', 'I_SynStep')], properties: [{ name: 'SynName', type: 'STRING', get: true, set: false }] })),
+            pou(block('FB_SynModule', { extends: 'FB_SynRoot', implements: ['SynMotion.I_SynStep'],
+                inputs: [row('bSynGo', 'BOOL')], constants: [{ ...row('cSynSlots', 'INT', '3'), constant: true }],
+                locals: [row('_synState', 'E_SynPhase'), row('_synSlots', 'ARRAY[0..cSynSlots] OF DINT'), row('_synChild', 'FB_SynSizedPart(nSize := 8)'), row('_synForeign', 'FB_SynNowhere'), row('_synQualified', 'ARRAY[0..GVL_SynOther.cSynSlots] OF DINT')],
+                methods: [method('SynStep', 'BOOL', [row('nBy', 'DINT', '1')]), method('SynLost', '', [row('stLost', 'ST_SynNowhere')]), method('SynText', 'STRING(cSynSlots)'), method('SynInner', '', [], { visibility: 'PROTECTED' })], actions: ['SynAct'] })),
+            pou(block('FB_SynSizedPart', { methods: [method('FB_init', 'BOOL', [row('bInitRetains', 'BOOL'), row('bInCopyCode', 'BOOL'), row('nSize', 'DINT')])], outputs: [row('nSynPart', 'DINT')] })),
+            pou(block('FB_SynSecret', {}), { internal: true }),
+            pou({ ...block('F_SynTwice', { inputs: [row('nIn', 'DINT')], returns: 'DINT' }), kind: 'FUNCTION' }),
+            type({ name: 'E_SynPhase', kind: 'enum', base: 'INT', values: [{ name: 'eSynOff', value: '0' }, { name: 'eSynOn', value: '1' }] }, { qualified_only: true }),
+            type({ name: 'E_SynBased', kind: 'enum', base: 'INT', values: [{ name: 'eSynLow', value: '1' }, { name: 'eSynMask', value: '16#1_F' }] }),
+            type({ name: 'E_SynSums', kind: 'enum', base: 'INT', values: [{ name: 'eSynSum', value: 'cSynLimit + 1' }, { name: 'eSynAfter', value: '1' }] }),
+            type({ name: 'U_SynRaw', kind: 'union', fields: [row('nRaw', 'DWORD'), row('aRaw', 'ARRAY[0..3] OF BYTE')] }),
+            type({ name: 'T_SynTag', kind: 'alias', base: 'STRING(12)' }),
+            type({ name: 'ST_SynLostBase', kind: 'struct', fields: [row('stLost', 'ST_SynNowhere')] }),
+            type({ name: 'ST_SynLostChild', kind: 'struct', extends: 'ST_SynLostBase', fields: [row('nKept', 'DINT')] })
+        ]),
+        globals: [
+            { name: 'cSynLimit', type: 'DINT', value: '7', constant: true, list: 'GVL_SynArchive' },
+            { name: 'nSynSpare', type: 'DINT', value: '', constant: false, list: 'GVL_SynArchive' }
+        ],
+        lists: new Map([['GVL_SYNARCHIVE', { name: 'GVL_SynArchive', hidden: false, internal: false, conditional: false, qualified_only: true }]])
+    };
+}
+
+/** The installed store's entry of that archive, and a reader that gives its records. */
+const archiveStore = (records = archiveRecords()) => ({
+    installedLibraries: { namespaces: ['SynMotion'], titles: ['Synthetic Motion Library'], unknown: false, partial: false,
+        libraries: [{ title: 'Synthetic Motion Library', namespace: 'SynMotion', placeholder: '', company: 'Synthetic Co', version: '9.9.9.9', file: 'Z:\\syn\\synthetic.library', opaque: false }] },
+    readArchiveRecords: () => records
+});
+
+module.exports = { archiveRecords, archiveStore, buildSynthLibProject, withFbInit, SIGNATURES, TMC, ARCHIVE_NAMES, MAIN_DECL, MAIN_IMPL, pouXml, gvlXml, LEAK_MARKER: 'SYNTHETIC-DOC-TEXT-MUST-NOT-LEAK' };

@@ -23,6 +23,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { copyModifiers } = require('../core/accessModifiers');
 const { stlibTypes, fillTypes } = require('../core/stubCatalog');
 const { libRegistryFor, ensureLibraryRegistry, getLibraryCatalog } = require('./libsymbols');
 const { addKnownLibraryNamespace, globalTypesNamespace } = require('./libraries');
@@ -73,8 +74,8 @@ function toLibraryType(type, namespace) {
         members: (type.members || []).map((m) => (type.kind === 'enum'
             ? { name: m.name, type: 'Enum', scope: 'ENUM' }
             : { name: m.name, type: m.type || '', scope: m.scope || '' })),
-        methods: (type.methods || []).map((m) => ({ name: m.name, returnType: m.returnType || '', params: m.params || [] })),
-        properties: (type.properties || []).map((p) => ({ name: p.name }))
+        methods: (type.methods || []).map((m) => ({ name: m.name, returnType: m.returnType || '', params: m.params || [], ...copyModifiers(m) })),
+        properties: (type.properties || []).map((p) => ({ name: p.name, ...copyModifiers(p) }))
     };
 }
 
@@ -109,10 +110,11 @@ function applyLibraryStubs(index, files) {
         const bucket = layer.namespaces.get(nsKey) || new Map();
         layer.namespaces.set(nsKey, bucket);
         const bases = new Map(pack.types.map((t) => [t.name.toLowerCase(), t.extendsType || '']));
+        const known = new Set(entry.types || []);
         for (const type of fillTypes(entry.types || [], pack.types, entry.exported === true).types) {
             const key = type.name.toLowerCase();
             const base = type.extendsType || bases.get(key) || ''; // an export does not say what a block extends
-            if (!type.stub && base === (type.extendsType || '')) continue;
+            if (!type.stub && base === (type.extendsType || '') && known.has(type)) continue; // nothing new, no modifier either
             const record = toLibraryType({ ...type, extendsType: base }, entry.namespace);
             if (!bucket.has(key)) bucket.set(key, record);
             // Unqualified, a name something local describes stays that: only the record filled just now, which

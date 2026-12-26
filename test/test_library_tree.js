@@ -217,6 +217,18 @@ const provider = new TwinCatLibraryTreeDataProvider(async () => CATALOG);
     assert(insertTextForNode(bProps.find(p => p.property.name === 'Enabled')) === 'Enabled',
         `a property inserts its bare name (got ${JSON.stringify(insertTextForNode(bProps[0]))})`);
 
+    console.log('\n--- access modifiers ---');
+    {
+        const owner = { name: 'FB_X' };
+        const row = (element) => provider.getTreeItem({ owner, namespace: 'LibX', ...element }).description;
+        assert(row({ kind: 'method', method: { name: 'M', params: [], returnType: 'BOOL', access: 'PROTECTED', abstract: true } }) === '() : BOOL · PROTECTED ABSTRACT', 'a method says its modifiers');
+        assert(row({ kind: 'method', method: { name: 'M', access: 'PRIVATE', stub: true } }) === 'PRIVATE · stub', 'also one of which only the name is known');
+        assert(row({ kind: 'property', property: { name: 'P', setAccess: 'PRIVATE', final: true, stub: true } }) === 'FINAL · SET PRIVATE · stub', 'a property says an accessor\'s own too');
+        assert(row({ kind: 'method', method: { name: 'M', params: [], returnType: '' } }) === '()', 'an open one says nothing');
+        const type = provider.getTreeItem({ kind: 'type', namespace: 'LibX', type: { name: 'FB_X', kind: 'fb', abstract: true, stub: 'part' } });
+        assert(type.description === 'ABSTRACT · part stub', `a block says ABSTRACT or FINAL (${type.description})`);
+    }
+
     console.log('\n--- the library version a stub describes ---');
     const row = (version, libraryVersion, partial = false) => {
         const shown = provider.getTreeItem({ kind: 'library', entry: { ...CATALOG[0], title: 'LibX', company: 'Acme', version, types: [], stub: { packVersion: '0.6.0', libraryVersion, partial } } });

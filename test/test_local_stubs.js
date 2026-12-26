@@ -10,7 +10,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const local = require('../src/core/localStubs');
+const libraryFormat = require('../src/core/libraryFormat');
 const { stubPacksFor } = require('../src/core/stubPacks');
 const { loadCatalog } = require('../src/core/stubLibrary');
 const { makeProjectInfo, zip, varint } = require('./_libraryArchive');
@@ -77,6 +79,34 @@ assert(/VAR\n\s+_n : INT := 4;\n\s+_text : STRING\(20\);/.test(derivedSt), 'emit
 assert(derivedSt.includes('_a_Entry_stub : ST_Entry;') && derivedSt.includes("_a : FB_Clocked(Name := 'a, b', Entry := _a_Entry_stub);"),
     'an init argument from elsewhere in the library becomes a variable of the input\'s type');
 assert(!derivedSt.includes('_b :'), 'a variable with an init argument of unknown type is left out');
+// Initial values the compiler reads: durations, dates and typed literals too; never one it refuses
+const valued = (rows) => local.stubSource('DemoLib', { globals: [], entries: new Map([['F_VALUED', { name: 'F_Valued', category: 'pou', hidden: false, internal: false,
+    record: { name: 'F_Valued', kind: 'FUNCTION', returns: 'BOOL', outputs: [], in_out: [], inputs: rows.map(([name, type, value]) => ({ name, type, default: value })) } }]]) });
+const valuedSt = valued([['a', 'TIME', 'T#1S'], ['b', 'TIME', 't#1h30m'], ['c', 'LTIME', 'LTIME#5US'], ['d', 'DATE', 'D#2020-1-1'], ['e', 'DT', 'DT#2020-1-1-0:0:0'],
+    ['f', 'TOD', 'TOD#1:2:3'], ['g', 'INT', 'INT#5'], ['h', 'WORD', '16#FF'], ['i', 'BYTE', 'BYTE#16#FF'], ['j', 'REAL', '5.'], ['k', 'STRING', "'x'"], ['l', 'POINTER TO INT', '0'],
+    ['m', 'TIME', 'T#1.5s'], ['n', 'TIME', 'T#1.125h'], ['o', 'LTIME', 'T#5ms']]);
+for (const want of ['a : TIME := T#1S;', 'b : TIME := t#1h30m;', 'c : LTIME := LTIME#5US;', 'd : DATE := D#2020-1-1;', 'e : DT := DT#2020-1-1-0:0:0;', 'f : TOD := TOD#1:2:3;',
+    'g : INT := INT#5;', 'h : WORD := 16#FF;', 'i : BYTE := BYTE#16#FF;', 'j : REAL := 5.0;', "k : STRING := 'x';", 'l : POINTER TO INT := 0;', 'm : TIME := T#1.5s;', 'n : TIME := T#1.125h;', 'o : LTIME := T#5ms;']) {
+    assert(valuedSt.includes(want), `keeps the initial value of ${want}`);
+}
+const refusedSt = valued([['a', 'REFERENCE TO INT', '0'], ['b', 'POINTER TO INT', '5'], ['c', 'INT', 'cSynMax'], ['d', 'TIME', 'T#0'], ['e', 'TIME', '5'], ['f', 'TIME', 'T#5us'], ['g', 'TIME', 'T#1ms5us'],
+    ['h', 'TIME', 'T#1.5ms'], ['i', 'TIME', 'T#1.0005s'], ['j', 'LTIME', 'T#5us']]);
+assert(!refusedSt.includes(':='), `leaves out an initial value the compiler refuses (${(/VAR_INPUT[\s\S]*END_VAR/.exec(refusedSt) || [''])[0]})`);
+// BIT is the type of a STRUCT member only
+const typed = (kind) => local.stubSource('DemoLib', { globals: [], entries: new Map([['ST_BITS', { name: 'ST_Bits', category: 'type', hidden: false, internal: false,
+    record: { name: 'ST_Bits', kind, fields: [{ name: 'bLow', type: 'BIT', default: 'TRUE' }, { name: 'bHigh', type: 'BIT', default: '1' }] } }]]) });
+assert(typed('struct').includes('bLow : BIT := TRUE;') && typed('struct').includes('bHigh : BIT := 1;'), 'keeps the initial value of a BIT member of a struct');
+assert(!typed('union').includes(':=') && !valued([['a', 'BIT', 'TRUE']]).includes(':='), 'writes none for a BIT anywhere else');
+const compilerFile = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
+if (fs.existsSync(compilerFile) && Number(process.versions.node.split('.')[0]) >= 22) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tctk-valued-'));
+    fs.writeFileSync(path.join(dir, 'v.st'), valuedSt + refusedSt.replace(/F_Valued/g, 'F_Refused') + typed('struct'));
+    const run = spawnSync(process.execPath, [compilerFile, '--check', '--json', 'v.st', '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json')],
+        { cwd: dir, encoding: 'utf8', windowsHide: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+    const messages = JSON.parse(run.stdout).diagnostics.map((d) => `${d.severity}: ${d.message}`);
+    assert(messages.length === 0, `the compiler takes every one of them (${messages.join(' | ')})`);
+}
 assert(st.includes('PROPERTY Count : UINT') && st.includes('GET') && st.includes('SET'), 'emits a property with its accessors');
 assert(st.includes('TYPE E_Mode :') && st.includes('TYPE ST_Demo :') && st.includes('VAR_GLOBAL CONSTANT'), 'emits types and the global list');
 assert(!st.includes('vendor text') && !st.includes('vendor method') && !st.includes('vendor property'), 'copies no vendor comment text');
@@ -97,6 +127,12 @@ assert(fakeFb && fakeFb.summary === 'Demo doc.' && fakeMethod && fakeMethod.summ
 assert(typeof fakeDocs.description === 'string' && /^Locally generated stub declarations for DemoLib/.test(fakeDocs.description)
     && /1 block\/function/.test(fakeDocs.description),
     `docsForLocalStub writes an automatic library description when metadata has none (${JSON.stringify(fakeDocs.description)})`);
+
+/** The objects of a `.library` archive as `readLibrary` returns them, one [guid, parent guid, type guid, ST text] each. */
+const archiveNodes = (rows) => ({ nodes: new Map(rows.map(([guid, parent, type, text]) => [guid, {
+    guid, meta: { Guid: guid, ParentGuid: parent, TypeGuid: type, Name: guid },
+    object: { fields: { Interface: { fields: { TextDocument: { fields: { TextBlobForSerialisation: text } } } } } }
+}])) });
 
 function writeIndex(cacheDir, indexUrl, libraries = {}) {
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -142,7 +178,8 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         fs.mkdirSync(depDir, { recursive: true });
         const staleFile = path.join(staleDir, 'StaleLib.stlib');
         const withoutDeps = fs.readFileSync(staleFile);
-        fs.writeFileSync(staleFile, JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [{ name: 'DepLib' }, { name: 'iec-std-functions' }] }));
+        fs.writeFileSync(staleFile, JSON.stringify({ manifest: { name: 'StaleLib', version: '0.1.0' }, dependencies: [{ name: 'DepLib' }, { name: 'iec-std-functions' }, { name: 'twincat3-standard' }, { name: 'TwinCAT3-Memory' }] }));
+        assert(local.localDependencies(staleFile).join() === 'DepLib', `the compiler's own libraries are no dependencies of a local pack (${local.localDependencies(staleFile).join()})`);
         const depFile = path.join(depDir, 'DepLib.stlib');
         fs.writeFileSync(depFile, '{}');
         const depStat = fs.statSync(depFile);
@@ -215,6 +252,131 @@ function writeIndex(cacheDir, indexUrl, libraries = {}) {
         const synLib = synCatalog.libraries.find((l) => l.name === 'SynthLib');
         const synGot = synLib ? await synCatalog.docsOf(synLib) : { docs: null };
         assert(synGot.docs && synGot.docs.description.includes('SynthLib'), 'the catalogue serves repaired synthetic local docs');
+
+        // Init arguments: the FB_init of an archive's block reaches the compiled pack, so a declaration can pass them
+        const bundled = path.join(__dirname, '..', 'resources', 'compiler', 'compiler.cjs');
+        if (fs.existsSync(bundled) && Number(process.versions.node.split('.')[0]) >= 22) {
+            const TOP = '00000000-0000-0000-0000-000000000000';
+            const BLOCK = '6f9dac99-8de1-4efc-8465-68ac443b7d08';
+            const METHOD = 'f8a58466-d7f6-439f-bbb8-d4600e41d099';
+            const STRUCTURE = '2db5746d-d284-4425-9f7f-2663a34b0ebc';
+            const flags = 'bInitRetains : BOOL; bInCopyCode : BOOL;';
+            const initSource = path.join(cacheDir, 'InitLib.library');
+            fs.writeFileSync(initSource, 'x');
+            const stubOf = async (/** @type {string} */ name, /** @type {any[]} */ rows) => {
+                const readLibrary = libraryFormat.readLibrary;
+                /** @type {any} */ (libraryFormat).readLibrary = () => archiveNodes(rows);
+                try {
+                    return await local.ensureLocalStub(name, {
+                        cacheDir: path.join(cacheDir, 'init-cache'), libraryFile: initSource, compilerPath: bundled,
+                        nodeCommand: process.execPath, extensionRoot: path.resolve(__dirname, '..'), dependencyDirs: []
+                    });
+                } finally {
+                    /** @type {any} */ (libraryFormat).readLibrary = readLibrary;
+                }
+            };
+            const initStub = await stubOf('InitLib', [
+                ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Sized'],
+                ['a1', 'a', METHOD, `METHOD FB_init : BOOL\nVAR_INPUT ${flags} nSize : UDINT; END_VAR`],
+                ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Plain']
+            ]);
+            assert(initStub.ok, `a pack with an FB_init that takes an argument compiles (${initStub.note})`);
+            // An older pack that cannot be fetched: the local pack is made beside the newest, never without the library
+            const packSource = path.join(cacheDir, 'dep-src');
+            fs.mkdirSync(packSource, { recursive: true });
+            fs.writeFileSync(path.join(packSource, 'b.st'), 'TYPE ST_B :\nSTRUCT\n a : INT;\nEND_STRUCT\nEND_TYPE\n');
+            const depBuild = spawnSync(process.execPath, [bundled, '--compile-lib', path.join(packSource, 'b.st'), '-o', packSource, '--lib-name', 'DepLib', '--lib-version', '2.0.0',
+                '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json')], { encoding: 'utf8', windowsHide: true });
+            assert(depBuild.status === 0, `the pack the local one needs compiles (${depBuild.stderr})`);
+            const depPack = fs.readFileSync(path.join(packSource, 'DepLib.stlib'));
+            const depIndex = { formatVersion: 1, packVersion: '1', libraries: { DepLib: {
+                libraryVersion: '2.0.0.0', file: 'DepLib.stlib', sha256: require('crypto').createHash('sha256').update(depPack).digest('hex'), dependencies: [],
+                stlibFormatVersion: JSON.parse(depPack.toString()).formatVersion,
+                olderVersions: [{ libraryVersion: '1.0.0.0', file: 'gone.stlib', sha256: '00', dependencies: [], stlibFormatVersion: 1 }] } } };
+            const readArchive = libraryFormat.readLibrary;
+            /** @type {any} */ (libraryFormat).readLibrary = () => archiveNodes([['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Mine\nVAR_INPUT\n  stIn : ST_B;\nEND_VAR']]);
+            try {
+                const loaded = await stubPacksFor(new Set(['DEPLIB', 'NEEDSDEP']), {
+                    cacheDir: path.join(cacheDir, 'retry-cache'), indexUrl: 'https://x.invalid/index.json', versions: new Map([['DEPLIB', '1.0.0.0']]), complete: true,
+                    fetchImpl: /** @type {any} */ (async (/** @type {string} */ url) => {
+                        const body = String(url).endsWith('/index.json') ? Buffer.from(JSON.stringify(depIndex)) : String(url).endsWith('/DepLib.stlib') ? depPack : null;
+                        return body ? { ok: true, arrayBuffer: async () => body } : { ok: false, status: 404 };
+                    }),
+                    localStubs: { libraryFile: initSource, compilerPath: bundled, nodeCommand: process.execPath, extensionRoot: path.resolve(__dirname, '..') }
+                });
+                const made = loaded.files.get('NEEDSDEP');
+                assert(loaded.files.has('DEPLIB') && made && /stIn/.test(JSON.parse(fs.readFileSync(made, 'utf8')).sources[0].source),
+                    `a local pack keeps what needs a library whose older pack is missing (${loaded.used}; ${loaded.notes.join(' ')})`);
+            } finally {
+                /** @type {any} */ (libraryFormat).readLibrary = readArchive;
+            }
+            const errorsOf = (declaration, stub = initStub) => {
+                const program = path.join(cacheDir, 'init-main.st');
+                fs.writeFileSync(program, `PROGRAM MAIN\nVAR\n    ${declaration}\nEND_VAR\nEND_PROGRAM\n`);
+                const run = spawnSync(process.execPath, [bundled, '--check', '--json', program,
+                    '--dialect-file', path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json'),
+                    '-L', path.dirname(stub.file)], { encoding: 'utf8', windowsHide: true });
+                try {
+                    return JSON.parse(run.stdout).diagnostics.filter((d) => d.severity === 'error').map((d) => d.message).join(' | ');
+                } catch { return `no report: ${run.stdout}${run.stderr}`; }
+            };
+            if (initStub.ok) {
+                const accepted = errorsOf('fb : FB_Sized(nSize := 8);');
+                assert(accepted === '', `an init argument of a stubbed block compiles (${accepted})`);
+                const wrong = errorsOf('fb : FB_Sized(nSice := 8);');
+                assert(/has no FB_init input 'NSICE'/i.test(wrong), `an init argument the block does not have is an error (${wrong})`);
+                const none = errorsOf('fb : FB_Plain(nSize := 8);');
+                assert(/has no FB_init method to take init arguments/.test(none), `a block without FB_init takes no init argument (${none})`);
+            }
+            // The compiler stops at a declaration it cannot parse, and reports what the stub declares after it as undefined
+            const ownNames = await stubOf('OwnNames', [
+                ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_File\nVAR\n  nOpen : INT;\n  hFile : SysLib.SysTypes.T_Handle;\nEND_VAR'],
+                ['a1', 'a', METHOD, 'METHOD Open : SysLib.T_Result\nVAR_INPUT\n  sName : STRING;\nEND_VAR'],
+                ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_Alerter\nVAR\n  _sink : I_Sink;\nEND_VAR'],
+                ['b1', 'b', METHOD, `METHOD FB_init : BOOL\nVAR_INPUT ${flags} itfSink : I_Sink; END_VAR`],
+                ['b2', 'b', METHOD, 'METHOD Attach : BOOL\nVAR_INPUT\n  itfOther : OwnNames.I_Sink;\nEND_VAR'],
+                ['b4', 'b', METHOD, 'METHOD Text : BOOL\nVAR_IN_OUT CONSTANT\n  sKey : STRING;\nEND_VAR\nVAR_INPUT\n  nLast : INT;\nEND_VAR'],
+                ['b3', 'b', METHOD, 'METHOD Detach : BOOL\nVAR_INPUT\n  itfOther : Elsewhere.I_Sink;\nEND_VAR'],
+                ['c', TOP, '6654496c-404d-479a-aad2-8551054e5f1e', 'INTERFACE I_Sink'],
+                // A variable named like a type the compiler does not know is not that type
+                ['GVL_Own', TOP, 'ffbfa93a-b94d-45fc-a329-229860183b1d', 'VAR_GLOBAL\n  Clock : CLOCK;\n  nPlain : INT;\nEND_VAR']
+            ]);
+            // An array bound that is one of the block's own constants
+            const ownBound = await stubOf('OwnBound', [
+                ['a', TOP, BLOCK, 'FUNCTION_BLOCK FB_Fifo\nVAR_INPUT\n  aIn : ARRAY[0..n] OF INT;\nEND_VAR\nVAR\n  fifo : ARRAY[0..n] OF DWORD;\n  nPlain : INT;\nEND_VAR\nVAR CONSTANT\n  n : UINT := 5;\n  tUnused : TIME := T#1S;\n  nLost : UINT := F_Any();\nEND_VAR']
+            ]);
+            assert(ownBound.ok, `a pack builds with a bound that is the block's own constant (${ownBound.note})`);
+            if (ownBound.ok) {
+                const source = JSON.parse(fs.readFileSync(ownBound.file, 'utf8')).sources.map((s) => s.source).join('\n');
+                assert(/VAR CONSTANT\n\s*n : UINT := 5;\n\s*END_VAR/.test(source) && /fifo : ARRAY/.test(source), 'the constant the bound names is kept, no other');
+            }
+            // TwinCAT takes 16#FFFF in an INT enumeration for its bits, the compiler not
+            const wide = await stubOf('WideEnum', [['a', TOP, STRUCTURE, 'TYPE E_Wide :\n(\n  eA := 1,\n  eNone := 16#FFFF,\n  eSame := eA\n) INT;\nEND_TYPE']]);
+            assert(wide.ok && /eNone := -1,\n\s*eSame := eA/.test(JSON.parse(fs.readFileSync(wide.file, 'utf8')).sources.map((s) => s.source).join('\n')), `an enumeration value outside its base type is written as the one with its bits (${wide.note})`);
+            // An alias with no base is not written, so what uses it cannot stay either
+            const noBase = await stubOf('NoBase', [
+                ['a', TOP, STRUCTURE, 'TYPE T_Empty : ;\nEND_TYPE'],
+                ['b', TOP, BLOCK, 'FUNCTION_BLOCK FB_User\nVAR_INPUT\n  tEmpty : T_Empty;\n  nKept : INT;\nEND_VAR']
+            ]);
+            assert(noBase.ok, `a pack builds without a type its stub does not write (${noBase.note})`);
+            if (noBase.ok) {
+                const source = JSON.parse(fs.readFileSync(noBase.file, 'utf8')).sources.map((s) => s.source).join('\n');
+                assert(!/T_Empty/.test(source) && /nKept : INT/.test(source), 'only what uses that type is left out');
+            }
+            assert(ownNames.ok, `a pack builds without the declaration the compiler cannot parse (${ownNames.note})`);
+            if (ownNames.ok) {
+                const source = JSON.parse(fs.readFileSync(ownNames.file, 'utf8')).sources.map((s) => s.source).join('\n');
+                assert(!/hFile|Clock/i.test(source) && /nOpen : INT/.test(source) && /nPlain : INT/.test(source), 'only the variables of an unknown type are left out');
+                assert(/_sink : I_Sink;/.test(source) && /itfSink : I_Sink;/.test(source), 'what uses a type the stub declares itself is kept');
+                assert(/VAR_IN_OUT CONSTANT\n\s*sKey : STRING;\n\s*END_VAR\n\s*VAR_INPUT\n\s*nLast/.test(source), 'an in-out parameter that takes a literal stays one, in its place');
+                assert(/METHOD Attach/.test(source), 'a type qualified with the library\'s own name is kept');
+                assert(!/Detach/.test(source), 'a qualified spelling of it that the compiler does not resolve costs only its own use');
+                const sink = errorsOf('itf : I_Sink;\n    fb : FB_Alerter(itfSink := itf);', ownNames);
+                assert(sink === '', `its FB_init takes the argument (${sink})`);
+            }
+        } else {
+            console.log('[SKIP] no bundled compiler or Node older than 22 (init-argument test)');
+        }
 
         const store = 'C:\\ProgramData\\Beckhoff\\TwinCAT\\PlcEngineering\\Managed Libraries';
         const speech = path.join(store, 'Beckhoff Automation GmbH', 'Tc3_Speech', '1.0.8.0', 'Tc3_Speech.library');

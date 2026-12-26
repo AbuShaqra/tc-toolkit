@@ -121,6 +121,10 @@ async function session(label) {
     assert(libs && libs.scope === 'project' && Array.isArray(libs.libraries) && libs.libraries.length > 0,
         `${label}: custom/libraries answers for the active file's project (${libs && libs.libraries.length} libraries)`);
 
+    const names = await connection.sendRequest('custom/libraryNames');
+    assert(Array.isArray(names) && names.length > 0 && names.every((n) => typeof n.title === 'string' && typeof n.version === 'string'),
+        `${label}: custom/libraryNames gives each library's version, which decides its stub pack (${JSON.stringify(names).slice(0, 160)})`);
+
     const reindex = connection.sendRequest('custom/reindex', { folders: [fsPathToFileUri(ws)] });
     const during = await within(60000, connection.sendRequest('custom/diagnostics', unitFor('LineC', 'POUs/MAIN.TcPOU')), 'diagnostics during reindex');
     assert(Array.isArray(during) && during.length === 0, `${label}: a request sent right after custom/reindex returns zero diagnostics`);

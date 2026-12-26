@@ -17,7 +17,11 @@
   a pack generated on your machine from its declarations, with its documentation comments.
 - **Stub definitions in the editor.** PLC Libraries, completion and the diagnostics use a pack for a library
   this machine has no data for, and fill the gaps of one it knows only in part. Rows are marked **stub** or
-  **part stub**, and name the stub's library version when it is not the project's.
+  **part stub**, and name the stub's library version when it is not the project's. A project that uses an older version of
+  a library gets the stub pack of that version, where the releases have one.
+- **Access modifiers of library members.** Completion leaves out what a library declares PRIVATE or INTERNAL and offers
+  its PROTECTED members in a block that extends it. PLC Libraries shows the modifier, and Build Project reports a wrong
+  use, also of an ABSTRACT or FINAL block. Read from installed `.library` files and from stub packs 0.11.0 and newer.
 - **Installed libraries complete without an export or a build**: TwinCAT's own contents list of each installed
   library supplies the names of its blocks, functions, interfaces, types, methods and properties.
 - **Compare as ST.** **Compare with Git / Index / Revision (ST)** show an object's Structured Text with the XML
@@ -39,11 +43,24 @@
   enabled, the variant and group names.
 - **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
   declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
-- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 55 features, among them omitted named
-  arguments, trailing commas in calls and enums, short-circuit boolean operators, statement labels, `S=`/`R=`
-  assignments, integer operations on enums, arrays of arrays, arguments on ACTION calls and
-  `VAR_IN_OUT CONSTANT`.
-- **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages.
+- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 120 features:
+  - Now accepted, among others: omitted named arguments, trailing commas in calls and enums, short-circuit boolean
+    operators, statement labels, `S=`/`R=` assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT`
+    variables, arguments on ACTION calls, `VAR_IN_OUT CONSTANT`, `ANY_TO_<type>` conversions and arrays without elements
+    (`ARRAY[1..0]`).
+  - Now an error: a constant index outside an array's bounds, and a method or property that replaces an inherited one with
+    another access specifier.
+  - Now a warning, as in TwinCAT: an integer stored into a pointer, and an error in a block no PROGRAM uses. Build Project
+    leaves such a block out.
+  - `{attribute 'qualified_only'}` is honoured on global variable lists and enumerations, also on a library's lists: a
+    variable of such a library list written without the list's name is an error that says what to write.
+  - `__DELETE` through a pointer to a base block runs the `FB_exit` of the block that was created.
+  - The standard blocks and string functions are TwinCAT's: `LEN(STR := …)`, `CONCAT` of exactly two texts, the `W`
+    functions for a `WSTRING`, and `CTU`/`CTUD` that count past `PV`.
+- **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages, a search, and light and dark following
+  your system.
+- **A clearer user guide.** Short sections with their own headings, what each feature needs, and the library stubs as a
+  chapter of their own, with an example of an AI agent looking up a library block.
 
 ### Changed
 - **A library type this machine cannot verify is a note, not an error.** Such a type, written behind a library or
@@ -58,10 +75,35 @@
 - **Build Project reported `Undefined type 'GLOBAL.TcEventEntry'`** on correct code: `GLOBAL` and the other
   `Tc3_GlobalTypes_*` namespaces are known without a library reference.
 - Open editors kept their old diagnostics after **Update Library Definitions** until an edit or a reload.
-
-### Known issues
-- `{attribute 'qualified_only'}` on a global variable list is not enforced by Build Project: unqualified access
-  to such a list is accepted.
+- **Build Project reported "has no FB_init method to take init arguments"** for a declaration such as
+  `fb : FB_LibraryBlock(arg := 1)`. For a library installed as a `.library` file, run **Update Library Definitions**
+  once: the arguments are then checked by name, also where an argument's type is an alias the library declares.
+  For other libraries the message is no longer shown.
+- **Build Project reads the declarations of an installed `.library` file directly**, so it no longer depends on a
+  current library export or `.tmc` for such a library. A project block that extends a library block can use the
+  block's own variables, constants, `PROTECTED` members and interfaces; these were reported as undeclared.
+- **Library interfaces are checked as interfaces.** Assigning a block to a library interface it implements
+  ("Cannot assign …") and comparing an interface with 0 were reported as errors.
+- **C++ generation no longer stops on a library declaration** of an interface, or of a structure with a field named
+  like a keyword (`Protected`).
+- **Build Project knows more library symbols, and C++ generation no longer stops on them:** `HRESULT`, symbols only a
+  downloaded stub pack declares, and library constants whose value the project's `.tmc` does not give.
+- **Build Project accepts more TwinCAT code:** a function without a result used as a value (its first output), an access
+  modifier on `GET` or `SET` of a property, an empty initial value `:= ()`, and a pointer converted to a time or a date.
+- **False errors from library declarations in Build Project**, on correct code:
+  - a constant or a literal for a library's `VAR_IN_OUT CONSTANT` parameter (C++ generation still stops on one given to a block's own, or on an address given to a function's pointer);
+  - a pointer to a pointer, or a reference to a pointer, in a library type ("An integer is not an address…");
+  - a library function with defaulted inputs ("is missing required inputs");
+  - a library function named like a built-in one, such as OSCAT's `ROUND(in, N)` ("requires 1 argument(s), got 2");
+  - one function name in two referenced libraries, such as `CEIL` in Tc2_Math and OSCAT;
+  - one name in two library global lists, such as `PI` ("is declared in lists …"). A plain `PI` is checked as
+    Tc2_System's when the other list is a system library's or VisuElemMeter's `CommonConstants`.
+  In the last three cases the call is otherwise not checked against the library.
+- **`MEMCPY` with TwinCAT's parameter names** (`destAddr`, `srcAddr`), a `WORD` count, or a `BYTE` as the value of
+  `MEMSET` was reported as an error.
+- **PLC Libraries, hover and completion** showed a stub's array of pointers and pointer to pointer with a level
+  missing.
+- **Local stubs** for OSCAT and Tc3_Mc3PlanarMotion can be built.
 
 ## 0.13.0
 
@@ -233,7 +275,7 @@ ones you may notice:
 ## 0.11.1
 
 ### New
-- **On the VS Code Marketplace and Open VSX**: from this version TC Toolkit installs from the Extensions view
+- **On the VS Code Marketplace**: from this version TC Toolkit installs from the Extensions view
   (publisher `a-abushaqra`); the VSIX on GitHub Releases stays available.
 
 ### Changed

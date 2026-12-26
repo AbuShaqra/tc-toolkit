@@ -126,21 +126,33 @@ already up a no-op. Publish's token is read-only (`contents: read`).
 The project's landing page and its docs are a static site, published by `.github/workflows/pages.yml` on
 every push to `main` that touches them (and by hand). None of it ships in the VSIX (`.vscodeignore`).
 
-- **`site/`** — the landing page (`index.html`) and its own assets: `assets/site.css`, `assets/docs.css`,
-  `assets/menu.js` (the only script: the three-bar menu that replaces the nav links below 620 px, on the landing
-  page and every docs page),
-  the IDE demo (`assets/demo.mp4`, `demo.webm`, `demo-poster.png`), the full-window screenshot
-  (`assets/ide.png`, used only as the link-preview `og:image`: shown on the page it repeated the hero demo) and the *Connect AI Agent…* picker (`assets/connect-ai-agent.png`, captured by hand in
-  code-server with `HOME=/home/engineer` so its paths read naturally). The logo is not copied here: the build
-  takes it from `media/marketplace-icon.png`.
-- **`scripts/landing-page/build-site.js`** — builds `_site/` (git-ignored): copies `site/` and those
-  images, and renders the docs pages from `docs/user-guide.md` (with its screenshots from `docs/images/`) (one page per `##` section), README's
-  *Install* section and `CHANGELOG.md`, with `marked` (installed `--no-save` by the workflow; not a
-  dependency). The sidebar groups live in its `GROUPS` table, and the build **fails** when the guide gains a
-  `##` section that no group names, so a new section cannot silently drop out of the site. Links into the
-  guide (`#anchor`, or the GitHub `docs/user-guide.md#…` URLs the landing page uses) are rewritten to the page
-  that holds the anchor. Locally: `npm i --no-save marked@18.4.0 && node scripts/landing-page/build-site.js`,
-  then open `_site/index.html`.
+- **`site/`** — the landing page (`index.html`) and the assets every page shares: `assets/site.css` (one stylesheet; the
+  colours are variables at its top, once for light and once for dark, and `prefers-color-scheme` picks), `assets/site.js`
+  (the only script: menu, search, copy buttons, full-size screenshots, the settings filter, moved anchors; pages read
+  without it), the IDE demo (`demo.mp4`, `demo.webm`, `demo-poster.png`; it plays by itself, muted, in a loop, by the
+  user's decision), the full-window screenshot (`ide.png`, used only as the link-preview `og:image`) and the
+  *Connect AI Agent…* picker (`connect-ai-agent.png`, captured by hand in code-server with `HOME=/home/engineer` so its
+  paths read naturally). `index.html` is a source, not a page to open: the build fills its `<!--#name …-->` comments (head,
+  header, footer, README's table of needs, screenshots) and highlights its code. The logo comes from
+  `media/marketplace-icon.png`.
+- **`scripts/landing-page/build-site.js`** — builds `_site/` (git-ignored) with `marked` (an exact devDependency for the
+  test; the workflow installs only that). It renders the docs pages from `docs/user-guide.md` (one per `##` section),
+  README's *Install* and `CHANGELOG.md`, and writes the docs home, the search index (`assets/search.json`: no outside
+  service), `404.html`, `sitemap.xml` and `robots.txt`. Locally: `npm ci`, then `node scripts/landing-page/build-site.js`,
+  and serve `_site/` (the search does not load from `file:`).
+  - **`GROUPS`** is the docs' table of contents: order, short titles, each page's written summary and what it needs. The
+    build **fails** when the guide has a `##` section no group names, or a link to an anchor that does not exist.
+  - **Old addresses keep working.** A `##` heading of the guide is a page's address, so renaming one moves a page. A
+    renamed page leaves a redirect (`was`, `OLD_PAGES`); an anchor that moved to another page is sent on by `site.js` from
+    the map its old page carries (`MOVED`). `test/fixtures/site-old-addresses.json` lists every address the site had
+    before the redesign. Add a new address to it once it is published, never remove one.
+  - Links are relative. Only `404.html`, served at any depth, sets a `<base>`, and its first script changes it under
+    `/tc-toolkit/`.
+- **The agent example** on the landing page (`#stubs`) and in the guide's *Library tools* is the MCP server's real output,
+  shortened where it says `…`. To take it again: start `node src/mcp/server.js` over stdio and call `suggest_libraries`
+  (`{"task":"switch a servo axis on and move it to an absolute position","limit":3}`), `find_library_symbol`
+  (`{"name":"MC_PowerOn"}`) and `get_library_symbol` (`{"name":"MC_Power","library":"Tc2_MC2"}`). Both places name the
+  stub pack version they came from.
 - **`scripts/landing-page/record-demo.js`** — re-records the IDE demo (`demo.mp4`/`.webm`/`-poster.png`) and the
   full-window screenshot (`ide.png`) in a real VS Code: code-server (`CODE_SERVER=<path to bin/code-server>`, bound
   to 127.0.0.1 for the run) with a temp copy of the extension and of `sample/TcToolkitSample`. The copy has two
@@ -170,7 +182,8 @@ Actions*. The site is served at **`https://tctoolkit.dev`** (custom domain, regi
 Custom domain* holds `tctoolkit.dev` (an Actions-deployed site needs no `CNAME` file), and the Cloudflare DNS has the
 apex `A`/`AAAA` records for GitHub Pages plus `www` → `abushaqra.github.io`, DNS-only (grey cloud). Without the domain
 it is `https://abushaqra.github.io/tc-toolkit/`. Every link in `site/` and the generated docs is relative, so the
-site works under either base path; only the `og:url`/`og:image`/canonical tags in `site/index.html` name the domain.
+site works under either base path; only the canonical and preview tags, `sitemap.xml` and `robots.txt` name the domain
+(`SITE` in `build-site.js`).
 
 ## Tests
 
@@ -206,6 +219,7 @@ node test/test_st_virtual_docs.js    # R19: the virtual-document location token 
 node test/test_st_textconv_config.js # R19: enable/disable the textconv filter, byte-exact restore
 node test/test_st_textconv_git.js    # R19 end to end: `git diff` shows ST through the real filter
 node test/test_st_scm_diff.js        # R21: a Source Control diff tab of an object is replaced with the ST diff
+node test/test_site_build.js  # the website: builds it, then checks links, old addresses, summaries, headings, search, sitemap (needs Node 22+)
 node src/mcp/server.js --root sample  # run the MCP server by hand (stdio; logs on stderr)
 npm run typecheck             # type-check gate: tsc --noEmit (no emit — runtime stays plain JS)
 npm run lint                  # ESLint 10, flat config — a DEFECT check, not a style check; the
@@ -261,6 +275,7 @@ Node 22+ (CI's lint/test leg uses Node 24). To try another compiler build instea
 ```bash
 TWINCAT_COMPILER_BUNDLE=/path/to/strucpp-bundle.cjs node test/test_compile_real.js
 # optional: TWINCAT_COMPILER_NODE=/path/to/node (>= 22)
+# (a suite that runs the bundled compiler gets its Node from test/_compilerNode.js, never process.execPath: CI runs the suite on 16 and 20)
 ```
 
 Never make `compile-real`, `mcp-compile-real`, `cpp-real` or `gpp-real` required in `test/run.js` — a Node < 22 machine,
@@ -321,7 +336,10 @@ per-suite without aborting on the first failure. The main ones:
 | `test/test_mcp_connect.js` | R16 phase 5, under plain Node: `config.json` written atomically and read back, a broken or foreign one reported and not used; `settingsForConfig` records the gate from the user scope only (a workspace value is off) and the confirmation likewise (a workspace `false` is recorded on, a user `false` off) and other keys only when set; precedence config.json > environment > default, the gate from config.json alone (off there, or missing there, stays off with `TC_TOOLKIT_MCP_ALLOW_XAE_BUILD=1`, said; no config.json → the environment), config.json values under the same type/path rules, the origin line naming the window; the launcher written once and only rewritten when different, naming no install or version; through the launcher over stdio: initialize (instructions name the window), `create_project` in an empty `--root`, `list_projects` sees it at once, `tools/list` has the setup tools; a recorded install that is gone and a missing config.json are exit 1 with a clear message; Connect: each client's path (Windows/macOS Claude Desktop, CODEX_HOME), the entry runs the launcher (Claude Code `type: stdio`, Claude Desktop `--root`, `ELECTRON_RUN_AS_NODE`), JSON merge keeps other servers and keys, indent, CRLF and BOM, is idempotent, replaces a changed entry, refuses invalid JSON and other shapes; Codex TOML appended / replaced in place (env sub-table, Windows paths escaped, neighbours kept) / idempotent / a quoted name recognised / inline and dotted forms refused; the XAE lock (second starter refused, another solution free, release, expired heartbeat taken over, a taken-over holder neither removes nor heartbeats over the new lock, heartbeat refreshed, no temp or guard left; 8 processes × 12 rounds through `_lockWorker.js`, half over a stale lock: never two holders at once); review round 1: Connect's write keeps a 0600 file 0600, writes through a symlink (link kept, target's mode kept), creates new files 0600; the gate off for a config.json with broken JSON, another format, no install, `"yes"`, `"true"` or `1` while the environment says on; an update keeps the entry's own keys (JSON env/disabled/timeout; TOML startup_timeout_sec/enabled/cwd/env_vars/.env variables) and sets only command/args/ELECTRON_RUN_AS_NODE; triple-quoted strings, a multi-line value or an inline env to change refused, a multi-line array elsewhere stepped over; chooseLaunch's remote refusals and notes; the launcher refuses a Node 16 (a preload fakes the version) and, the recorded install gone, runs the newest same-editor copy with a server (platform-suffixed folder; a newer one without a server, an older one, another editor's newer one, `pub.…-extra-9.9.9`, `otherpub.…` and `xyz.…` skipped) with a one-line note, another editor's copy only when its own folder has none (WARNING), and refuses when only older copies exist; round 2: a lock rewritten between the stale read and the removal survives (the `beforeRemoveStale` seam), a dead owner's guard and an old empty guard are broken leaving nothing, a live guard makes a 40 ms acquire give up within 200 ms; an env table holding only ELECTRON_RUN_AS_NODE goes with it; `xae_build` refused before the elicitation while VS Code holds the lock, and refused after it when VS Code took the lock meanwhile; `isCreationRoot`; `create_project` with an unnamed root needs `location`; `xae_build` on the sample with the fake driver: config.json off beats an environment on, a VS Code lock refuses it naming the window, config.json on runs it, names config.json's window and releases the lock; the confirmation off in config.json skips the question, `TC_TOOLKIT_MCP_CONFIRM_XAE_BUILD=0` cannot skip it once config.json exists and `=1` asks over a config off; the setup tools: bad name, out-of-root and missing locations refused, a project created (default version) and the discovery told, never into a folder with a solution; the guide written verbatim, an existing AGENTS.md untouched and the text returned, only CLAUDE.md / AGENTS.md, inside the root; the build script into `Scripts/` byte for byte with an existing file skipped, into another folder, inside the root. |
 | `test/test_mcp_library_tools.js` | R24's five MCP library tools without VS Code or network, over a temporary cache and a fake fetch: `list_libraries` (category id/label and keyword filters, descriptions, dependencies, a limit saying how many more match), `find_library_symbol` (`Library.Symbol`, case-insensitive, docs and `.stlib` fallback, a member's owner, a limit, unknown names and close names, an unknown library), `get_library` (description, public page, pack version, dependencies, per-folder counts and names; a pack without docs), `get_library_symbol` (folder, kind, owner, summary, link, exact declaration, an ambiguous name, the old-pack source fallback), `suggest_libraries` (ranking by name/category/description/symbol words, a `.plcproj` reference marked, the installed state marked from a temporary store or unknown without one, a limit, the reference state unknown without a root); `off` fetches nothing and uses cached packs; a cached local stub is listed with its description regardless of project references; every result says the declarations are stubs with no behaviour. |
 | `test/test_mcp_library_reference.js` | R25 phase 1's MCP `add_library_reference` without VS Code or network: installed discovery over a temporary store of test-built ZIPs; an unpinned add by namespace (the `.plcproj` keeps its BOM); pinned add of an installed version; several projects without a `project` argument refused; duplicate, uninstalled, uninstalled-version, no-namespace and invalid-namespace refusals; a relative managed path refused with the settings problem; an existing-but-empty store and an unreadable folder reported; auto-detection of the ProgramData folder on Windows; the unsaved-edit guard (nothing written); settings from `config.json`'s `repositoryFolders` array and from a `;`-separated environment value; no readable store refused with the settings to set. |
-| `test/test_library_stub_layer.js` | Stub packs in the editor (`src/lsp/libraryStubs.js`), through the server's own scan on three synthetic projects: completion (after the namespace, without it, members, call parameters) and the syntax check with no local data; only the project's own references count; real data wins; a stub never causes an error; the view's catalog stays local-only; packs apply after the scan and clear when turned off. |
+| `test/test_library_stub_layer.js` | Stub packs in the editor (`src/lsp/libraryStubs.js`), through the server's own scan on three synthetic projects: completion (after the namespace, without it, members, call parameters) and the syntax check with no local data; only the project's own references count; real data wins; a stub never causes an error; the view's catalog stays local-only; packs apply after the scan and clear when turned off; every pointer level of a manifest type. |
+| `test/test_library_format.js` | The `.library` extractor (`src/core/libraryFormat.js`): stays standalone, reads objects, members and comments. `FB_init` in the public records: kept only when it takes an argument besides the two compiler flags, also when the method is marked `hide`; PRIVATE/INTERNAL ones, `FB_exit` and `FB_reinit` stay out. A block's own constants (derivable only) and a list's `qualified_only`. |
+| `test/test_library_archive_signatures.js` | The dump written from installed `.library` archives (`src/core/libraryArchiveSignatures.js`): records to XML, an alias's base type and a constant's literal value (no string, no expression, no variable's initial value), reference resolution, archive matching, merging with an XAE dump. `FB_init`: its inputs are written in `<TcToolkitFbInit>` and read back, no other method is, one with an in-out is left out, and it survives the replacement of an XAE block by the archive one. An input's default: a plain literal written and read back, any other only marked, no string or expression copied. |
+| `test/test_local_stubs.js` | Local stub packs (`src/core/localStubs.js`): the ST emitter, the build, the lookup and the catalog. With the bundled compiler: a declaration passes the arguments of a stub block's `FB_init` (a wrong name is an error); the retry keeps what uses a type the stub writes itself, drops a qualified spelling the compiler does not resolve, and drops what uses a type the stub does not write (an alias without a base). Initial values: each literal form the compiler takes is kept, one it refuses is not (compiled); a block's own constant that an array bound names is written. |
 | `test/test_stub_library.js` | R24: reading a pack's declarations (`src/core/stubLibrary.js`) without VS Code or network. `<Lib>.docs.json` validation (format, missing symbols, an invalid symbol skipped); the `.stlib` manifest + shipped ST source fallback (source spelling over upper-cased manifest names, FB/function/program/interface/types/enums/structs/unions/aliases/globals, member owners, a one-line type block, comments masked, an entry the scan missed); the folder mode (docs beside a pack, version from its manifest); the index/docs/cache path with a fake fetch and a temporary cache (only the index on open, a docs-only fetch that never downloads an `.stlib`, a pack without docs falling back to its `.stlib` once, a SHA-256 mismatch refused while the pack still works, a day-old index kept offline with a note, `refresh` forcing a fetch within the day and falling back to the cache offline, `off` fetching nothing). |
 | `test/test_object_commands.js` | The PLC Objects create/delete/move commands: `objectCommands`, `plcProjHelper`'s CoreIo and the drag & drop controller under a filesystem-backed `vscode` stub (`test/_fsVscodeStub.js`: shared documents, BOM dropped on read and written back on save) on a project with spaces in folder names and BOM + CRLF files. Each create/delete/move command leaves the expected files and `.plcproj` entries (parsed, well-formed, BOM kept); each member/virtual-folder command applies exactly the xmlParser edit; an existing name is refused; an unwritable `.plcproj` (injected save failure) rolls the create/delete/move back and shows an error naming the `.plcproj`; no `.plcproj` → created with a warning; `&` in a folder name; an entry in another letter case is removed. The folder prompt refuses `..`, `Name.`, `CON`; an edit that finds nothing to change (an existing Get accessor, a member that is gone) is shown as an error. Not provable with the stub: the OS trash, an open editor following a move, the tree redraw. |
 | `test/test_plcproj_text.js` | `src/plcProjText.js`: the `.plcproj` rewrite a rename makes changes only the Include value (entry kept in place with its children, CRLF kept), case-insensitive, prefix-safe (`FB_A` vs `FB_AB`, `Sub` vs `SubX`), directory renames rewrite their nested Folder/Compile entries, library references are never touched, XML entities round-trip, and on both committed sample `.plcproj` files a rename inserts exactly the new characters and renaming back is byte-identical; `Include` after another attribute (and with spaces around `=`) is found, a commented-out entry is left alone. |
@@ -354,7 +372,8 @@ per-suite without aborting on the first failure. The main ones:
 | `test/test_compiler_defines.js` | `src/compilerDefines.js`: define lists (names, `NAME := 'value'`, spacing, a comma inside quotes, case kept, duplicates, empty and malformed entries with notes, an unclosed quote), `.plcproj` reading (`<CompilerDefines />`, whitespace-only, per-object defines read per item (conditions on the item group, the item and the element, `%(CompilerDefines)`, malformed entries noted), MSBuild last-wins and `$(CompilerDefines)`, XML entities, comments), `Condition`s on groups and elements (`evaluateCondition` case by case over the spellings real `.plcproj` files use; Debug applied, Release and platform mismatches skipped without a note, undecidable ones left out with a note and what they set made unreadable for later conditions, self-closing groups, empty conditions, `Condition=` inside another attribute, MSBuild-set properties, `$(Prop)` in a define value, other properties from earlier groups, the project's own `<Configuration>` default not overriding the check configuration), the `--pragma-define` arguments (numeric values exact), `fileDefineArgs` mapping each item's `Include` to its unit (case-insensitive, a `..\` link, an object with no unit noted), an unreadable file. XTI: `readXtiDefines` reads the active variant's `<Defines>` (sibling variant names share one, a missing `<Defines>` is empty, the default `CompilerDefines` is not mixed in, a variant with no entry falls back to it), ignores an `Instance`'s `ProjectVariant`, decodes XML entities and CDATA, notes a malformed entry with the file name, adds implicit variant/group names only with `EnableImplicitDefines="true"`; `readVariantGroups` reads the `.tsproj` groups; discovery walks up to the solution's `_Config/PLC` matching `PrjFilePath`, merges `.plcproj` then XTI with later sources winning, ignores other projects' XTIs, and notes an unreadable XTI (injected listing/read). |
 | `test/test_compile_commands.js` | `src/commands/compileCommands.js` + the provider hooks under a recording `vscode` stub: the bundled compiler run when nothing is configured, the toolbar button's host side (`compile-project` from a real `resolveCustomTextEditor` runs the command with the owning project's key, or asks when no single project owns the file; `compileRunning` posted at start and end and carried in `init`; the command's own setup messages), project pick, setup refusal (a missing override), clean run, a run with errors (Problems entries, pane markers, status text, summary), unsaved edits reaching the compiler, Show Problems on the summary, Go to Problem (internal command) and the entry links, an edit dropping its component's results, a failed run keeping the previous results, cancellation, a fresh open landing on the first problem, Build through XAE's fallback (`fromXae`: no notification, a missing compiler returned as a message instead of a popup; `append` keeps the previous project's problems, without it they are replaced), and the project's compiler defines reaching the compiler as `--pragma-define` (numeric value exact) and an object's own as `--file-define` on its unit (malformed entries and an object with no unit left out, notes in the `TC Toolkit Compile` output channel and the summary, an empty element and an unreadable `.plcproj` passing none, a Debug-conditioned group applied and a Release one skipped with no note). R13: off by default, the dropdown and scope coupling, generation after a clean check only, a project that uses library symbols still generated (only a stripped prefix on a compiler-provided block, `SynLib.TON`, with a clean check: the summary and the channel name the library and the compiler's TON; dump-declared blocks: the compile mode gets the check's declaration files, the `.cpp`/`.hpp` start with the coverage comment and stay owned, g++ runs, the warning names the library and the channel lists the blocks and the compiler's TON; a symbol with no usable declaration: generation fails, the summary names it with its library, and the channel lists only that symbol under "C++ could not be generated", with no coverage lines), the g++ run and its Problems entries, ONE notification for a missing g++ (*Open Setting*; *Detect g++* only with an empty setting), an edited generated file left alone, and `CPP_Files/.gitignore` (written on the first run and noted in the channel only, no warning; unchanged on the next; an edit left alone and noted; deleted → not recreated on two runs, noted, `removed` in the record; a foreign one untouched and noted while the C++ is still written; an edited `PLC.cpp` dropped from it with the summary saying git sees it; a user's `PLC.o` in a fresh folder neither touched nor listed); the build waits for the MSYS2 registry search (`gppReady`) before it resolves g++, and a failing wait does not stop it. |
 | `test/test_conditional_pragmas.js` | R12, `src/lsp/conditionals.js` and the diagnostics built on it, through the server's path (`assembleSt` → `indexXmlObject` → `syncDocument` → `provideDiagnostics`). Unit: nesting, segments, `fbRS.SET := TRUE;` and a line-leading named argument (`SET := c,` in a multi-line call) are not boundaries while real GET/SET accessor lines are, a statement-level nested group does not widen the span past its `{END_IF}`, a group wrapping the first VAR block is not an uncertain head, directives in comments/strings ignored, each kind of unbalanced segment marks only itself, selections, the 64 cap, neutral groups, suppression spans, `pickVar`/`AMBIGUOUS`, `scopeUncertain`, `inheritanceUncertain` from both indexers. Zero diagnostics (and every segment balanced, so a zero is never the unbalanced rule by accident) on valid conditional code: the reported split IF head, ELSIF chains, nested groups, WHILE/FOR, REPEAT and CASE split across branches and groups, per-branch declarations (also used outside the group), names only in a branch, `defined(variable:…)`/`defined(pou:…)` guards, a mid-expression group, a directive inside a type, a conditional EXTENDS head, a conditional VAR/VAR_INPUT header with a named call, a multi-line RS call (`SET :=` at line start) next to, after and inside a group, enum members inside and after a group (both indexers). Still reported outside groups: an unterminated FOR, a stray END_WHILE, an undeclared name, a type mismatch, an IF every branch opens and nothing closes (on the group's `{IF}`), a method after an unclosed `{IF}`, the statement after a nested statement-level group, an undeclared name in a POU whose first VAR block is wrapped; the cap silences only its own segment. Byte-identical structural output to the old matcher on every sample unit, per-segment = whole-unit there, and a neutral group appended to every unit (sample and synthetic, including multi-line named-argument calls and a property) leaves its structural output unchanged. Completion and references over both branches. |
-| `test/test_compile_real.js` | **Optional gate `compile-real`**: the REAL compiler — the bundled one, or `TWINCAT_COMPILER_BUNDLE` — first proving the bundled IEC libraries load (`TON`, `R_TRIG`, `CTU`, `LIMIT` resolve; `PID`, from a library NOT shipped, does not), then over every PLC project in `sample/`, through the same code the command uses (library preparation included): ZERO errors and zero warnings after the pragma filter (a ratchet, like the diagnostics baseline), nothing library-filtered, plus planted errors in a method body, a method declaration and a GVL landing on the right file/component/pane/line, and — in the second sample — a call to a method only the FIRST sample's same-named `FB_Cylinder` has, reported in the second sample's MAIN (the projects are never compiled together). Then R3.4 on the synthetic library project (`test/_synthLibProject.js`): errors without the declarations, 0 with them; a wrong argument type and an unknown parameter on a library call reported; an archive-only library name filtered; a user typo, a typo on a library FB member and an unknown name behind a qualifier reported (the last at its pane column); 0 errors without the dump. Then compiler defines on a temp copy of the second sample (`{IF defined(X)}` / `{IF hasvalue(X, 'v')}` in MAIN, `<CompilerDefines>` in its `.plcproj`): the defines select the branches; wrong case or value select ELSE; a numeric value is passed exactly and declares no global constant; a Debug-conditioned group's define selects its branch, a Release-only one does not; a `_Config/PLC/*.xti` with the active `TcProjectVariant`'s `<Defines>` selects the same branches and switching the active variant changes them; an undefined `hasvalue` define gives one hint that replaces its branch's undeclared-variable cascade. Then, on another copy: `hasvalue(TkLevel, '4')` holds from a `.plcproj` value `'4'` next to a `VAR_GLOBAL CONSTANT TkLevel`; a per-object define on FB_Valve selects its branch there but not in FB_Cylinder's same `{IF}`; a per-object value wins over the project's for `hasvalue` in that object only. Then R12 parity: each conditional-pragma fixture is compiled with no define, each define it names and all of them; one the compiler accepts under at least one set must get 0 LSP diagnostics (one rejected under every set is printed as advisory). Prints the sample's timing. Skips (and says so) without a Node >= 22. |
+| `test/test_library_access_real.js` | The access modifiers of library members with the bundled compiler, from a pack's text to Build Project's messages: each wrong use is reported in the library's own word, and right code of the forms that once gave a false error (two libraries with one block name, an accessor closed in the base, a block known in part) is not. |
+| `test/test_compile_real.js` | **Optional gate `compile-real`**: the REAL compiler — the bundled one, or `TWINCAT_COMPILER_BUNDLE` — first proving the bundled IEC libraries load (`TON`, `R_TRIG`, `CTU`, `LIMIT` resolve; `PID`, from a library NOT shipped, does not), then over every PLC project in `sample/`, through the same code the command uses (library preparation included): ZERO errors and zero warnings after the pragma filter (a ratchet, like the diagnostics baseline), nothing library-filtered, plus planted errors in a method body, a method declaration and a GVL landing on the right file/component/pane/line, and — in the second sample — a call to a method only the FIRST sample's same-named `FB_Cylinder` has, reported in the second sample's MAIN (the projects are never compiled together). Then R3.4 on the synthetic library project (`test/_synthLibProject.js`): errors without the declarations, 0 with them; a wrong argument type and an unknown parameter on a library call reported; an archive-only library name filtered; a user typo, a typo on a library FB member and an unknown name behind a qualifier reported (the last at its pane column); 0 errors without the dump; init arguments: taken by a library block whose `FB_init` the dump gives (nothing filtered), a wrong name or type reported, filtered when its `FB_init` is unknown, and a project block's own `FB_init` checked whatever its library base has; pointer levels, subranges and initial values of the `.tmc`, a subrange in every position that binds a variable of its base type (no warning either), a name in two library lists, a library's `ROUND`, a missing input with an unknown default, a `.tmc` block that an unreferenced library declares too, one name in two libraries: 0 errors, the exact number filtered, and the user's own equivalent mistake reported. Then compiler defines on a temp copy of the second sample (`{IF defined(X)}` / `{IF hasvalue(X, 'v')}` in MAIN, `<CompilerDefines>` in its `.plcproj`): the defines select the branches; wrong case or value select ELSE; a numeric value is passed exactly and declares no global constant; a Debug-conditioned group's define selects its branch, a Release-only one does not; a `_Config/PLC/*.xti` with the active `TcProjectVariant`'s `<Defines>` selects the same branches and switching the active variant changes them; an undefined `hasvalue` define gives one hint that replaces its branch's undeclared-variable cascade. Then, on another copy: `hasvalue(TkLevel, '4')` holds from a `.plcproj` value `'4'` next to a `VAR_GLOBAL CONSTANT TkLevel`; a per-object define on FB_Valve selects its branch there but not in FB_Cylinder's same `{IF}`; a per-object value wins over the project's for `hasvalue` in that object only. Then R12 parity: each conditional-pragma fixture is compiled with no define, each define it names and all of them; one the compiler accepts under at least one set must get 0 LSP diagnostics (one rejected under every set is printed as advisory). Prints the sample's timing. Skips (and says so) without a Node >= 22. |
 | `test/test_cpp_real.js` | **Optional gates `cpp-real` and `gpp-real`** (R13): on a TEMP COPY of `sample/` (the sample is asserted untouched), every PLC project goes through the command's steps — units, library preparation, compiler defines, the check (0 errors), the compile mode, the write into `<project dir>/CPP_Files/` under the ownership record (the folder holds exactly `<project>.cpp`, `.hpp`, the record and the `.gitignore`; a second run replaces its own files). With git on PATH: `git init` over the copy, `git check-ignore -v` ignores each project's `.cpp`/`.hpp`/`.o`/record through `CPP_Files/.gitignore`, a user file there and the `.gitignore` itself are not ignored, `git status` lists only those two, an edited `.cpp` is not ignored (ignored again once restored), a user's own `<stem>.o` there before the first write is not ignored, and a deleted `.gitignore` is not recreated (the `.cpp` is then no longer ignored). With a g++ (`TC_TEST_GPP`, else detection): `-c` against `resources/compiler/include/`, no warnings with the build's flags, a clean build records its `.o`; a failing build must fail ONLY on a `KNOWN_GPP_GAPS` entry (today TcToolkitSample_PLC: a PROPERTY read through a global FB instance emitted as a field access), each error placed on a real line of the generated file; an error planted in a `.cpp` is placed on its line. Library use: a second copy of the sample, with TcToolkitSample2 given the SYNTHETIC library of `_synthLibProject.js` (a `.plcproj` reference, the dump, a `.tmc`) and a POU that calls it (including a function whose array parameter's bound is a library constant) plus a block of the project derived from a library block that reads an inherited variable, is checked (0 errors, nothing filtered), generated with the declarations, the coverage names "Synthetic Motion Library" with its blocks, the files start with the coverage comment, and g++ compiles it with no warning. An inherited variable of a type this compiler lacks (LTIME) and an LTIME-parameter function make the generation fail and are named with the library (the variable through its owner, `FB_SynAxis.tSynSpan`). |
 | `test/test_cpp_generate.js` | `src/cppGenerate.js` without the compiler: file stem and `CPP_Files` paths, the compile-mode command line (the check's inputs/defines/list names plus `-o`, no `--check`/`--json`; the check's own line unchanged), ownership in real temp folders (fresh write, replace an unchanged own file, refuse an edited one and a foreign one, per-project record, the `.o` claimed/recorded/deleted, a foreign record stops everything, a record entry with a path ignored), a `.plcproj` rename driven through `cppOutputPaths` + `cppOwnerId` as the command does (old `.cpp`/`.hpp`/`.o` deleted), a case-only rename on a case-insensitive file system, CRLF copies still owned, a half-failed write still recorded, the library coverage (`libraryCoverage` grouping/sorting, the summary sentence with and without g++, the channel lines, the header: line comments only, none for types alone, the file's line endings, owned and replaced like any text), the `CPP_Files/.gitignore` (created with the comment line and each project's `.cpp`/`.hpp`/`.o` plus the record; unchanged / updated for a second project and a rename; CRLF still owned; an edited one left alone; a deleted one never recreated, remembered across runs and across the `.o` steps; a foreign one never overwritten nor adopted; exact wanted text adopted; only the toolkit's own files listed: a foreign `<stem>.o` present before the first write is not (listed once it is gone), an edited generated `.cpp` or recorded `.o` (`changed`) leaves the list; glob characters escaped; a `files` entry named `.gitignore` ignored; the notes), and `runGenerate` over a fake child (files returned, temp dir gone, failure keeps the log, no files = failure, timeout). |
 | `test/test_cpp_settings.js` | `src/cppSettings.js`: defaults off; effective values (the build implies generation); `couplingWrites` per scope (build on → generation on in that scope; generation off → build off there; inherited values; a hand edit setting both; no ping-pong); `checkboxWrites` for the dropdown (coupled writes, target = the most specific scope that sets the switch). |
@@ -362,7 +381,7 @@ per-suite without aborting on the first failure. The main ones:
 | `test/test_gpp_commands.js` | `src/commands/gppCommands.js` under a stub: an empty `tcToolkit.compiler.gppPath` is filled (Global), a set value is never overwritten and is checked like the build checks it (`checkConfiguredGpp` on a faked machine: a bare name on PATH or not, a quoted path, a folder with or without g++), a value of only quotes (`""`, `" "`) counts as empty and is filled, nothing found writes nothing, the silent fill never rejects, `twincat.detectGpp` reports with an "Open Setting" button that opens the setting in the User settings; a set g++ 6 is kept but called too old, with a hint to change or clear the setting (not to run *Detect g++*) and a newer detected g++ named but not written; the explicit command fills a detected g++ 6 with a warning, the silent fill does not; the command waits for the MSYS2 registry search before detecting, and does not write a g++ 6 while that search is unfinished; with MSYS2 installed without g++ its "not found" / too-old messages name the root and the pacman command, and after writing (or keeping) a g++ 6 say to install gcc, then clear the setting — no "Detect g++" step, which would keep the old value (a failing wait or check never breaks it). |
 | `test/test_cpptools_selection.js` | `src/cppToolsSelection.js` and `createProviderPrompt` (src/commands/cppToolsCommands.js) under a `vscode` stub: JSONC (comments, trailing commas, BOM, string contents kept); which `c_cpp_properties.json` configuration counts (exact `Win32`, else the last), absent/`${default}` → the setting, `""` → no provider; the decision none/setting/file (exact id match, near misses flagged, the display name in the file, another configuration naming another provider → file); the prompt only for a CPP_Files file, with the C/C++ extension installed and the provider registered, in a workspace folder; once per folder per session (also two concurrent checks); *Use TC Toolkit* writes `C_Cpp.default.configurationProvider` in the WorkspaceFolder scope of that folder and re-announces; *Use* / *Don't ask again* remembered across sessions, *Not now* not; multi-root names the folder; a file naming another provider → *Open c_cpp_properties.json*, the file never written; logged (to the console by default). `test/test_cpptools_provider.js` also checks the selection check creates no output channel. |
 | `test/test_cpptools_provider.js` | `src/cppToolsProvider.js` and `src/commands/cppToolsCommands.js` with a fake C/C++ API and a `vscode` stub (the dev host has no C/C++ extension): which files the provider answers for (the `.cpp`/`.hpp` in a known project's `CPP_Files`, or beside a `.plcproj`; not the `.o`, sub-folders, other folders; case per platform), the configuration (headers + CPP_Files on the include path, c++17, compiler path and gcc mode only with a g++), the browse configuration, `connectCppTools` (absent → the API is not even asked; installed later → register + notifyReady once; an API without notifyReady; a getter that fails → no throw, no message; dispose), no browse configuration without a `CPP_Files` folder, each item carries the requested Uri object, every request is logged (a failing log never fails it), and the wiring (a g++ path change re-announces; another setting does not; a g++ 6 is not handed over as the compiler; the CPP_Files watcher exists without the C/C++ extension and, after a mid-session install, a generated file re-announces; the MSYS2 registry search settling with a root re-announces, with none sends nothing, failing is ignored; nothing written or shown). |
-| `test/test_library_decls.js` | `src/libraryDecls.js` without a compiler, on the SYNTHETIC library project (`test/_synthLibProject.js`: dump, `.tmc`, a generated archive — every name invented): the `.tmc` model (library-owned types only; interfaces and the project's own types skipped; no comment/string text read), gathering, each declaration kind's exact text (a function block's own `VAR` members, an LTIME one left out; an array bound that is a library constant written as its value), `readType` with library constants (plain, qualified; an unknown one, an expression, another list refused), conflicts (compiler names, user names, a dependency the user redefines), dependency-only declarations, nothing guessed for unreadable types, qualifier blanking (same lengths; members/comments/strings/user names untouched; each stripped qualifier reported with its name), library attribution (`libraryOf` → the `.plcproj`'s library name for a `.tmc` type, a dump function, an archive-only name and the namespace; `spellingOf`; `declaredSymbols` and `compilerSubstitutes`; `undeclaredUses`: a member named through its owner, an inherited one found by its name, deduplicated, cascades left out), the filter case by case (a user typo kept; an internal variable of a library block read from outside dropped, of a user block kept), **temp-dir lifetime** (the declarations exist only in runCheck's temp dir during the run; gone after, also on a failed run; project, workspace and `sample/` unchanged), the no-dump case. |
+| `test/test_library_decls.js` | `src/libraryDecls.js` without a compiler, on the SYNTHETIC library project (`test/_synthLibProject.js`: dump, `.tmc`, a generated archive — every name invented): the `.tmc` model (library-owned types only; interfaces and the project's own types skipped; no comment/string text read), gathering, each declaration kind's exact text (a function block's own `VAR` members, an LTIME one left out; an array bound that is a library constant written as its value), `readType` with library constants (plain, qualified; an unknown one, an expression, another list refused), conflicts (compiler names, user names, a dependency the user redefines), dependency-only declarations, nothing guessed for unreadable types, qualifier blanking (same lengths; members/comments/strings/user names untouched; each stripped qualifier reported with its name), library attribution (`libraryOf` → the `.plcproj`'s library name for a `.tmc` type, a dump function, an archive-only name and the namespace; `spellingOf`; `declaredSymbols` and `compilerSubstitutes`; `undeclaredUses`: a member named through its owner, an inherited one found by its name, deduplicated, cascades and errors the filter keeps left out), the filter case by case (a user typo kept; an internal variable of a library block read from outside dropped, of a user block kept; init arguments: a library block's FB_init known, unknown or partly declared, through a project block too, and a project block's own FB_init; which dump entry gives a block's FB_init: unreferenced libraries, several versions, a pinned one), pointer levels and results of the `.tmc`, subranges and the positions they are written in, initial values, `OTCID`, a name in two library lists, calls checked against a compiler function of the same name or without a known default (each with the user's own mistake kept; a call over several lines, with a call or comment inside, or twice on its line is not read and its error dropped), one name in two referenced libraries, a `.tmc` block and a like-named one of an unreferenced library in either dump order, **temp-dir lifetime** (the declarations exist only in runCheck's temp dir during the run; gone after, also on a failed run; project, workspace and `sample/` unchanged), the no-dump case. |
 | `test/test_project_events.js` | `src/projectEvents.js` without a compiler: event classes from a synthetic `.tsproj` (hidden versions, several solutions, a class named like a project symbol), the declarations `TC_EVENTS`/`TC_EVENT_CLASSES` are resolved with, and enumeration names in CDATA with their prefix |
 | `test/test_bundled_library_order.js` | The bundled compiler on small libraries, reading the generated C++ (no g++): a STRUCT pointing to a later one that holds a block and an interface extending a later one come out in an order C++ accepts (fixed in fork `76bae40`; the toolkit's local patch is gone); of two libraries declaring one name, `Library.Name` finds each and a bare name is the first one's, with a warning. |
 | `test/test_vendored_compiler.js` | `resources/compiler/`: exactly the files `SOURCE.md` lists (the runtime headers in `include/` included), each matching its recorded size and SHA-256; the headers the generated C++ includes are there, `COPYING` puts them under the runtime library exception and `SOURCE.md` states that licence with the right count of headers carrying a per-file notice; a full 40-hex commit and the source link at it; the GPL-3.0, Apache-2.0 and MIT texts; `THIRD-PARTY-NOTICES.md` naming the commit; `.vscodeignore` shipping the directory and dropping `scripts/vendor-compiler.js`; the bundle requiring Node built-ins only; `resources/dialects/` holding exactly `twincat3.json` and no profile anywhere else (user rule); the profile listing the decided features, and the bundle resolving every one of them (`--print-dialect`). |
@@ -1060,8 +1079,20 @@ src/
                         not undoable, so they are staged last
     libraryArchiveSignatures  Update Library Definitions from installed .library archives: records ->
                         signature XML (functions, FB I/O, interfaces, type names, enums as self-typed
-                        VarGlobal lists, globals), .plcproj reference resolution and archive matching,
+                        VarGlobal lists, globals, and in our own elements, which XAE never writes and an
+                        older reader skips: a block's FB_init inputs, <TcToolkitFbInit>, and an input's
+                        <Default> - the literal, empty for one that is no plain literal;
+                        <TcToolkitDefaults/> says an input without one has none; an alias's base type,
+                        <TcToolkitBaseType>; a global CONSTANT's plain literal value,
+                        <TcToolkitValue>), .plcproj
+                        reference resolution and archive matching,
                         merging with an XAE dump when compiled libraries still need XAE
+    libraryArchiveDecls  Build Project's declarations of an installed .library archive: the records of
+                        libraryFormat -> libraryDecls' declarations (cached per file, size and time)
+    stLiterals          The plain literals a generated library declaration may carry as an initial value
+                        (numbers, typed, durations, dates) and the types the compiler takes each for (a T# one
+                        holds whole milliseconds; a BIT is a STRUCT member's only);
+                        used by localStubs, libraryArchiveSignatures and libraryDecls
     mcpConfig           R16 phase 5: the shared folder (~/.tc-toolkit/mcp, or TC_TOOLKIT_MCP_DIR), config.json
                         (install path, version, writing window, settings — settingsForConfig: the XAE gate
                         from the user scope only, other keys only when set), the self-contained launcher
@@ -1138,6 +1169,13 @@ src/
                         An index entry's optional `libraryVersion` is the library version its pack describes: shown
                         by the Libraries view and the MCP library tools, and noted in a test run when the project
                         pins another one (stubVersionRelation compares concrete versions only).
+                        `olderVersions` lists a library's packs of older versions, cached as `<name>@<version>` beside the
+                        newest: `indexForVersions` puts the one the project pins (`projectVersions`) in the place of the
+                        newest, for test runs, the editor's views (`agreedVersions`: projects that differ share the
+                        newest) and Compile Project (`libraryDecls.js`, from the cache only). `conflictsWith` names the packs
+                        the compiler refuses beside it; stubPacksFor checks that again on what really got loaded, and
+                        takes the newest instead, as when the older pack cannot be fetched. Older packs come first on
+                        `-L`: of two declarations with one name the compiler takes the first pack's.
                         `onProgress` reports the index fetch when the cached copy is stale, each pack that
                         actually needs fetching (its step counted among the packs fetched in that batch), and a
                         local stub when `ensureLocalStub` is about to build one (never for a cached or
@@ -1146,9 +1184,12 @@ src/
                         background LSP stub load; Test Explorer passes the same scope factory through
                         `runProjectTests` for the stub-resolution step alone, via src/stubDownloadStatus.js
                         (below).
+    accessModifiers     PRIVATE/PROTECTED/INTERNAL, ABSTRACT and FINAL of a stub pack's manifest (`access`, `getAccess`,
+                        `setAccess`, `abstract`, `final` on a view's or registry's type and member) and their text
     stubCatalog         The "PLC Libraries" view's stub definitions: stlibTypes turns a `.stlib` manifest
                         into the view's type list (spelling from the pack's shipped ST source, since the
-                        manifest upper-cases names); withStubTypes fills what is missing: all of an
+                        manifest upper-cases names; every pointer/reference level, on an array's elements
+                        too; `T_X__LIBRARY`, the compiler's name for a type two libraries have, as `T_X`); withStubTypes fills what is missing: all of an
                         entry with no types (`stub.partial` false), else the absent types (`stub: 'all'`)
                         and the empty lists and unknown method parameters of known ones (`stub: 'part'`).
                         Known data is never changed. An entry XAE has exported (`exported`, from
@@ -1174,6 +1215,8 @@ src/
                         fetch despite the daily cache. Opening the catalogue does not build local stubs;
                         old local docs missing the auto-description are repaired without recompiling via
                         `ensureLocalStubDocs`, and a docs file that still cannot be repaired is not served.
+    stubPackDecls       A cached pack's ST read back into declarations for Build Project (`packRecords`,
+                        `packDeclarations`); leaves out a method or function whose parameter order the pack lost
     localStubs          Local stub packs from installed `.library` archives (`core/localStubs.js`):
                         `stubSource` emits compile-only empty-bodied ST from `libraryFormat.recordsLibrary`
                         and compiles it with the bundled compiler into
@@ -1188,10 +1231,15 @@ src/
                         differs, or a pack it was compiled against is another file now (`packs` in the
                         sidecar; `stubPacksFor` fetches those first). Raise `STUB_REVISION` when the generated
                         declarations change. `recordsLibrary(lib, { derivable: true })` keeps what a project's
-                        own blocks use of a library: `FB_init`, PROTECTED members, a block's `VAR` rows and
-                        members marked `hide`. An init argument that names something of the library becomes a
+                        own blocks use of a library: `FB_init`, PROTECTED members, a block's `VAR` rows, its
+                        `VAR CONSTANT` rows (`constants`; the stub writes those a type of the block names, as
+                        an array bound) and members marked `hide`. A list's record has its `qualified_only` mark. An init argument that names something of the library becomes a
                         variable of the input's type (`stubLocals`), a method or function that lacks a
-                        parameter's type is dropped whole, and names stay as declared.
+                        parameter's type is dropped whole, and names stay as declared. When the compiler
+                        refuses the source, `missingNames`/`pruneRecords` leave out what uses a type it does
+                        not know and try again; a type or block the stub writes itself never counts as unknown
+                        (the compiler reports what follows a parse error as undefined), only a qualified
+                        spelling of it (`Lib.T_Own`) does.
     libraryProjectInfo  Decodes the `projectinfo` file XAE keeps beside an installed library (a string table
                         plus a node graph; the layout is in the file header) into title, placeholder,
                         company, version, namespace and description; null when any part is not understood
@@ -1438,7 +1486,8 @@ src/
                           external (.tmc) type members, chained library member walks
       sources.js          the push* candidate sources, ranking prefixes, snippets and keyword lists;
                           pushLibraryTypes offers the referenced libraries' types without their namespace
-      libraryKinds.js     how a library type is shown, and which names are internal (ranked last)
+      libraryKinds.js     how a library type is shown, which names are internal (ranked last), and which members a
+                          project may use (`projectMayUse`: PROTECTED in a derived block, never PRIVATE or INTERNAL)
     features/configReferences.js  Rename's non-code half: PLC symbol references inside visualizations, text lists and task configs
     builtins.js         Standard IEC/TwinCAT types, keywords, functions/FBs, implicit globals (TC_EVENTS)
     types.js            Type model, resolver, member lookup, assignability
@@ -1451,7 +1500,10 @@ src/
                         selections for block matching, suppression spans — see "Conditional pragmas"
     pragmaCatalog.json      GENERATED from Beckhoff Infosys by scripts/fetch-pragma-catalog.js
     pragmaCatalogExtra.json Hand-curated: real attribute names Infosys does not document
-    librarySignatures.js  Parses library-signatures.xml (function sigs, FB I/O, global constants)
+    librarySignatures.js  Parses library-signatures.xml (function sigs, FB I/O, global constants; a block's
+                          FB_init inputs, the inputs' defaults, an alias's base type (`aliases`) and a
+                          constant's value when TC Toolkit wrote them from a .library archive — absent =
+                          unknown)
     browserCache.js       Reads TwinCAT's per-library browsercache → the NAMES of a library's POUs, interfaces,
                           data types and variable lists, and of its blocks' methods and properties
 .claude/
@@ -1501,7 +1553,8 @@ resources/
   compiler/             The bundled STruC++ compiler (R3.3), WRITTEN by scripts/vendor-compiler.js —
                         never hand-edited: compiler.cjs (the fork's dist/strucpp-bundle.cjs, renamed so
                         no product name reaches the UI), libs/iec-standard-fb.stlib +
-                        iec-std-functions.stlib, the GPL-3.0 LICENSE/COPYING/COPYING.RUNTIME,
+                        iec-std-functions.stlib, libs/dialects/twincat3-standard.stlib (what the
+                        profile's `libraries` names), the GPL-3.0 LICENSE/COPYING/COPYING.RUNTIME,
                         third-party/ (chevrotain Apache-2.0, lodash-es MIT), SOURCE.md (repo, commit,
                         size + SHA-256 per file), include/*.hpp (the fork's src/runtime/include, R13:
                         what the g++ build compiles against; GPL-3.0-only WITH the runtime library
@@ -2144,24 +2197,68 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   the project dir and every workspace root (parsed with `parseLibrarySignaturesXml`, which now keeps
   every function output); the project's `.tmc`, read by `parseTmcDeclarations` — only **library-owned**
   `<DataType>`s (`Namespace="…"` or `TcBaseType="true"` on the name: the project's own types, which a
-  stale `.tmc` still lists, are skipped), interfaces (`TcPlcInterfaceType`) skipped, `<Comment>` cut
+  stale `.tmc` still lists, are skipped), `<Comment>` cut
   before anything is read; archive string-table names; `.plcproj` namespaces.
+- **Installed `.library` archives come first** (`core/libraryArchiveDecls.js`, `applyArchiveDeclarations`): for a
+  referenced library installed as a readable `.library`, the archive's own declarations replace those of the `.tmc`
+  and the dump for the same symbol. They add what the other two lack: a block's variables and constants
+  (`VAR CONSTANT`, also used for its array bounds), members with an access modifier, FB_init, interfaces, unions, actions.
+  `VAR_STAT` is not read. A reference that takes the newest version skips an archive older than an installed compiled
+  one; a reference means the libraries with its title before those that only share its namespace
+  (`referencedLibraries`). From the other sources come: every symbol the archive does not have; a list's constant
+  values and further variables (the `.tmc` has the effective value, of an expression or as the project sets it); an
+  enumeration with a value that is an expression; a symbol another library or the project gives. An `INTERNAL`
+  symbol is declared only when another declaration needs it. A block's own variables are not known names: the filter
+  knows them only in a project block that extends it. A global list whose name several libraries use (`GVL`) keeps the
+  variables of all of them and then has no `qualified_only` mark (`mergeLists`). An archive that cannot be read
+  leaves the other sources in use.
+- **Access modifiers** come from an archive and from a pack that writes them (0.11.0 on). The compiler takes these declarations for
+  part of the project and does not enforce INTERNAL, so an INTERNAL member is written PRIVATE (plain when an interface of the block
+  asks for it) and `reclassify` puts INTERNAL back into the message. An access error stays where the source states the access.
+- **Interfaces**: from an archive, or a `.tmc` type whose base is `PVOID` or another such type (an older `.tmc` marks
+  them `TcPlcInterfaceType`; those are skipped). A block names the interfaces its `<Implements>` or its archive gives,
+  and gets the members and accessors of theirs that its own entry lacks, since the compiler refuses a block without
+  them. An interface member with a subrange type is left out (it could only be written as another type).
+- **Names**: a field, variable or parameter named like a compiler keyword (`Protected`) does not parse: it is left out
+  (`REFUSED_NAMES`), and a function or block with such a parameter is not declared.
 - **Emitted**, one file per declaration (`lib-N.st`, before the units; a GVL gets `--global-list`):
   FUNCTION (inputs, further outputs, in-outs; the like-named output is the return type),
   FUNCTION_BLOCK (dump parameters, else the `.tmc`'s ItemType members; the `.tmc`'s other members as a
   `VAR` block — a derived block of the project may read an inherited variable — each only when its type
-  resolves without pulling in another declaration; `.tmc` methods with parameters, properties from
-  `__get`/`__set` accessors, actions — all bodiless; EXTENDS; inherited members not repeated), STRUCT (EXTENDS), enumeration (values and integer base from the `.tmc`; the dump's
-  self-typed var lists), alias (`<BaseType>`), VAR_GLOBAL [CONSTANT] lists (dump constants are
-  CONSTANT; numeric/boolean `.tmc` defaults only — never a string). **Selection**: the library symbols
+  resolves without pulling in another declaration; `.tmc` methods with parameters and results (`PointerTo="N"`:
+  N pointer levels, `ReferenceTo` outside them), properties from `__get`/`__set` accessors, actions — all bodiless; EXTENDS; inherited members not repeated, except
+  FB_init, which comes from an archive-written dump with those of its inputs whose types resolve), STRUCT (EXTENDS), enumeration (values and integer base from the `.tmc`; the dump's
+  self-typed var lists), alias (the `.tmc`'s `<BaseType>`, else an archive-written dump's `<TcToolkitBaseType>`), VAR_GLOBAL [CONSTANT] lists (dump constants are
+  CONSTANT). A list's variables, a struct's members and the inputs keep an initial value that is a plain
+  literal its type takes (`core/stLiterals.js`; never a string, never on a `REFERENCE TO`). `OTCID` (UDINT) and
+  `HRESULT` (DINT), which no source describes, are written once as an alias when a unit or a declaration names them.
+  The cached stub packs (`core/stubPackDecls.js`) come last: `applyPackDeclarations` adds what no other source has and
+  never replaces, as a pack may be of another version; an error about something a pack's symbol lacks is dropped.
+  Nor is an error reported that rests on what only a pack says (`packDoubt`: a method's parameters, a missing accessor,
+  a constant), or on an in-out, written plain, of which no source says whether it is `CONSTANT`, unless the project declares that
+  member, in-out or constant itself. The `.tmc` and the dump never say it: a function's or method's is then written
+  `VAR_IN_OUT CONSTANT`, which takes a variable too, except a function's POINTER or PVOID that no pack gave
+  (a pointer to another type stays an error, and C++ cannot pass one to a constant PVOID). A type two referenced packs give
+  differently is not declared (`joinTypes`). Where a plain name means one of the project's enumeration values, a library's
+  value or variable of that name goes, or needs its type's or list's name (`besideUserValues`).
+  Parameters are written in the library's order, as positional arguments go by it. A list whose name the project or
+  a type has is declared under a name of its own (`withOwnListNames`). **Selection**: the library symbols
   the units name (a GVL or enum also through a member), from the `.tmc` or a dump library the
   `.plcproj` references; then the types those need (from any dump library); then pruned to a closed
-  set. An array bound or string length that names a library integer CONSTANT whose value the `.tmc`
-  gives (`libraryConstants`: the dump marks it CONSTANT; plain, namespace- or list-qualified; not a name
+  set. An array bound, string length or subrange bound that names a library integer CONSTANT whose value the `.tmc`
+  or an archive-written dump gives (`libraryConstants`; a dump value or alias base type counts only where every dump library that has the name gives the same, a value only when a referenced library has the constant, `applyDumpFacts`: the dump marks it CONSTANT; plain, namespace- or list-qualified; not a name
   the project declares, not one two lists give different values) is written as that value
   (`ARRAY [0..cMax]` → `ARRAY [0..15]`). A type `readType` cannot read exactly (any other constant or an
-  expression as a bound, a foreign qualifier, a type the compiler lacks: LTIME, PVOID, XINT …) drops the
-  declaration (or just the method/property/field/global/variable), never guessed. **Never redeclared**: names in the bundled `.stlib`
+  expression as a bound, a foreign qualifier, a type the compiler lacks …) drops the
+  declaration (or just the method/property/field/global/variable), never guessed. A subrange with literal
+  bounds is written as it is, but as its base type where the compiler cannot parse one (an array's element, a
+  result, a property) or refuses a variable of the base type for it (under `POINTER TO` and `REFERENCE TO`, a
+  `VAR_IN_OUT`); a nesting it cannot parse anywhere (`POINTER TO POINTER TO ARRAY`) counts as unreadable.
+  A dump entry of a library the project does not reference never replaces or completes a function or block of the
+  `.tmc` or of another library.
+  **Never declared**: a function or block that two referenced libraries declare with different signatures
+  (`ambiguousNames`; the summary counts its uses like any undeclared library symbol; identical signatures,
+  several versions of one library, and global lists still merge). **Never redeclared**: names in the bundled `.stlib`
   manifests (TON, R_TRIG, CONCAT …), conversion names, the elementary types, and every top-level name the
   project declares (POUs, types, GVLs, globals — the user's own wins).
   A type a declaration needs resolves only to an elementary type, a manifest's `types` or
@@ -2173,13 +2270,49 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
   is unchanged and mapUnitPosition needs nothing new. The run gets copies of the units.
 - **Filter** (`createLibraryFilter`, errors only, counted as `filteredLibraryDiagnostics` and shown in
   the summary): `Undeclared variable/function 'X'`, `Undefined type 'X'`, `'X' is not a constant`
-  (array bound) — when X is a known library name the project does not declare; `'T' has no
+  (array bound) — when X is a known library name the project does not declare (not `Undeclared variable 'X'`
+  for a variable only a qualified-only library list of this run declares, `qualifiedOnlyVariables`: it stays,
+  and `reclassify` rewrites it to name the list); `'T' has no
   member/method 'X'` and `'X' is an internal variable of FUNCTION_BLOCK 'T'` (a library block's `VAR`
   read from outside: whether TwinCAT allows it is not decided here) only when T is a library FB/struct
   this run declared; `T has no input or output
   named X` only when T's parameters came from the `.tmc` alone; `'X' is not a variable of global
-  variable list 'G'` only for a generated G; a `… got X` cascade only with X's dropped undefined-type
-  error. The compiler's messages about the generated files are returned apart (`libraryMessages`) and
+  variable list 'G'` only for a generated G; `'T' has no FB_init method to take init arguments` / `has no
+  FB_init input 'X'` when T is a library block, or a project block that extends one with no FB_init of its own
+  on the way, and that library block's FB_init is not known, or X is an input of it that could not be declared
+  (`libraryFbInit`) — a wrong name on a known FB_init or on a project block's own, and a project's own block
+  without one, stay errors. `'T' has no member/method 'X'` is also dropped for a project block T when its library
+  base is not from an archive, when the archive's block has X but X could not be declared, and for an interface with
+  an undeclared base (`lacksMember`; `__SYSTEM.IQueryInterface` is known by its three members, `QUERY_INTERFACE`). "X does not implement/extend I" is dropped unless every library type X builds on
+  is from an archive (`openAncestry`); what a project block lacks of an interface, unless the interface is from one
+  (`olderInterface`: a `.tmc` may be older than the library). A FB_init is known (`knownFbInit`) only from archive-written dump entries of the
+  library the project references for the block: the `.tmc` block's namespace, or, for a block the `.tmc` does not
+  have, a single referenced library being the only one in the dump with that block name. Of several versions the
+  pinned one decides; without a pin all must give the same inputs; a `… got X` cascade, and init arguments of a type X, only with X's dropped
+  undefined-type error; `'X' is declared in lists A and B` when every list is a generated one (the compiler
+  ignores `qualified_only`, with a warning, so the mark is kept on the declaration but not written). Before that
+  can happen, a name several library lists share is written in one list only when exactly one of them is neither a
+  system library's (`<SystemLibrary>true</SystemLibrary>` on its `.plcproj` reference, `markListAccess`) nor one
+  listed in `QUALIFIED_ONLY_LISTS` (VisuElemMeter's `CommonConstants`, measured in XAE 3.1.4026.22; a list the
+  `.tmc` marks `qualified_only` does not take part, so its qualified uses stay checked): the others leave it out (`shadowedListMembers`), so a plain
+  `PI` is checked as Tc2_System's; in a file
+  whose block extends an ambiguous library block, an undeclared variable that block has. A **call** error
+  (`classifyCall`: argument count, parameter name, argument type, missing input) naming a library function is judged by the library's
+  signature (`libraryAllowsCall`). On a declared function only a missing input is dropped, when it has, or may have,
+  a default the declaration does not carry (an XAE dump never says). On a function of the compiler's with a library
+  function's name (a library's `ROUND(fIn, nDigits)`; the compiler's parameters come from the bundled manifests), the
+  error is dropped unless the message, or the call itself, shows that the library's signature forbids the call too:
+  - by the message: a parameter name the library function does not have either; more arguments than it has parameters,
+    or fewer than it has inputs known to have no default; an argument type that is wrong for the library's parameter
+    as well.
+  - by the call (`writtenCall` reads it, `forbidsCall` judges it): an input known to have no default left out, any
+    name the library function does not have, or a number of arguments out of its range. The call is read only when its
+    line leaves no doubt: whole on one line with no comment, string or pragma, the function's name once, no
+    parenthesis or bracket among the arguments, all of them named or none, and the diagnostic at the call or at the
+    parameter it names. Otherwise the error is dropped: a missed mistake, never a false one.
+
+  An input whose default is not known counts as one that may be left out, so with an XAE dump even a call with no
+  argument is dropped. The compiler's messages about the generated files are returned apart (`libraryMessages`) and
   noted, never placed on the user's code.
 - **No dump**: the `.tmc` types and the archive names still work; the summary says once per session
   'Run "TC Toolkit: Update Library Definitions" to check calls into libraries too.'
@@ -2188,7 +2321,12 @@ libraries. Decided by the user 2026-11-10: declarations plus a filter, **local-o
 - **Known limits**: a POU that names a type with no declaration (an interface, an opaque dump type) is
   not checked past that point by the compiler (its undefined-type error is filtered); archive names
   include member and local names, so an undeclared variable that happens to share a name with anything
-  in a referenced archive is filtered too.
+  in a referenced archive is filtered too. A call of a library function that has the name of one of the compiler's is
+  checked against the compiler's own signature, never the library's: `ROUND(fR)` for a library's
+  `ROUND(fIn, nDigits)` gives no error. The result of a library method or property is declared with its pointer levels, but
+  the compiler refuses to assign it when it points to an integer type or to another pointer (`pB := fb.M();` with
+  `METHOD M : POINTER TO BYTE`: "An integer is not an address; …"), for the project's own methods and properties too,
+  not for a FUNCTION; that error is shown, not filtered.
 
 **The editor header** (user decision 2026-11-16, the "native" look). One slim row (~36 px) in the theme's
 colours (`--vscode-sideBar-background`, `foreground`, `descriptionForeground`, `toolbar.hoverBackground`,
@@ -2308,13 +2446,38 @@ as declared, not upper-cased, so `test_compile_real.js` compares names case-inse
 `22c26b0`, `95fa9e7`, `58500a6` with `library-struct-forward.patch` (2026-12-12), `76bae40` (2026-12-20; S21+S22,
 the dialect feature registry and the TwinCAT backup profile), and `084b4177` (2026-12-21; multi-library `--compile-libs`
 and shared declarations, TwinCAT compatibility fixes; profile now lists all 54 TwinCAT feature ids including
-`default_var_external_access`; no patch), and `51b76e7` (2026-12-22; 16 commits after `084b4177`: qualified-only
+`default_var_external_access`; no patch), `51b76e7` (2026-12-22; 16 commits after `084b4177`: qualified-only
 enums/GVLs, enum bitwise ops and earlier-member values, derived-to-base STRUCT copies, interface FB initializers,
 `PROPERTY` returning `REFERENCE TO ARRAY`, call-result reference member access, `var_in_out_constant`,
 integer-into-`POINTER TO` and cross-enum assignment refusals, omitted named outputs, `;;` parse error and more;
-profile lists 55 TwinCAT feature ids including `var_in_out_constant`, while `qualified_only_attribute` stays off
-until the fork fixes method calls through a qualified-only GVL member (`GVL.f.M()` reports `Undeclared variable
-'GVL.f'`); no patch).
+profile listed 55 TwinCAT feature ids including `var_in_out_constant`, while `qualified_only_attribute` stayed off
+until the fork fixed method calls through a qualified-only GVL member (`GVL.f.M()` reported `Undeclared variable
+'GVL.f'`); no patch), and `39b9762` (2026-12-24; 63 commits after `51b76e7`, fork #575-#637, no patch: every TwinCAT
+difference from IEC now needs a feature switch, so the profile lists 84 ids - all of the fork's own TwinCAT profile
+except `qualified_only_attribute`, added right after it once the library declarations wrote the mark for the lists
+the `.tmc` marks (85 ids); `.stlib`
+format 4 for a STRUCT with BIT members; an integer stored into a pointer is a warning; an error in a block no PROGRAM
+uses is a warning (`unused_declarations`); a three-part type name is read, so a local stub's unknown namespace is
+reported as "No library has the namespace"), `a3c928f7` (2026-12-24; one commit after it, fork #638, no patch: 17 more
+TwinCAT switches, so the profile lists all 102 ids of the fork's own TwinCAT profile; `.stlib` format 5, C++ names a pack
+renamed; a UNION with a STRUCT of another library builds with packs compiled as a group; a library's own name qualifies its
+types; mixed signed and unsigned arithmetic follows TwinCAT's machine code), `a6a45a34` (2026-12-24;
+fork #639-#641, no patch: calls on the result of a block's own PROPERTY build in g++, a check with many libraries takes half
+the time again, and `method_under_property`, the profile's id 103, lets a METHOD hide an inherited PROPERTY), `d8cbb67c` (2026-12-25;
+fork #642-#652, no patch: ten more TwinCAT switches, 113 ids; messages name a symbol as the code writes it; a program is
+refused when a pack was compiled with a declaration that another pack has otherwise now), `18a92fc5` (2026-12-25; fork
+#653-#655, no patch: four more TwinCAT switches, 117 ids; what a library declares INTERNAL is refused in a test run, once the
+pack is compiled with that version, whose manifest records `internal`), `d9858c3b` (2026-12-25; fork #656-#658, no patch:
+two more TwinCAT switches, 119 ids; `ANY_TO_<type>` conversions and arrays without elements are accepted, a constant index
+outside an ARRAY's bounds is an error, and `__DELETE(THIS)` builds in g++), `dda69343` (2026-12-26; fork #659-#669, no
+patch: one more TwinCAT switch, 120 ids; `__DELETE` runs the `FB_exit` of the block that was created, whatever
+compiled its library, and a bare name means the open declaration, not another library's INTERNAL one), `19731d97` (2026-12-26; fork
+#670-#672, no patch, 120 ids: a library's block may provide an INTERFACE's member as INTERNAL, with a warning, and a
+redeclared member's access specifier is compared without OVERRIDE too), `396844c8` (2026-12-26; fork #673-#675, no
+patch, 120 ids: an ABSTRACT block that passes an interface's ABSTRACT member on builds in g++, and one error at the
+block names the library that is not loaded, in place of errors about its members), and `762ca6e9` (2026-12-26; fork
+#676-#686, no patch, 120 ids: the profile's new `libraries` key loads `twincat3-standard`, TwinCAT's standard blocks and
+string functions, from `libs/dialects/`; the memory functions are the library `twincat3-memory` inside the bundle).
 
 ### C++ generation and the g++ build (roadmap R13)
 
@@ -2344,7 +2507,8 @@ library: `blocks` (function blocks/functions: empty bodies), `types`, `globalLis
 interface; a constant whose value the sources do not give is 0), `substitutes` (a qualified name the
 compiler provides itself, `Tc2_Standard.TON` → the compiler's TON) and `undeclared` (the uses the check's
 library filter hid: no usable declaration). Sources: `prepareLibraryCheck`'s `declaredSymbols`,
-`compilerSubstitutes` and `undeclaredUses(CheckResult.filteredLibrary)`. `undeclaredUses` names a member
+`compilerSubstitutes` and `undeclaredUses(CheckResult.filteredLibrary)`. `undeclaredUses` attributes only errors the
+filter drops (it runs the filter over what it is given). It names a member
 through its owner (`FB_X.nVar`) and attributes it to the owner's library; a member the compiler reports
 with no owner (a derived block reading an inherited variable: "Undeclared variable 'NVAR'") is looked up
 among the library function blocks and lists — named through an owner only when exactly one (declared
@@ -3497,7 +3661,7 @@ namespace a `.plcproj` never references follow two rules kept in step by Compile
   top-level DataType name and every `Namespace` attribute; an unnamespaced project-own type
   contributes only its type name, while namespaced and `TcBaseType="true"` blocks contribute their
   members too), the `Tc3_GlobalTypes_*` titles (`_Global` → `GLOBAL`, `_X` → `X`), the cached stub
-  packs (names and namespaces only, never downloaded during a check) and the installed stores (an
+  packs (never downloaded during a check) and the installed stores (an
   async pre-gather in `compileProject` and the command; `libraryDecls.js` stays synchronous).
 - **Never flag what cannot be resolved.** A qualified name whose tail is still unknown is
   **Information** with a remedy, not an error. `tcToolkit.compiler.strictLibraryTypes` (default off)

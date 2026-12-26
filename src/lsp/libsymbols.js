@@ -48,6 +48,7 @@ const {
     readBrowserCacheDoc
 } = require('./parseCache');
 const { readLibraryReferences, collectPlcProjFiles } = require('./plcprojRefs');
+const { copyModifiers } = require('../core/accessModifiers');
 const { addKnownLibraryNamespace, clearKnownLibraryNamespaces, globalTypesNamespace } = require('./libraries');
 const log = require('./log');
 const { createArchiveStore } = require('./archiveStore');
@@ -1218,7 +1219,7 @@ const TMC_METHOD = /<Method>\s*<Name[^>]*>([^<]+)<\/Name>([\s\S]*?)<\/Method>/g;
 const TMC_PARAM = /<Parameter>\s*<Name[^>]*>([^<]+)<\/Name>\s*<Type([^>]*)>([^<]*)<\/Type>((?:\s*<ArrayInfo>[\s\S]*?<\/ArrayInfo>)*)([\s\S]*?)<\/Parameter>/g;
 
 /** A method's return type. Absent on a method that returns nothing. */
-const TMC_RETURN_TYPE = /<ReturnType[^>]*>([^<]*)<\/ReturnType>/;
+const TMC_RETURN_TYPE = /<ReturnType([^>]*)>([^<]*)<\/ReturnType>/;
 
 /** `<ExtendsType>FB_JsonDomParserBase</ExtendsType>` — the base a type inherits its members from. */
 const TMC_EXTENDS = /<ExtendsType>([^<]+)<\/ExtendsType>/;
@@ -1228,7 +1229,8 @@ const ITEM_TYPE_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_
 
 /**
  * Rebuilds a member's Structured Text declaration type from its `.tmc` shape.
- * `PointerTo="1"` / `ReferenceTo="true"` become the ST wrappers; `<ArrayInfo>` becomes `ARRAY [..] OF`.
+ * `PointerTo="N"` (N levels) / `ReferenceTo="true"` (outside them) become the ST wrappers; `<ArrayInfo>`
+ * becomes `ARRAY [..] OF`.
  * The type name is kept *bare* (unqualified): parseTypeString resolves a bare name against the index,
  * which is where the library node for it lives.
  * @param {string} attrs Raw attribute text of the member's `<Type>` tag.
@@ -1239,8 +1241,11 @@ const ITEM_TYPE_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_
 function tmcMemberType(attrs, typeText, arrayInfo) {
     let t = String(typeText || '').trim();
     if (!t) return '';
-    if (/\bPointerTo\s*=\s*"(?:1|true)"/i.test(attrs)) t = 'POINTER TO ' + t;
-    else if (/\bReferenceTo\s*=\s*"(?:1|true)"/i.test(attrs)) t = 'REFERENCE TO ' + t;
+    const pointer = /\bPointerTo\s*=\s*"(\d+|true)"/i.exec(attrs);
+    // More than a few levels is no real type: a damaged file must not make a text of any size
+    const levels = pointer ? (/^true$/i.test(pointer[1]) ? 1 : Math.min(parseInt(pointer[1], 10), 8)) : 0;
+    t = 'POINTER TO '.repeat(levels) + t;
+    if (/\bReferenceTo\s*=\s*"(?:1|true)"/i.test(attrs)) t = 'REFERENCE TO ' + t;
 
     if (arrayInfo) {
         const dims = [];
@@ -1298,7 +1303,7 @@ function parseTmcMethods(block) {
         const ret = TMC_RETURN_TYPE.exec(body);
         methods.push({
             name: methodName,
-            returnType: ret ? ret[1].trim() : '',
+            returnType: ret ? tmcMemberType(ret[1], ret[2], '') : '',
             params
         });
     }
@@ -2281,10 +2286,10 @@ function makeLibraryNode(name, info) {
         // Shaped like the parser's method nodes — `variables` are the parameters — so lookupMember
         // and the member-completion path read them without knowing where they came from.
         methods: structured && info.methods
-            ? info.methods.map(m => ({ name: m.name, returnType: m.returnType, variables: m.params }))
+            ? info.methods.map(m => ({ name: m.name, returnType: m.returnType, variables: m.params, ...copyModifiers(m) }))
             : [],
         // Names only, with no type: the type of an unknown property stays unknown.
-        properties: structured && info.properties ? info.properties.map(p => ({ name: p.name, type: '' })) : [],
+        properties: structured && info.properties ? info.properties.map(p => ({ name: p.name, type: '', ...copyModifiers(p) })) : [],
         actions: []
     };
 }

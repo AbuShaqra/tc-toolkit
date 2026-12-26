@@ -54,6 +54,8 @@ eq(lib.name, 'Tc_Test', 'library name');
 eq(lib.version, '1.2.3.4', 'library version');
 eq(lib.distributor, 'Acme GmbH', 'library distributor');
 
+eq(lib.defaultsKnown, false, 'an XAE dump does not say which inputs have a default');
+eq(lib.functions[0].inputs[0].default, undefined, 'an input without a <Default> says nothing of one');
 eq(lib.functions.length, 1, 'one function');
 const fn = lib.functions[0];
 eq(fn.name, 'CONCAT', 'function name');

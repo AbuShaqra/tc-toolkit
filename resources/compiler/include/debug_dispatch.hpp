@@ -798,8 +798,10 @@ inline uint8_t handle_set(uint8_t arr, uint16_t elem, bool forcing,
     if (forcing) {
         const uint8_t bad = validate_payload(e.tag, bytes, len);
         if (bad != STATUS_OK) return bad;
-        const uint8_t flags =
-            read_array_kind(arr) == DEBUG_ARRAY_GLOBAL ? force::FLAG_GLOBAL : 0;
+        // A VAR_STAT lies outside every program instance, as a global does
+        const bool shared = read_array_kind(arr) == DEBUG_ARRAY_GLOBAL ||
+                            (e.flags & LEAF_FLAG_STATIC) != 0;
+        const uint8_t flags = shared ? force::FLAG_GLOBAL : 0;
         if (e.tag == TAG_BIT) {
             return force_bit(e.ptr, leaf_bit(e.flags), bytes, flags, leaf_lock(arr, elem));
         }
@@ -846,9 +848,7 @@ inline uint8_t handle_write(uint8_t arr, uint16_t elem,
                             const uint8_t* bytes, uint16_t len) noexcept {
     Entry e = read_entry(arr, elem);
     if (!e.ptr || e.tag >= TAG__COUNT) return STATUS_OUT_OF_BOUNDS;
-    // Same gate as handle_set. This is also the path the retain restore walk
-    // uses, so a CONSTANT can never be clobbered by a stale retained value
-    // either — constants come from the declaration, never from storage.
+    // Same gate as handle_set: a constant comes from its declaration.
     if (e.flags & LEAF_FLAG_READONLY) return STATUS_READ_ONLY;
     const uint8_t bad = validate_payload(e.tag, bytes, len);
     if (bad != STATUS_OK) return bad;

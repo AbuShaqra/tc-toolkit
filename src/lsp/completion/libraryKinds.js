@@ -7,6 +7,8 @@
 
 'use strict';
 
+const { modifierText } = require('../../core/accessModifiers');
+
 /** LSP CompletionItemKind per `.tmc` type kind (Class / Struct / Enum / Interface). */
 const LIB_KIND_ITEM = {
     fb: { kind: 7, label: 'Function Block' },
@@ -33,4 +35,22 @@ const ARCHIVE_NOISE = new Set(['author', 'company', 'copyright', 'defaultnamespa
     'function', 'function_block', 'method', 'property', 'interface', 'program', 'extends', 'implements', 'abstract', 'final', 'public', 'private',
     'protected', 'internal', 'array', 'of', 'pointer', 'reference', 'to']);
 
-module.exports = { LIB_KIND_ITEM, LIB_INTERNAL_NAME, ARCHIVE_NOISE };
+/**
+ * Whether a project may name a library's method or property. One of which no source says the access is offered.
+ * @param {any} m
+ * @param {boolean} derived In a block that extends the member's own.
+ */
+function projectMayUse(m, derived) {
+    const open = (/** @type {string|undefined} */ access) => access !== 'PRIVATE' && access !== 'INTERNAL' && (access !== 'PROTECTED' || derived);
+    return open(m.access) && (open(m.getAccess) || open(m.setAccess));
+}
+
+/** What a completion's detail adds for a member's modifiers. @param {any} m */
+function modifierNote(m) {
+    const text = modifierText(m);
+    return text ? ` · ${text}` : '';
+}
+
+module.exports = {
+    projectMayUse,
+    modifierNote, LIB_KIND_ITEM, LIB_INTERNAL_NAME, ARCHIVE_NOISE };

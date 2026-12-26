@@ -124,6 +124,102 @@
         "category": "Numerical"
       },
       {
+        "name": "BCD_TO_UDINT",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_BIT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BCD_TO_UINT",
+        "returnType": "UINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_BIT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BCD_TO_ULINT",
+        "returnType": "ULINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_BIT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BCD_TO_USINT",
+        "returnType": "USINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_BIT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BYTE_BCD_TO_UDINT",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "BYTE",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BYTE_BCD_TO_UINT",
+        "returnType": "UINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "BYTE",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BYTE_BCD_TO_ULINT",
+        "returnType": "ULINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "BYTE",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "BYTE_BCD_TO_USINT",
+        "returnType": "USINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "BYTE",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
         "name": "CONCAT",
         "returnType": "ANY_STRING",
         "parameters": [
@@ -201,6 +297,54 @@
         "category": "Arithmetic"
       },
       {
+        "name": "DWORD_BCD_TO_UDINT",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "DWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "DWORD_BCD_TO_UINT",
+        "returnType": "UINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "DWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "DWORD_BCD_TO_ULINT",
+        "returnType": "ULINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "DWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "DWORD_BCD_TO_USINT",
+        "returnType": "USINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "DWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
         "name": "EQ",
         "returnType": "BOOL",
         "parameters": [
@@ -267,6 +411,30 @@
         "category": "CharacterString"
       },
       {
+        "name": "FROM_BIG_ENDIAN",
+        "returnType": "ANY",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "FROM_LITTLE_ENDIAN",
+        "returnType": "ANY",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
         "name": "GE",
         "returnType": "BOOL",
         "parameters": [
@@ -327,6 +495,30 @@
           }
         ],
         "category": "CharacterString"
+      },
+      {
+        "name": "IS_VALID",
+        "returnType": "BOOL",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_REAL",
+            "direction": "input"
+          }
+        ],
+        "category": "Comparison"
+      },
+      {
+        "name": "IS_VALID_BCD",
+        "returnType": "BOOL",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_BIT",
+            "direction": "input"
+          }
+        ],
+        "category": "Comparison"
       },
       {
         "name": "LE",
@@ -467,6 +659,54 @@
         "category": "Time"
       },
       {
+        "name": "LWORD_BCD_TO_UDINT",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "LWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "LWORD_BCD_TO_UINT",
+        "returnType": "UINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "LWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "LWORD_BCD_TO_ULINT",
+        "returnType": "ULINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "LWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "LWORD_BCD_TO_USINT",
+        "returnType": "USINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "LWORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
         "name": "MAX",
         "returnType": "ANY_ELEMENTARY",
         "parameters": [
@@ -485,94 +725,6 @@
           "minArgs": 2
         },
         "category": "Selection"
-      },
-      {
-        "name": "MEMCMP",
-        "returnType": "DINT",
-        "parameters": [
-          {
-            "name": "PBUF1",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "PBUF2",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "N",
-            "type": "ANY_INT",
-            "direction": "input"
-          }
-        ],
-        "category": "System"
-      },
-      {
-        "name": "MEMCPY",
-        "returnType": "ULINT",
-        "parameters": [
-          {
-            "name": "DEST",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "SRC",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "N",
-            "type": "ANY_INT",
-            "direction": "input"
-          }
-        ],
-        "category": "System"
-      },
-      {
-        "name": "MEMMOVE",
-        "returnType": "UDINT",
-        "parameters": [
-          {
-            "name": "DESTADDR",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "SRCADDR",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "N",
-            "type": "ANY_INT",
-            "direction": "input"
-          }
-        ],
-        "category": "System"
-      },
-      {
-        "name": "MEMSET",
-        "returnType": "UDINT",
-        "parameters": [
-          {
-            "name": "DESTADDR",
-            "type": "ANY",
-            "direction": "input"
-          },
-          {
-            "name": "FILLBYTE",
-            "type": "ANY_INT",
-            "direction": "input"
-          },
-          {
-            "name": "N",
-            "type": "ANY_INT",
-            "direction": "input"
-          }
-        ],
-        "category": "System"
       },
       {
         "name": "MID",
@@ -705,9 +857,6 @@
             "direction": "input"
           }
         ],
-        "variadic": {
-          "minArgs": 2
-        },
         "category": "Comparison"
       },
       {
@@ -1032,6 +1181,66 @@
         "category": "Time"
       },
       {
+        "name": "TO_BCD_BYTE",
+        "returnType": "BYTE",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "TO_BCD_DWORD",
+        "returnType": "DWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "TO_BCD_LWORD",
+        "returnType": "LWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "TO_BCD_WORD",
+        "returnType": "WORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY_INT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "TO_BIG_ENDIAN",
+        "returnType": "ANY",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
         "name": "TO_BOOL",
         "returnType": "BOOL",
         "parameters": [
@@ -1178,6 +1387,18 @@
       {
         "name": "TO_LINT",
         "returnType": "LINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ANY",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "TO_LITTLE_ENDIAN",
+        "returnType": "ANY",
         "parameters": [
           {
             "name": "IN",
@@ -1404,6 +1625,150 @@
         "category": "Numerical"
       },
       {
+        "name": "UDINT_TO_BCD_BYTE",
+        "returnType": "BYTE",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UDINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UDINT_TO_BCD_DWORD",
+        "returnType": "DWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UDINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UDINT_TO_BCD_LWORD",
+        "returnType": "LWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UDINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UDINT_TO_BCD_WORD",
+        "returnType": "WORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UDINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UINT_TO_BCD_BYTE",
+        "returnType": "BYTE",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UINT_TO_BCD_DWORD",
+        "returnType": "DWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UINT_TO_BCD_LWORD",
+        "returnType": "LWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "UINT_TO_BCD_WORD",
+        "returnType": "WORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "UINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "ULINT_TO_BCD_BYTE",
+        "returnType": "BYTE",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ULINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "ULINT_TO_BCD_DWORD",
+        "returnType": "DWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ULINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "ULINT_TO_BCD_LWORD",
+        "returnType": "LWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ULINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "ULINT_TO_BCD_WORD",
+        "returnType": "WORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "ULINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
         "name": "UPPER_BOUND",
         "returnType": "DINT",
         "parameters": [
@@ -1419,6 +1784,102 @@
           }
         ],
         "category": "System"
+      },
+      {
+        "name": "USINT_TO_BCD_BYTE",
+        "returnType": "BYTE",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "USINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "USINT_TO_BCD_DWORD",
+        "returnType": "DWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "USINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "USINT_TO_BCD_LWORD",
+        "returnType": "LWORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "USINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "USINT_TO_BCD_WORD",
+        "returnType": "WORD",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "USINT",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "WORD_BCD_TO_UDINT",
+        "returnType": "UDINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "WORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "WORD_BCD_TO_UINT",
+        "returnType": "UINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "WORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "WORD_BCD_TO_ULINT",
+        "returnType": "ULINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "WORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
+      },
+      {
+        "name": "WORD_BCD_TO_USINT",
+        "returnType": "USINT",
+        "parameters": [
+          {
+            "name": "IN",
+            "type": "WORD",
+            "direction": "input"
+          }
+        ],
+        "category": "TypeConversion"
       },
       {
         "name": "XOR",

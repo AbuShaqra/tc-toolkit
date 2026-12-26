@@ -93,19 +93,34 @@ inline IEC_TIME DIV_TIME(IEC_TIME t, S scalar) noexcept {
 template<typename L_, std::enable_if_t<std::is_same<L_, int64_t>::value, int> = 0>
 inline IEC_LTIME ABS_TIME(const IECVar<L_>& t) noexcept {
     const LTIME_t ns = iec_unwrap(t);
-    return IEC_LTIME(ns >= 0 ? ns : -ns);
+    return IEC_LTIME(ns >= 0 ? ns : iec_neg<LTIME_t>(ns));
 }
 template<typename L_, std::enable_if_t<std::is_same<L_, int64_t>::value, int> = 0>
-inline IEC_LTIME ADD_LTIME(const IECVar<L_>& a, const IECVar<L_>& b) noexcept { return IEC_LTIME(iec_unwrap(a) + iec_unwrap(b)); }
+inline IEC_LTIME ADD_LTIME(const IECVar<L_>& a, const IECVar<L_>& b) noexcept { return IEC_LTIME(iec_add<LTIME_t>(iec_unwrap(a), iec_unwrap(b))); }
 template<typename L_, std::enable_if_t<std::is_same<L_, int64_t>::value, int> = 0>
-inline IEC_LTIME SUB_LTIME(const IECVar<L_>& a, const IECVar<L_>& b) noexcept { return IEC_LTIME(iec_unwrap(a) - iec_unwrap(b)); }
+inline IEC_LTIME SUB_LTIME(const IECVar<L_>& a, const IECVar<L_>& b) noexcept { return IEC_LTIME(iec_sub<LTIME_t>(iec_unwrap(a), iec_unwrap(b))); }
+namespace detail {
+template<typename N, std::enable_if_t<std::is_floating_point<N>::value, int> = 0>
+inline LTIME_t ltime_mul(LTIME_t t, N n) noexcept { return iec_count(static_cast<double>(t) * static_cast<double>(n)); }
+template<typename N, std::enable_if_t<!std::is_floating_point<N>::value, int> = 0>
+inline LTIME_t ltime_mul(LTIME_t t, N n) noexcept { return iec_mul<LTIME_t>(t, static_cast<LTIME_t>(n)); }
+template<typename N, std::enable_if_t<std::is_floating_point<N>::value, int> = 0>
+inline LTIME_t ltime_div(LTIME_t t, N n) noexcept { return iec_count(static_cast<double>(t) / static_cast<double>(n)); }
+template<typename N, std::enable_if_t<!std::is_floating_point<N>::value, int> = 0>
+inline LTIME_t ltime_div(LTIME_t t, N n) noexcept {
+    return ::strucpp::iec_mod_minus_one(n) ? iec_neg<LTIME_t>(t) : static_cast<LTIME_t>(t / n);
+}
+}  // namespace detail
+
 template<typename S, typename L_, std::enable_if_t<std::is_same<L_, int64_t>::value, int> = 0>
 inline IEC_LTIME MUL_LTIME(const IECVar<L_>& t, S scalar) noexcept {
-    return IEC_LTIME(static_cast<LTIME_t>(iec_unwrap(t) * iec_unwrap(scalar)));
+    return IEC_LTIME(detail::ltime_mul(iec_unwrap(t), iec_unwrap(scalar)));
 }
+/** 0 when the divisor is 0: generated code divides through iec_div, which faults. */
 template<typename S, typename L_, std::enable_if_t<std::is_same<L_, int64_t>::value, int> = 0>
 inline IEC_LTIME DIV_LTIME(const IECVar<L_>& t, S scalar) noexcept {
-    return IEC_LTIME(static_cast<LTIME_t>(iec_unwrap(t) / iec_unwrap(scalar)));
+    const auto n = iec_unwrap(scalar);
+    return IEC_LTIME(n == 0 ? 0 : detail::ltime_div(iec_unwrap(t), n));
 }
 
 // DIVTIME(a, b) returns the integer count of `b`-durations that fit in `a`

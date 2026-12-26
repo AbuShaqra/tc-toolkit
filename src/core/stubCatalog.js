@@ -21,11 +21,21 @@
 'use strict';
 
 const fs = require('fs');
+const { agreedVersions } = require('./stubPacks');
+const { modifiersOf, copyModifiers } = require('./accessModifiers');
 
 const DIRECTION_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
+/** The names of the types, blocks and interfaces a manifest declares itself, upper-cased. */
+function declaredTypeNames(manifest) {
+    const lists = ['types', 'functionBlocks', 'interfaces'].map((k) => (Array.isArray(manifest[k]) ? manifest[k] : []));
+    return new Set(lists.flat().map((t) => String((t && t.name) || '').toUpperCase()));
+}
+
 /**
- * Upper-cased identifier → its first spelling in the pack's sources.
+ * Upper-cased identifier → its first spelling in the pack's sources. A type two libraries of one compile both
+ * have is named `T_X__LIBRARY` by the compiler: it is spelled `T_X`, when the suffix is the pack's own name or
+ * a dependency's and the pack has no type of that whole name.
  * @param {any} stlib
  * @returns {(name: string) => string}
  */
@@ -44,14 +54,30 @@ function spellingOf(stlib) {
         const key = String(t.name).toUpperCase();
         if (key.startsWith('__INLINE') && t.kind === 'alias' && t.baseType) map.set(key, map.get(String(t.baseType).toUpperCase()) || String(t.baseType));
     }
-    return (name) => map.get(String(name).toUpperCase()) || String(name);
+    const manifest = stlib.manifest || {};
+    const declared = declaredTypeNames(manifest);
+    const suffixes = [manifest.name, ...(Array.isArray(stlib.dependencies) ? stlib.dependencies : []).map((d) => d && d.name)]
+        .filter(Boolean).map((n) => `__${String(n).replace(/\W/g, '_').toUpperCase()}`);
+    return (name) => {
+        const key = String(name).toUpperCase();
+        const suffix = map.has(key) || declared.has(key) ? undefined : suffixes.find((s) => key.length > s.length && key.endsWith(s));
+        const plain = suffix ? String(name).slice(0, -suffix.length) : String(name);
+        return map.get(plain.toUpperCase()) || plain;
+    };
+}
+
+const LEVELS = { pointer_to: 'POINTER TO ', reference_to: 'REFERENCE TO ' };
+
+/** The `POINTER TO` / `REFERENCE TO` levels of a manifest row, outermost first. */
+function levelsText(chain) {
+    return (Array.isArray(chain) ? chain : []).map((level) => LEVELS[level] || '').join('');
 }
 
 /** The text of an array row, which the manifest spells with a name of the compiler's own; '' for any other row. */
 function arrayText(v, spell) {
     if (!/^__INLINE_ARRAY/i.test(String(v.type || '')) || !v.elementTypeName || !Array.isArray(v.arrayDimensions)) return '';
     const bounds = v.arrayDimensions.map((d) => `${d.start}..${d.end}`).join(', ');
-    return `ARRAY [${bounds}] OF ${typeText(v.elementMaxLength ? { type: v.elementTypeName, maxLength: v.elementMaxLength } : v.elementTypeName, spell)}`;
+    return `ARRAY [${bounds}] OF ${levelsText(v.elementReferenceChain)}${typeText(v.elementMaxLength ? { type: v.elementTypeName, maxLength: v.elementMaxLength } : v.elementTypeName, spell)}`;
 }
 
 /**
@@ -70,7 +96,8 @@ function typeText(t, spell) {
 /** @param {any} v @param {(name: string) => string} spell @param {string} [scope] */
 function variable(v, spell, scope) {
     const type = arrayText(v, spell) || typeText(v.maxLength ? v : v.type, spell);
-    const ref = v.referenceKind === 'reference_to' ? 'REFERENCE TO ' : v.referenceKind === 'pointer_to' ? 'POINTER TO ' : '';
+    // One level is in `referenceKind` alone; more are listed in `referenceChain`.
+    const ref = levelsText(Array.isArray(v.referenceChain) && v.referenceChain.length > 0 ? v.referenceChain : [v.referenceKind]);
     return { name: spell(v.name), type: ref + type, ...(scope ? { scope } : {}) };
 }
 
@@ -80,7 +107,8 @@ function method(m, spell) {
     return {
         name: spell(m.name),
         params: (m.parameters || []).map((p) => variable(p, spell, DIRECTION_SCOPE[p.direction] || 'VAR_INPUT')),
-        ...(ret ? { returnType: typeText(ret, spell) } : {})
+        ...(ret ? { returnType: typeText(ret, spell) } : {}),
+        ...modifiersOf(m)
     };
 }
 
@@ -97,13 +125,14 @@ function stlibTypes(stlib) {
         types.push({
             name: spell(fb.name),
             kind: 'fb',
+            ...modifiersOf({ isAbstract: fb.isAbstract, isFinal: fb.isFinal }),
             members: [
                 ...(fb.inputs || []).map((v) => variable(v, spell, 'VAR_INPUT')),
                 ...(fb.outputs || []).map((v) => variable(v, spell, 'VAR_OUTPUT')),
                 ...(fb.inouts || []).map((v) => variable(v, spell, 'VAR_IN_OUT'))
             ],
             methods: (fb.methods || []).map((m) => method(m, spell)),
-            properties: (fb.properties || []).map((p) => ({ name: spell(p.name) })),
+            properties: (fb.properties || []).map((p) => ({ name: spell(p.name), ...modifiersOf(p) })),
             ...(typeof fb.extends === 'string' && fb.extends ? { extendsType: spell(fb.extends.split('.').pop()) } : {})
         });
     }
@@ -171,7 +200,20 @@ function fillType(local, stub, exported) {
             return { ...m, params: known.params, returnType: m.returnType || known.returnType, stub: true };
         });
     }
-    return filled ? { ...out, kind: stub.kind, stub: 'part' } : local;
+    // No other source of the catalog says a member's access; it makes no row a stub's.
+    let marks = false;
+    for (const list of ['methods', 'properties']) {
+        const marked = new Map((stub[list] || []).map((m) => [m.name.toUpperCase(), copyModifiers(m)]));
+        if (!(out[list] || []).some((m) => Object.keys(copyModifiers(m)).length === 0 && Object.keys(marked.get(String(m.name).toUpperCase()) || {}).length > 0)) continue;
+        out[list] = out[list].map((m) => ({ ...(marked.get(String(m.name).toUpperCase()) || {}), ...m }));
+        marks = true;
+    }
+    if (stub.abstract || stub.final) {
+        Object.assign(out, copyModifiers(stub));
+        marks = true;
+    }
+    if (filled) return { ...out, kind: stub.kind, stub: 'part' };
+    return marks ? out : local;
 }
 
 /**
@@ -179,7 +221,7 @@ function fillType(local, stub, exported) {
  * @param {Array<any>} local
  * @param {Array<any>} stubs
  * @param {boolean} exported Whether XAE exported the library: its list of types is then complete.
- * @returns {{types: Array<any>, filled: number}} `filled` counts the types added or completed.
+ * @returns {{types: Array<any>, filled: number}} `filled` counts the types added or completed; one that only got its modifiers is a new object and not counted.
  */
 function fillTypes(local, stubs, exported) {
     const byName = new Map(stubs.map((t) => [t.name.toUpperCase(), t]));
@@ -189,7 +231,7 @@ function fillTypes(local, stubs, exported) {
         const stub = byName.get(key);
         byName.delete(key);
         const result = stub ? fillType(type, stub, exported) : type;
-        if (result !== type) filled++;
+        if (result.stub && result !== type) filled++;
         return result;
     });
     for (const stub of exported ? [] : byName.values()) {
@@ -237,7 +279,8 @@ function withStubTypes(catalog, files, versions = new Map()) {
             const stub = { packVersion: pack.version, libraryVersion: (ownName && versions.get(key)) || '' };
             if (local.length === 0) return { ...entry, types: pack.types, stub: { ...stub, partial: false } };
             const { types, filled } = fillTypes(local, pack.types, exported);
-            return filled > 0 ? { ...entry, types, stub: { ...stub, partial: true } } : entry;
+            if (filled > 0) return { ...entry, types, stub: { ...stub, partial: true } };
+            return types.some((t, i) => t !== local[i]) ? { ...entry, types } : entry; // modifiers only
         }
         return entry;
     });
@@ -259,4 +302,13 @@ function catalogLibraryNames(catalog) {
     return names;
 }
 
-module.exports = { stlibTypes, fillTypes, withStubTypes, catalogLibraryNames };
+/**
+ * The version of each library a catalog's projects use, by the library's own name, where they agree.
+ * @param {Array<Object>} catalog
+ * @returns {Map<string, string>} Upper-cased title → version.
+ */
+function catalogLibraryVersions(catalog) {
+    return agreedVersions(catalog.map((entry) => [entry.title, String(entry.version || '')]));
+}
+
+module.exports = { stlibTypes, fillTypes, withStubTypes, catalogLibraryNames, catalogLibraryVersions };

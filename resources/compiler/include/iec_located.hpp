@@ -129,6 +129,30 @@ static_assert(alignof(LocatedVar) == 8, "LocatedVar should be 8-byte aligned on 
 #endif
 
 // =============================================================================
+// Storage of a Located Variable
+// =============================================================================
+
+namespace detail {
+template<typename V>
+inline auto located_storage_of(V& v, int) noexcept -> decltype(static_cast<void*>(v.raw_ptr())) {
+    return v.raw_ptr();
+}
+template<typename V>
+inline void* located_storage_of(V& v, long) noexcept {
+    return &v;
+}
+}  // namespace detail
+
+/**
+ * Where a variable of a declared type keeps its raw value: an alias's or a
+ * subrange's wrapper gives it, an enumeration's has the layout of its value.
+ */
+template<typename V>
+inline void* located_storage(V& v) noexcept {
+    return detail::located_storage_of(v, 0);
+}
+
+// =============================================================================
 // Helper Functions for Address Parsing
 // =============================================================================
 

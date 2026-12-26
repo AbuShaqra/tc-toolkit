@@ -93,12 +93,40 @@ struct ArrayBounds {
 template<typename T, typename Bounds>
 class IEC_ARRAY_1D;
 
+template<typename T> class ArrayView1D;
+template<typename T> class ArrayView2D;
+template<typename T> class ArrayView3D;
+
 /** True when an Array1D's element is another Array1D (a 4+-dimensional level). */
 template<typename T>
 struct iec_is_nested_array : std::false_type {};
 
 template<typename T, typename Bounds>
 struct iec_is_nested_array<IEC_ARRAY_1D<T, Bounds>> : std::true_type {};
+
+namespace detail {
+/**
+ * The elements of an array without any: no byte, as a STRUCT member too, where
+ * an empty std::array takes one. A zero-length array is a GNU extension.
+ */
+template<typename T>
+struct iec_no_elements {
+    __extension__ T data_[0];
+    T* data() noexcept { return data_; }
+    const T* data() const noexcept { return data_; }
+    T* begin() noexcept { return data_; }
+    const T* begin() const noexcept { return data_; }
+    T* end() noexcept { return data_; }
+    const T* end() const noexcept { return data_; }
+    constexpr T& operator[](size_t i) noexcept { return data_[i]; }
+    constexpr const T& operator[](size_t i) const noexcept { return data_[i]; }
+    void fill(const T&) noexcept {}
+};
+template<typename T, size_t N>
+struct iec_array_storage { using type = std::array<T, N>; };
+template<typename T>
+struct iec_array_storage<T, 0> { using type = iec_no_elements<T>; };
+}  // namespace detail
 
 /** True when an initializer item assigns directly to T (also through a fill or head wrapper). */
 template<typename T, typename U>
@@ -137,7 +165,7 @@ public:
 
 private:
     template<typename, typename> friend class IEC_ARRAY_1D;
-    std::array<T, size> data_;
+    typename detail::iec_array_storage<T, size>::type data_;
 
     template<typename U>
     void fill_flat_one(T& elem, const std::initializer_list<U>& init, size_t& pos, std::true_type) noexcept {
@@ -154,8 +182,39 @@ private:
     void fill_flat(const std::initializer_list<U>& init, size_t& pos) noexcept {
         for (size_t i = 0; i < size && pos < init.size(); ++i) {
             fill_flat_one(data_[i], init, pos,
-                std::integral_constant<bool, iec_is_nested_array<T>::value>{});
+                std::integral_constant<bool,
+                    iec_is_nested_array<T>::value && !iec_init_direct<T, U>::value>{});
         }
+    }
+    /** Every innermost element of type `E`, in storage order, from `next()`. */
+    template<typename E, typename Next>
+    void fill_each(Next& next, std::true_type) noexcept {
+        for (size_t i = 0; i < size; ++i) data_[i] = next();
+    }
+    template<typename E, typename Next>
+    void fill_each(Next& next, std::false_type) noexcept {
+        for (size_t i = 0; i < size; ++i) {
+            data_[i].template fill_each<E>(next, typename T::template takes<E>{});
+        }
+    }
+    /** Whether an element is given by a value of type `E` as a whole. */
+    template<typename E>
+    using takes = std::integral_constant<bool,
+        !iec_is_nested_array<T>::value || std::is_assignable<T&, const E&>::value>;
+    template<typename V>
+    void init_list(std::initializer_list<iec_fill_value<V>> init, std::false_type) noexcept {
+        if (init.size() == 0) return;
+        const V& value = init.begin()->value;
+        auto next = [&]() -> const V& { return value; };
+        fill_each<V>(next, takes<V>{});
+    }
+    template<typename E, size_t N>
+    void init_list(std::initializer_list<iec_head_value<E, N>> init, std::false_type) noexcept {
+        if (init.size() == 0) return;
+        const auto& h = *init.begin();
+        size_t pos = 0;
+        auto next = [&]() -> const E& { return pos < N ? h.head[pos++] : h.fill; };
+        fill_each<E>(next, takes<E>{});
     }
     template<typename U>
     void init_list(std::initializer_list<U> init, std::true_type) noexcept {
@@ -207,6 +266,15 @@ public:
         return *this;
     }
     
+    // The array an ARRAY[*] refers to, element by element; other lengths are a bounds fault.
+    template<typename U>
+    IEC_ARRAY_1D(const ArrayView1D<U>& view) : data_{} { view.copy_to(*this); }
+    template<typename U>
+    IEC_ARRAY_1D& operator=(const ArrayView1D<U>& view) {
+        view.copy_to(*this);
+        return *this;
+    }
+
     // Initializer list constructor; a flat list into a nested Array1D chain
     // (`ARRAY[0..1,0..1,0..1,0..1] := [..]`) fills the innermost elements row-major.
     template<typename U>
@@ -322,7 +390,7 @@ public:
     static constexpr size_t total_size = rows * cols;
 
 private:
-    std::array<T, total_size> data_;
+    typename detail::iec_array_storage<T, total_size>::type data_;
     
     // Convert 2D IEC indices to linear internal index
     static constexpr size_t to_linear_index(int64_t i, int64_t j) noexcept {
@@ -346,6 +414,15 @@ public:
         std::is_assignable<T&, const U&>::value>::type>
     IEC_ARRAY_2D& operator=(const IEC_ARRAY_2D<U, Bounds1, Bounds2>& other) noexcept {
         for (size_t i = 0; i < total_size; ++i) data_[i] = other.data()[i];
+        return *this;
+    }
+
+    // The array an ARRAY[*] refers to, element by element; other lengths are a bounds fault.
+    template<typename U>
+    IEC_ARRAY_2D(const ArrayView2D<U>& view) : data_{} { view.copy_to(*this); }
+    template<typename U>
+    IEC_ARRAY_2D& operator=(const ArrayView2D<U>& view) {
+        view.copy_to(*this);
         return *this;
     }
 
@@ -380,8 +457,10 @@ public:
     }
 
     // Element-typed initializer lists: mixed literal kinds in rows or a flat list
-    // (`[[1, 2.5], [3, 4]]` into REAL) convert each value to T.
-    IEC_ARRAY_2D(std::initializer_list<T> init) noexcept : data_{} {
+    // (`[[1, 2.5], [3, 4]]` into REAL) convert each value to T. The flat one is
+    // a template, so `{{S}, {S}}` of a STRUCT S, which fits both, takes the rows.
+    template<typename L = T>
+    IEC_ARRAY_2D(std::initializer_list<typename iec_nondeduced<L>::type> init) noexcept : data_{} {
         detail::iec_array_init(data_, total_size, init);
     }
     IEC_ARRAY_2D(std::initializer_list<std::initializer_list<T>> init) noexcept : data_{} {
@@ -475,7 +554,7 @@ public:
     static constexpr size_t total_size = dim1 * dim2 * dim3;
 
 private:
-    std::array<T, total_size> data_;
+    typename detail::iec_array_storage<T, total_size>::type data_;
     
     static constexpr size_t to_linear_index(int64_t i, int64_t j, int64_t k) noexcept {
         return static_cast<size_t>(
@@ -502,6 +581,15 @@ public:
         std::is_assignable<T&, const U&>::value>::type>
     IEC_ARRAY_3D& operator=(const IEC_ARRAY_3D<U, Bounds1, Bounds2, Bounds3>& other) noexcept {
         for (size_t i = 0; i < total_size; ++i) data_[i] = other.data()[i];
+        return *this;
+    }
+
+    // The array an ARRAY[*] refers to, element by element; other lengths are a bounds fault.
+    template<typename U>
+    IEC_ARRAY_3D(const ArrayView3D<U>& view) : data_{} { view.copy_to(*this); }
+    template<typename U>
+    IEC_ARRAY_3D& operator=(const ArrayView3D<U>& view) {
+        view.copy_to(*this);
         return *this;
     }
 
@@ -688,7 +776,16 @@ inline void view_unbound_check(const T* data, const char* kind = "VAR_IN_OUT") {
 #endif
     }
 }
-/** A whole-array store through a view: the lengths differ (or it is unbound). */
+/** A whole-array store to `name` through a view: the lengths differ (or it is unbound). */
+template<typename T>
+[[noreturn]] STRUCPP_FAULT_PATH void view_length_fault(
+    const T* data, const char* kind, const char* name, iec_site site) {
+    view_unbound_check(data, kind);
+    fault_text text;
+    text.add("Array lengths differ in a whole-array assignment to ").add(name);
+    iec_raise_fault(IecFault::ArrayBounds, text, site);
+}
+/** The same where a view is converted to a fixed array: no variable or line is known there. */
 template<typename T>
 inline void view_length_fault(const T* data, const char* kind) {
     view_unbound_check(data, kind);
@@ -728,7 +825,7 @@ public:
     // Construct from any IEC_ARRAY_1D with matching element type
     template<typename Bounds>
     ArrayView1D(IEC_ARRAY_1D<T, Bounds>& arr)
-        : data_(&arr[Bounds::lower])
+        : data_(arr.data())
         , lower_(Bounds::lower)
         , upper_(Bounds::upper) {}
 
@@ -770,19 +867,38 @@ public:
         return data_[index - lower_];
     }
 
+    /** The viewed array's first element, null while unbound, and how many it has. */
+    T* data() const noexcept { return data_; }
+    int64_t size() const noexcept { return upper_ - lower_ + 1; }
+
+    // The viewed elements in storage order.
+    using element_type = T;
+    const T* begin() const noexcept { return data_; }
+    const T* end() const noexcept { return data_ + upper_ - lower_ + 1; }
+
     static constexpr int rank = 1;
     int64_t lower_bound(int = 1) const noexcept { return lower_; }
     int64_t upper_bound(int = 1) const noexcept { return upper_; }
     int64_t length() const noexcept { return upper_ - lower_ + 1; }
 
+    // Whole-array store `a := b` of the viewed array into a fixed one (see assign).
+    template<typename Dst>
+    void copy_to(Dst& dst) const {
+        const int64_t to = dst.lower_bound(1);
+        if (dst.upper_bound(1) - to != upper_ - lower_) {
+            detail::view_length_fault(data_, kind_);
+            return;
+        }
+        for (int64_t k = 0; k <= upper_ - lower_; ++k) dst[to + k] = data_[k];
+    }
+
     // Whole-array store `a := b`: the elements in order into the viewed
     // array, which keeps its bounds; another length is a bounds fault.
     template<typename Src>
-    void assign(const Src& src) {
+    void assign(const Src& src, const char* name, iec_site site) {
         const int64_t from = src.lower_bound(1);
         if (src.upper_bound(1) - from != upper_ - lower_) {
-            detail::view_length_fault(data_, kind_);
-            return;
+            detail::view_length_fault(data_, kind_, name, site);
         }
         // The lengths match, so every index is in bounds
         for (int64_t k = 0; k <= upper_ - lower_; ++k) {
@@ -852,18 +968,42 @@ public:
         return data_[(i - lower1_) * dim2_ + (j - lower2_)];
     }
 
+    /** The viewed array's first element, null while unbound, and how many it has. */
+    T* data() const noexcept { return data_; }
+    int64_t size() const noexcept { return (upper1_ - lower1_ + 1) * dim2_; }
+
+    // The viewed elements in storage order.
+    using element_type = T;
+    const T* begin() const noexcept { return data_; }
+    const T* end() const noexcept { return data_ + (upper1_ - lower1_ + 1) * dim2_; }
+
     static constexpr int rank = 2;
     int64_t lower_bound(int dim) const noexcept { return dim == 1 ? lower1_ : lower2_; }
     int64_t upper_bound(int dim) const noexcept { return dim == 1 ? upper1_ : upper2_; }
 
+    // Whole-array store into a fixed array (see ArrayView1D::copy_to), row-major.
+    template<typename Dst>
+    void copy_to(Dst& dst) const {
+        const int64_t t1 = dst.lower_bound(1), t2 = dst.lower_bound(2);
+        if (dst.upper_bound(1) - t1 != upper1_ - lower1_ ||
+            dst.upper_bound(2) - t2 != upper2_ - lower2_) {
+            detail::view_length_fault(data_, kind_);
+            return;
+        }
+        for (int64_t i = 0; i <= upper1_ - lower1_; ++i) {
+            for (int64_t j = 0; j <= upper2_ - lower2_; ++j) {
+                dst(t1 + i, t2 + j) = data_[i * dim2_ + j];
+            }
+        }
+    }
+
     // Whole-array store (see ArrayView1D::assign), row-major.
     template<typename Src>
-    void assign(const Src& src) {
+    void assign(const Src& src, const char* name, iec_site site) {
         const int64_t f1 = src.lower_bound(1), f2 = src.lower_bound(2);
         if (src.upper_bound(1) - f1 != upper1_ - lower1_ ||
             src.upper_bound(2) - f2 != upper2_ - lower2_) {
-            detail::view_length_fault(data_, kind_);
-            return;
+            detail::view_length_fault(data_, kind_, name, site);
         }
         for (int64_t i = 0; i <= upper1_ - lower1_; ++i) {
             for (int64_t j = 0; j <= upper2_ - lower2_; ++j) {
@@ -920,6 +1060,15 @@ public:
         return data_[offset(i, j, k)];
     }
 
+    /** The viewed array's first element, null while unbound, and how many it has. */
+    T* data() const noexcept { return data_; }
+    int64_t size() const noexcept { return (upper1_ - lower1_ + 1) * dim2_ * dim3_; }
+
+    // The viewed elements in storage order.
+    using element_type = T;
+    const T* begin() const noexcept { return data_; }
+    const T* end() const noexcept { return data_ + (upper1_ - lower1_ + 1) * dim2_ * dim3_; }
+
     static constexpr int rank = 3;
     int64_t lower_bound(int dim) const noexcept {
         return dim == 1 ? lower1_ : dim == 2 ? lower2_ : lower3_;
@@ -928,16 +1077,35 @@ public:
         return dim == 1 ? upper1_ : dim == 2 ? upper2_ : upper3_;
     }
 
+    // Whole-array store into a fixed array (see ArrayView1D::copy_to), row-major.
+    template<typename Dst>
+    void copy_to(Dst& dst) const {
+        const int64_t t1 = dst.lower_bound(1), t2 = dst.lower_bound(2),
+                      t3 = dst.lower_bound(3);
+        if (dst.upper_bound(1) - t1 != upper1_ - lower1_ ||
+            dst.upper_bound(2) - t2 != upper2_ - lower2_ ||
+            dst.upper_bound(3) - t3 != upper3_ - lower3_) {
+            detail::view_length_fault(data_, kind_);
+            return;
+        }
+        for (int64_t i = 0; i <= upper1_ - lower1_; ++i) {
+            for (int64_t j = 0; j <= upper2_ - lower2_; ++j) {
+                for (int64_t k = 0; k <= upper3_ - lower3_; ++k) {
+                    dst(t1 + i, t2 + j, t3 + k) = data_[(i * dim2_ + j) * dim3_ + k];
+                }
+            }
+        }
+    }
+
     // Whole-array store (see ArrayView1D::assign), row-major.
     template<typename Src>
-    void assign(const Src& src) {
+    void assign(const Src& src, const char* name, iec_site site) {
         const int64_t f1 = src.lower_bound(1), f2 = src.lower_bound(2),
                       f3 = src.lower_bound(3);
         if (src.upper_bound(1) - f1 != upper1_ - lower1_ ||
             src.upper_bound(2) - f2 != upper2_ - lower2_ ||
             src.upper_bound(3) - f3 != upper3_ - lower3_) {
-            detail::view_length_fault(data_, kind_);
-            return;
+            detail::view_length_fault(data_, kind_, name, site);
         }
         for (int64_t i = 0; i <= upper1_ - lower1_; ++i) {
             for (int64_t j = 0; j <= upper2_ - lower2_; ++j) {
@@ -968,6 +1136,21 @@ private:
         (void)i; (void)j; (void)k;
     }
 };
+
+/** The array of these lengths, each dimension from 0, that a View refers to: a list given to an ARRAY[*]. */
+template<typename View, int64_t... Sizes> struct viewed_array;
+template<typename T, int64_t N>
+struct viewed_array<ArrayView1D<T>, N> { using type = Array1D<T, 0, N - 1>; };
+template<typename T, int64_t N1, int64_t N2>
+struct viewed_array<ArrayView2D<T>, N1, N2> {
+    using type = Array2D<T, 0, N1 - 1, 0, N2 - 1>;
+};
+template<typename T, int64_t N1, int64_t N2, int64_t N3>
+struct viewed_array<ArrayView3D<T>, N1, N2, N3> {
+    using type = Array3D<T, 0, N1 - 1, 0, N2 - 1, 0, N3 - 1>;
+};
+template<typename View, int64_t... Sizes>
+using viewed_array_t = typename viewed_array<View, Sizes...>::type;
 
 /**
  * Element-by-element equality of two arrays of the same shape (a STRUCT

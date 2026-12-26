@@ -34,6 +34,7 @@ const vscode = require('vscode');
 const { orderedParams, callTemplate } = require('./insertTemplates');
 const { LOOSE_PROJECT_KEY } = require('./lsp/projectMap');
 const { stubVersionRelation } = require('./core/stubPacks');
+const { modifierText } = require('./core/accessModifiers');
 
 /** What the view's description says when it is showing every project's libraries at once. */
 const UNION_DESCRIPTION = 'All projects';
@@ -448,6 +449,7 @@ class TwinCatLibraryTreeDataProvider {
             const emptyGvl = type.kind === 'gvl' && !hasChildren;
             item.description = type.kind === 'function' && type.returnType ? `: ${type.returnType}`
                 : (emptyGvl ? 'no exported globals' : '');
+            item.description = [item.description, modifierText({ abstract: type.abstract, final: type.final })].filter(Boolean).join(' · ');
             // Only in a partly known library, where real and stub definitions sit side by side.
             if (type.stub) item.description = [item.description, type.stub === 'part' ? 'part stub' : 'stub'].filter(Boolean).join(' · ');
             item.iconPath = new vscode.ThemeIcon(TYPE_ICONS[type.kind] || 'symbol-misc');
@@ -478,7 +480,7 @@ class TwinCatLibraryTreeDataProvider {
             );
             const sig = params.map(p => p.name).join(', ');
             item.description = knownParams ? `(${sig})${method.returnType ? ` : ${method.returnType}` : ''}` : '';
-            if (method.stub) item.description += ' · stub';
+            item.description = [item.description, modifierText(method), method.stub ? 'stub' : ''].filter(Boolean).join(' · ');
             item.iconPath = new vscode.ThemeIcon('symbol-method');
             item.tooltip = `${element.owner.name}.${method.name}`;
             item.contextValue = 'twincatLibraryMethod';
@@ -489,7 +491,7 @@ class TwinCatLibraryTreeDataProvider {
             // Names only (from the browsercache) — a leaf, inserted as a bare name like a member (it is
             // written after an instance the user has already typed: `fbAxis.Enabled`).
             const item = new vscode.TreeItem(element.property.name, vscode.TreeItemCollapsibleState.None);
-            if (element.property.stub) item.description = 'stub';
+            item.description = [modifierText(element.property), element.property.stub ? 'stub' : ''].filter(Boolean).join(' · ');
             item.iconPath = new vscode.ThemeIcon('symbol-property');
             item.tooltip = `${element.owner.name}.${element.property.name}`;
             item.contextValue = 'twincatLibraryMember';

@@ -10,7 +10,7 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
-const { discoverTestFiles, runProjectTests } = require('../core/testRunner');
+const { discoverTestFiles, reportMessages, runProjectTests } = require('../core/testRunner');
 const { resolveGpp, thisMachine, gppTooOldText } = require('../gpp');
 const { checkSetup } = require('../compileCheck');
 const { testsInSource } = require('../core/testFiles');
@@ -237,12 +237,10 @@ function registerTestCommands(context, options = {}) {
                     });
                     for (const note of notes) log(note);
                     const report = result.report;
-                    const reportDiagnostics = (report && Array.isArray(report.diagnostics)) ? report.diagnostics : [];
+                    const { errors: reportDiagnostics, errorLines, warningLines } = reportMessages(report, { ignoredPragmas: true });
                     if (report) publishDiagnostics(report, inputs);
-                    for (const d of reportDiagnostics) {
-                        log(`${d.file ?? ''}:${d.line ?? 0}: ${d.message}`);
-                    }
-                    // Compiler warnings (ignored pragmas etc.) arrive on stderr, also on success.
+                    for (const line of [...errorLines, ...warningLines]) log(line);
+                    // What g++ and the compiler say outside the report.
                     const stderrText = result.stderr.trim();
                     if (stderrText !== '') log(stderrText);
                     // No test report at all, or only diagnostics (a compile/parse error): every

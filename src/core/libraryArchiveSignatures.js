@@ -14,6 +14,7 @@
 
 const path = require('path');
 const { readLibrary, recordsLibrary, compareVersions } = require('./libraryFormat');
+const { plainLiteral, literalFits } = require('./stLiterals');
 const { discoverInstalledLibraries } = require('./libraryReferences');
 const { collectPlcProjFiles, readLibraryReferences } = require('../lsp/plcprojRefs');
 
@@ -85,6 +86,23 @@ function workspaceLibraryReferences(workspaceFolder) {
 }
 
 /**
+ * The installed libraries a reference may mean, of any version: those with its title, else those with its placeholder
+ * or namespace, which several libraries may share. A reference naming a company never means another company's; a
+ * library whose company is unknown (empty) is still tolerated.
+ * @param {any} ref
+ * @param {any[]} libraries
+ * @returns {any[]}
+ */
+function referencedLibraries(ref, libraries) {
+    const lower = (/** @type {any} */ v) => String(v || '').toLowerCase();
+    const ofCompany = libraries.filter((m) => !ref.company || !m.company || lower(m.company) === lower(ref.company));
+    const titled = ofCompany.filter((m) => m.title && lower(m.title) === lower(ref.title));
+    if (titled.length) return titled;
+    const wanted = new Set([ref.title, ref.include, ref.namespace].filter(Boolean).map(lower));
+    return ofCompany.filter((m) => [m.title, m.placeholder, m.namespace].some((v) => v && wanted.has(lower(v))));
+}
+
+/**
  * Matches workspace references to installed `.library` archives and returns the rest as missing
  * (those still need the XAE generator). The name matches the title, placeholder or namespace; an
  * unpinned reference takes the newest installed version, a pinned one an exact version.
@@ -93,19 +111,13 @@ function workspaceLibraryReferences(workspaceFolder) {
  * @returns {{covered: Array<{ref: any, archive: any}>, missing: Array<any>}}
  */
 function matchLibraryArchives(refs, installedLibraries) {
-    const archives = (installedLibraries || []).filter((m) => m && !m.opaque && /\.library$/i.test(String(m.file || '')));
+    const installed = (installedLibraries || []).filter(Boolean);
+    const readable = (/** @type {any} */ m) => !m.opaque && /\.library$/i.test(String(m.file || ''));
     const covered = [];
     const missing = [];
     for (const ref of refs || []) {
         if (ref.ambiguousOverride) { missing.push(ref); continue; }
-        const wanted = new Set([ref.title, ref.include, ref.namespace].filter(Boolean).map((v) => String(v).toLowerCase()));
-        let candidates = archives.filter((m) => [m.title, m.placeholder, m.namespace]
-            .some((v) => v && wanted.has(String(v).toLowerCase())));
-        if (ref.company) {
-            // A reference naming a company never resolves to another company's archive; an archive whose
-            // company is unknown (empty) is still tolerated.
-            candidates = candidates.filter((m) => !m.company || String(m.company).toLowerCase() === ref.company.toLowerCase());
-        }
+        let candidates = referencedLibraries(ref, installed).filter(readable);
         if (ref.version && ref.version !== '*') {
             const exact = candidates.filter((m) => String(m.version || '') === ref.version);
             if (!exact.length) { missing.push(ref); continue; }
@@ -118,17 +130,56 @@ function matchLibraryArchives(refs, installedLibraries) {
     return { covered, missing };
 }
 
+/**
+ * An input's `<Default>`, an element of TC Toolkit's own: a call may leave the input out. Only a plain literal is
+ * copied; any other default (a constant's name, a string, an expression) is the library's own code and leaves an
+ * empty element, which says that there is one.
+ */
+function defaultXml(row) {
+    if (!String(row.default || '').trim()) return '';
+    const literal = plainLiteral(row.default);
+    return literal && literalFits(row.type, literal) ? `<Default>${esc(literal)}</Default>` : '<Default/>';
+}
+
 /** One `Inputs`/`Outputs`/`InOuts`/`Constants` section's rows. */
 function sectionXml(outer, inner, rows) {
     const list = (rows || []).filter((r) => r && r.name && r.type);
     if (!list.length) return '';
-    return `<${outer}>${list.map((r) => `<${inner}><Name>${esc(r.name)}</Name><DataType>${esc(r.type)}</DataType></${inner}>`).join('')}</${outer}>`;
+    return `<${outer}>${list.map((r) => `<${inner}><Name>${esc(r.name)}</Name><DataType>${esc(r.type)}</DataType>${defaultXml(r)}</${inner}>`).join('')}</${outer}>`;
+}
+
+/** An alias's base type without the initial value the archive's record keeps after it (the library's own code). */
+const aliasBase = (record) => String(record.base || '').split(':=')[0].trim();
+
+/**
+ * A global constant's `<TcToolkitValue>`, an element of TC Toolkit's own: an array bound, a string length or a
+ * subrange bound of a library declaration may name the constant. Only a plain literal of a CONSTANT is copied.
+ */
+function valueXml(row) {
+    if (!row.constant || !String(row.value || '').trim()) return '';
+    const literal = plainLiteral(row.value);
+    return literal && literalFits(row.type, literal) ? `<TcToolkitValue>${esc(literal)}</TcToolkitValue>` : '';
+}
+
+/**
+ * A block's `FB_init` inputs, in an element of TC Toolkit's own: TwinCAT's export writes no methods, and a
+ * reader that does not know the element skips it. Nothing is written for an `FB_init` that is not inputs only
+ * or has an input without a type, so that a reader takes it as unknown.
+ */
+function initXml(methods) {
+    const init = (methods || []).find((m) => /^FB_init$/i.test(m.name));
+    if (!init || (init.outputs || []).length || (init.in_out || []).length) return '';
+    if (!(init.inputs || []).every((r) => r.name && r.type)) return '';
+    return sectionXml('TcToolkitFbInit', 'InitInput', init.inputs);
 }
 
 /**
  * The `<Library>` block TwinCAT's signature export would write for one `.library` archive's records.
  * Enumerations are written as self-typed `VarGlobal` lists (what `toRegistryTypes` reads as enums),
- * as the XAE dump does; struct/union/alias/program/interface entries are name-only.
+ * as the XAE dump does; struct/union/program/interface entries are name-only. An alias also carries its base
+ * type (`<TcToolkitBaseType>`) and a global constant its literal value (`valueXml`). A block's `FB_init` that
+ * takes init arguments is written too, and which inputs have a default value (`defaultXml`; `<TcToolkitDefaults/>`
+ * says the block has that information). TwinCAT's export gives neither.
  * @param {string} library Library title.
  * @param {string} version Library version.
  * @param {string} distributor Distributor/company.
@@ -153,7 +204,8 @@ function signatureXmlForRecords(library, version, distributor, records) {
             signatures.push(`<TypeSignature type="FunctionBlock"><Name>${name}</Name>`
                 + sectionXml('Inputs', 'Input', r.inputs)
                 + sectionXml('Outputs', 'Output', r.outputs)
-                + sectionXml('InOuts', 'InOut', r.in_out) + '</TypeSignature>');
+                + sectionXml('InOuts', 'InOut', r.in_out)
+                + initXml(r.methods) + '</TypeSignature>');
         } else if (r.kind === 'INTERFACE') {
             signatures.push(`<TypeSignature type="Interface"><Name>${name}</Name></TypeSignature>`);
         } else if (r.kind === 'enum') {
@@ -165,8 +217,11 @@ function signatureXmlForRecords(library, version, distributor, records) {
             } else {
                 signatures.push(`<TypeSignature type="Type"><Name>${name}</Name></TypeSignature>`);
             }
+        } else if (r.kind === 'alias' && aliasBase(r)) {
+            // A declaration that names the alias (an FB_init input, a pin) needs what it is an alias of.
+            signatures.push(`<TypeSignature type="Type"><Name>${name}</Name><TcToolkitBaseType>${esc(aliasBase(r))}</TcToolkitBaseType></TypeSignature>`);
         } else {
-            // struct, union, alias and program: the signature dump carries the name only.
+            // struct, union and program: the signature dump carries the name only.
             signatures.push(`<TypeSignature type="Type"><Name>${name}</Name></TypeSignature>`);
         }
     }
@@ -178,11 +233,11 @@ function signatureXmlForRecords(library, version, distributor, records) {
     }
     for (const [list, rows] of lists) {
         signatures.push(`<TypeSignature type="VarGlobal"><Name>${esc(list)}</Name><Constants>`
-            + rows.map((g) => `<Constant><Name>${esc(g.name)}</Name><DataType>${esc(g.type)}</DataType></Constant>`).join('')
+            + rows.map((g) => `<Constant><Name>${esc(g.name)}</Name><DataType>${esc(g.type)}</DataType>${valueXml(g)}</Constant>`).join('')
             + '</Constants></TypeSignature>');
     }
     return `<Library><LibraryName>${esc(library)}</LibraryName><Version>${esc(version)}</Version>`
-        + `<Distributor>${esc(distributor)}</Distributor><TypeSignatures>${signatures.join('')}</TypeSignatures></Library>`;
+        + `<Distributor>${esc(distributor)}</Distributor><TcToolkitDefaults/><TypeSignatures>${signatures.join('')}</TypeSignatures></Library>`;
 }
 
 /**
@@ -281,7 +336,7 @@ function mergeSignatureXml(xaeXml, archiveXml) {
     return merged;
 }
 
-module.exports = {
+module.exports = { referencedLibraries,
     workspaceLibraryReferences,
     matchLibraryArchives,
     signatureXmlForRecords,

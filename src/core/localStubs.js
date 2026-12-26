@@ -27,10 +27,10 @@ const { spawn } = require('child_process');
 const libraryFormat = require('./libraryFormat');
 const { discoverInstalledLibraries } = require('./libraryReferences');
 const { parseProjectInfo } = require('./libraryProjectInfo');
+const { integerInType, plainLiteral, literalFits } = require('./stLiterals');
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENUM_BASES = new Set(['SINT', 'USINT', 'INT', 'UINT', 'DINT', 'UDINT', 'LINT', 'ULINT', 'BYTE', 'WORD', 'DWORD', 'LWORD']);
-const SAFE_DEFAULT = /^(?:[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|\d+#[0-9A-Fa-f_]+|'[^']*'|TRUE|FALSE)$/i;
 /** The notice written into every generated local stub pack: provenance and a local-use disclaimer, not a license. */
 const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file installed on this machine. '
     + 'Declarations only (names, types, parameters, default values); every function block, function and method has an empty body. '
@@ -38,8 +38,8 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'Not affiliated with or endorsed by Beckhoff Automation. TwinCAT is a trademark of Beckhoff Automation GmbH & Co. KG. '
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
-/** Written into the sidecar; raised when the generated declarations change, so that older packs are made again. */
-const STUB_REVISION = 2;
+/** Written into the sidecar; raised when the generated declarations or the C++ the compiler makes of them change, so that older packs are made again. */
+const STUB_REVISION = 10;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
@@ -88,10 +88,14 @@ function localDocsReady(packName, cacheDir) {
     }
 }
 
-/** The simple initial values a stub can carry without pulling in the library's own functions. */
-function safeDefault(value) {
+/**
+ * The initial value a stub can carry without pulling in the library's own functions, or '': a plain literal or a
+ * string, when the compiler takes it for a variable of `type` (not given: any), or for a STRUCT member of it.
+ */
+function safeDefault(value, type = '', structMember = false) {
     const text = String(value == null ? '' : value).trim();
-    return text && SAFE_DEFAULT.test(text) ? text : '';
+    const literal = /^'[^']*'$/.test(text) ? text : plainLiteral(text);
+    return literal && literalFits(type, literal, structMember) ? literal : '';
 }
 
 /** `VAR_*` block lines of a declaration's input/output/in_out rows. */
@@ -101,11 +105,24 @@ function sectionLines(keyword, rows) {
     return [
         keyword,
         ...usable.map((r) => {
-            const def = safeDefault(r.default);
+            const def = safeDefault(r.default, r.type);
             return `    ${r.name} : ${r.type}${def ? ` := ${def}` : ''};`;
         }),
         'END_VAR'
     ];
+}
+
+/** A declaration's parameter blocks, in the order the library declares the parameters: positional arguments go by it. */
+function parameterLines(d) {
+    const of = (keyword, rows) => (rows || []).map((r) => ({ r, keyword: keyword === 'VAR_IN_OUT' && r.constant ? 'VAR_IN_OUT CONSTANT' : keyword }));
+    const all = [...of('VAR_INPUT', d.inputs), ...of('VAR_OUTPUT', d.outputs), ...of('VAR_IN_OUT', d.in_out)];
+    if (all.every(({ r }) => r.at !== undefined)) all.sort((a, b) => a.r.at - b.r.at);
+    const lines = [];
+    for (let i = 0, end; i < all.length; i = end) {
+        for (end = i; end < all.length && all[end].keyword === all[i].keyword;) end++;
+        lines.push(...sectionLines(all[i].keyword, all.slice(i, end).map(({ r }) => r)));
+    }
+    return lines;
 }
 
 /** The text split at the commas outside parentheses, brackets and strings. */
@@ -169,22 +186,31 @@ function stubLocals(rows, records) {
     return out;
 }
 
+/** A block's own constants with a plain value that a type of its variables or members names (an array bound). */
+function neededConstants(d) {
+    const rows = [d, ...(d.methods || [])].flatMap((o) => [...(o.inputs || []), ...(o.outputs || []), ...(o.in_out || []), { type: o.returns }]);
+    const types = [...rows, ...(d.locals || []), ...(d.properties || [])].map((r) => String(r.type || '')).join(' ').toUpperCase();
+    const named = new Set(types.match(/[A-Z_]\w*/g) || []);
+    return (d.constants || []).filter((r) => named.has(String(r.name).toUpperCase()) && safeDefault(r.default, r.type));
+}
+
+/** The modifiers before a block's, method's or property's name. */
+const modifiers = (m) => [m.visibility, m.abstract && 'ABSTRACT', m.final && 'FINAL'].filter(Boolean).map((w) => `${w} `).join('');
+
 /** A method's declaration lines (empty body). */
 function methodLines(m) {
     return [
-        `METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returns ? ` : ${m.returns}` : ''}`,
-        ...sectionLines('VAR_INPUT', m.inputs),
-        ...sectionLines('VAR_OUTPUT', m.outputs),
-        ...sectionLines('VAR_IN_OUT', m.in_out),
+        `METHOD ${modifiers(m)}${m.name}${m.returns ? ` : ${m.returns}` : ''}`,
+        ...parameterLines(m),
         'END_METHOD'
     ];
 }
 
 /** A property's declaration lines (empty accessors). */
 function propertyLines(p) {
-    const lines = [`PROPERTY ${p.visibility ? `${p.visibility} ` : ''}${p.name} : ${p.type}`];
-    if (p.get !== false) lines.push('GET', 'END_GET');
-    if (p.set) lines.push('SET', 'END_SET');
+    const lines = [`PROPERTY ${modifiers(p)}${p.name} : ${p.type}`];
+    if (p.get !== false) lines.push(`GET${p.getVisibility ? ` ${p.getVisibility}` : ''}`, 'END_GET');
+    if (p.set) lines.push(`SET${p.setVisibility ? ` ${p.setVisibility}` : ''}`, 'END_SET');
     lines.push('END_PROPERTY');
     return lines;
 }
@@ -196,9 +222,9 @@ function recordLines(entry, records) {
     if (!IDENT.test(name)) return [];
     if (entry.category === 'type') {
         if (d.kind === 'enum') {
-            const values = (d.values || []).filter((v) => IDENT.test(v.name))
-                .map((v) => (String(v.value || '') !== '' ? `${v.name} := ${v.value}` : v.name));
             const base = String(d.base || '').toUpperCase();
+            const values = (d.values || []).filter((v) => IDENT.test(v.name))
+                .map((v) => (String(v.value || '') !== '' ? `${v.name} := ${integerInType(v.value, base)}` : v.name));
             return ['TYPE ' + name + ' :', '(', ...values.map((v, i) => `    ${v}${i < values.length - 1 ? ',' : ''}`),
                 `)${ENUM_BASES.has(base) ? ` ${base}` : ''};`, 'END_TYPE'];
         }
@@ -211,7 +237,7 @@ function recordLines(entry, records) {
             `TYPE ${name}${d.extends ? ` EXTENDS ${d.extends}` : ''} :`,
             word,
             ...fields.map((f) => {
-                const def = safeDefault(f.default);
+                const def = safeDefault(f.default, f.type, word === 'STRUCT');
                 return `    ${f.name} : ${f.type}${def ? ` := ${def}` : ''};`;
             }),
             `END_${word}`,
@@ -231,28 +257,23 @@ function recordLines(entry, records) {
     if (d.kind === 'FUNCTION') {
         return [
             `FUNCTION ${name} : ${d.returns || 'BOOL'}`,
-            ...sectionLines('VAR_INPUT', d.inputs),
-            ...sectionLines('VAR_OUTPUT', d.outputs),
-            ...sectionLines('VAR_IN_OUT', d.in_out),
+            ...parameterLines(d),
             'END_FUNCTION'
         ];
     }
     if (d.kind === 'PROGRAM') {
         return [
             `PROGRAM ${name}`,
-            ...sectionLines('VAR_INPUT', d.inputs),
-            ...sectionLines('VAR_OUTPUT', d.outputs),
-            ...sectionLines('VAR_IN_OUT', d.in_out),
+            ...parameterLines(d),
             'END_PROGRAM'
         ];
     }
     const ext = d.extends ? ` EXTENDS ${d.extends}` : '';
     const impl = (d.implements || []).length ? ` IMPLEMENTS ${d.implements.join(', ')}` : '';
     return [
-        `FUNCTION_BLOCK ${name}${ext}${impl}`,
-        ...sectionLines('VAR_INPUT', d.inputs),
-        ...sectionLines('VAR_OUTPUT', d.outputs),
-        ...sectionLines('VAR_IN_OUT', d.in_out),
+        `FUNCTION_BLOCK ${modifiers({ abstract: d.abstract, final: d.final })}${name}${ext}${impl}`,
+        ...sectionLines('VAR CONSTANT', neededConstants(d)),
+        ...parameterLines(d),
         ...sectionLines('VAR', stubLocals(d.locals, records)),
         ...methods.flatMap(methodLines),
         ...properties.flatMap(propertyLines),
@@ -287,7 +308,7 @@ function stubSource(library, records) {
         const [list, constant] = key.split('\u0000');
         lines.push(`(* Global list: ${list} *)`, `VAR_GLOBAL${constant === '1' ? ' CONSTANT' : ''}`);
         for (const g of rows) {
-            const def = safeDefault(g.value);
+            const def = safeDefault(g.value, g.type);
             lines.push(`    ${g.name} : ${g.type}${def ? ` := ${def}` : ''};`);
         }
         lines.push('END_VAR', '');
@@ -432,7 +453,7 @@ function ensureLocalStubDocs(packName, cacheDir = defaultCacheDir()) {
         const source = String(meta.source || '');
         if (!source) return false;
         const lib = libraryFormat.readLibrary(source);
-        const records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true });
+        const records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true, access: true });
         const docs = docsForLocalStub(packName, stlib, source, records);
         const file = localDocsFile(packName, cacheDir);
         const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -497,10 +518,11 @@ function compileStub(o) {
     });
 }
 
-/** Whether a type text names one of the missing type identifiers. */
+/** Whether a type text names one of the missing type identifiers (`missingNames`: bare, or as qualified). */
 function mentions(text, missing) {
-    for (const m of String(text || '').matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {
-        if (missing.has(m[0].toUpperCase())) return true;
+    for (const m of String(text || '').matchAll(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g)) {
+        const name = m[0].toUpperCase();
+        if (missing.has(name) || name.split('.').some((part) => missing.has(part))) return true;
     }
     return false;
 }
@@ -539,7 +561,7 @@ function pruneRecords(records, missing) {
         }
         // A call passes a function's parameters by position: without one of them the rest would shift
         if (d.kind === 'FUNCTION' && lacksParameter(d, missing)) { records.entries.delete(key); changed = true; continue; }
-        for (const k of ['inputs', 'outputs', 'in_out', 'locals']) {
+        for (const k of ['inputs', 'outputs', 'in_out', 'locals', 'constants']) {
             const before = (d[k] || []).length;
             d[k] = (d[k] || []).filter((r) => !mentions(r.type, missing));
             if (d[k].length !== before) changed = true;
@@ -565,13 +587,25 @@ function pruneRecords(records, missing) {
     return changed;
 }
 
-/** Missing type identifiers in a compiler failure. */
-function missingNames(detail) {
+/**
+ * Missing type identifiers in a compiler failure, without the types and blocks the stub writes itself: the
+ * compiler stops reading at a declaration it cannot parse, and then reports every name declared after it as
+ * undefined. A qualified name that ends in one of the stub's own (`Lib.T_Own`) is given as written, so only
+ * that spelling is dropped.
+ * @param {string} detail
+ * @param {{entries: Map<string, any>}} records
+ */
+function missingNames(detail, records) {
+    const own = new Set([...records.entries.values()]
+        .filter((e) => !e.hidden && !e.internal && e.record.kind !== 'FUNCTION' && recordLines(e, records).length > 0).map((e) => String(e.name).toUpperCase()));
     const out = new Set();
     for (const m of String(detail || '').matchAll(/(?:Undefined|Unknown|Unresolved) (?:type|symbol|variable|constant|function|function block|interface) '([^']+)'/gi)) {
         const last = m[1].split(/[.:]/).pop().toUpperCase();
-        if (last) out.add(last);
+        if (last && !own.has(last)) out.add(last);
+        else if (last && m[1].includes('.')) out.add(m[1].toUpperCase());
     }
+    // A type qualified with a namespace no pack on the path has (`SysLib.SysTypes.T_Handle`)
+    for (const m of String(detail || '').matchAll(/No library has the namespace '([^']+)'/gi)) out.add(m[1].toUpperCase());
     return out;
 }
 
@@ -659,7 +693,7 @@ async function ensureLocalStub(name, options = {}) {
         let records;
         try {
             const lib = libraryFormat.readLibrary(source);
-            records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true });
+            records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true, access: true });
         } catch (e) { return { ok: false, file: '', generated: false, note: `cannot read ${source}: ${e instanceof Error ? e.message : String(e)}` }; }
         const extensionRoot = options.extensionRoot || path.resolve(__dirname, '..', '..');
         const compilerPath = options.compilerPath || path.join(extensionRoot, 'resources', 'compiler', 'compiler.cjs');
@@ -686,7 +720,7 @@ async function ensureLocalStub(name, options = {}) {
                     dependencyDirs: options.dependencyDirs || []
                 });
                 if (run.ok) break;
-                const names = missingNames(run.detail);
+                const names = missingNames(run.detail, records);
                 let added = false;
                 for (const n of names) if (!missing.has(n)) { missing.add(n); added = true; }
                 if (!added || !pruneRecords(records, missing)) break;
@@ -758,13 +792,16 @@ function scanLocalStubs(cacheDir = defaultCacheDir()) {
     return out;
 }
 
+/** The libraries that are part of the compiler, which a pack compiled with them records as well. */
+const COMPILER_LIBRARY = /^(?:iec-|twincat3-(?:standard|memory)$)/i;
+
 /** The non-builtin dependency names a compiled local `.stlib` records. */
 function localDependencies(file) {
     try {
         const pack = JSON.parse(fs.readFileSync(file, 'utf8'));
         return (Array.isArray(pack.dependencies) ? pack.dependencies : [])
             .map((d) => String((d && d.name) || '').trim())
-            .filter((n) => n && !/^iec-/i.test(n));
+            .filter((n) => n && !COMPILER_LIBRARY.test(n));
     } catch {
         return [];
     }

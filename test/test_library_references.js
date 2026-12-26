@@ -173,6 +173,10 @@ async function archiveTests() {
         const cachedKnowledge = await installedLibraryKnowledge({ repositoryFolders: [root], platform: 'linux' });
         assert(cachedKnowledge.namespaces.includes('AcmeNS') && cachedKnowledge.titles.includes('Acme Library'),
             'a second call reads the cached distilled list');
+        for (const [which, k] of /** @type {Array<[string, any]>} */ ([['first', installedKnowledge], ['cached', cachedKnowledge]])) {
+            assert(k.libraries.some((/** @type {any} */ l) => l.title === 'Acme Library' && /acme\.library$/.test(l.file)) && k.libraries.some((/** @type {any} */ l) => l.title === 'Opaque Library'),
+                `the ${which} list carries every installed library's metadata, whatever its format`);
+        }
         const missingKnowledge = await installedLibraryKnowledge({ managedLibrariesPath: path.join(temp, 'missing'), platform: 'linux' });
         assert(missingKnowledge.unknown === true && missingKnowledge.namespaces.length === 0,
             'an unreadable store yields an unknown list, never a guess');
@@ -813,7 +817,8 @@ async function commandTests() {
         Object.assign(vscodeStub, {
             window: {
                 ...vscodeStub.window,
-                showWarningMessage: async (message, options, action) => { modal = { message, options, action }; return 'Remove'; },
+                // While XAE runs on this machine, what was done is told in a warning too
+                showWarningMessage: async (message, options, action) => { if (options && options.modal) modal = { message, options, action }; return 'Remove'; },
                 showInformationMessage: async () => undefined
             }
         });

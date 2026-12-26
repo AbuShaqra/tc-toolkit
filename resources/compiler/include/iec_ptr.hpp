@@ -35,6 +35,7 @@ namespace strucpp {
 
 // Forward declare IECVar for arithmetic overloads
 template<typename T> class IECVar;
+template<typename T> class IEC_REF_TO;
 
 namespace detail {
 /**
@@ -42,16 +43,21 @@ namespace detail {
  * scalar, so `POINTER TO DWORD` over a REAL is not reordered by alias
  * analysis. A class pointee (an array, a STRUCT) is left as it is: the
  * attribute cannot be added to a defined class, and its elementary members
- * already carry it.
+ * already carry it. A BOOL is reached as its variable, whose reads take any
+ * byte but 0 as TRUE: a pointer may lie over bytes that are no C++ bool.
  */
 template<typename T, bool IsClass = std::is_class<T>::value>
 struct ptr_alias { typedef T STRUCPP_MAY_ALIAS type; };
 template<typename T>
 struct ptr_alias<T, true> { typedef T type; };
+template<>
+struct ptr_alias<bool, false> { typedef IECVar<bool> type; };
 }  // namespace detail
 
+// May alias: a VAR_IN_OUT POINTER TO a base block refers to the caller's
+// POINTER TO a derived one (iec_same_storage).
 template<typename T>
-class IEC_Ptr {
+class STRUCPP_MAY_ALIAS IEC_Ptr {
     void* ptr_;
 public:
     using element_type = T;
@@ -95,6 +101,13 @@ public:
     template<typename U>
     IEC_Ptr& operator=(IEC_Ptr<U> other) noexcept {
         ptr_ = other.get_void();
+        return *this;
+    }
+
+    // A REF_TO passed to a POINTER TO in-out: the address it holds
+    template<typename U>
+    IEC_Ptr& operator=(const IEC_REF_TO<U>& other) noexcept {
+        ptr_ = const_cast<void*>(static_cast<const volatile void*>(other.get()));
         return *this;
     }
 
@@ -186,6 +199,13 @@ public:
     template<typename U>
     IEC_Ptr operator-(const IECVar<U>& n) const noexcept {
         return IEC_Ptr(bytes(-static_cast<std::ptrdiff_t>(n.get())));
+    }
+
+    /** The bytes between two addresses. */
+    template<typename U>
+    std::uint64_t operator-(const IEC_Ptr<U>& other) const noexcept {
+        return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr_)
+            - reinterpret_cast<std::uintptr_t>(other.get_void()));
     }
 
     template<typename N, std::enable_if_t<std::is_arithmetic<N>::value, int> = 0>
@@ -286,7 +306,11 @@ public:
         return reinterpret_cast<uintptr_t>(ptr_) != static_cast<uintptr_t>(other.get());
     }
 
-    // Ordering against a computed integer (`FOR p := ADR(x) TO n + 1`)
+    // Comparison with a constant or computed integer (`p = 5`, `FOR p := ADR(x) TO n + 1`)
+    template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
+    bool operator==(N n) const noexcept { return to_addr() == static_cast<uintptr_t>(n); }
+    template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
+    bool operator!=(N n) const noexcept { return to_addr() != static_cast<uintptr_t>(n); }
     template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
     bool operator<(N n) const noexcept { return to_addr() < static_cast<uintptr_t>(n); }
     template<typename N, std::enable_if_t<std::is_integral<N>::value, int> = 0>
@@ -367,6 +391,15 @@ IEC_Ptr<T> operator+(std::ptrdiff_t n, IEC_Ptr<T> p) noexcept { return p + n; }
 // ADR arithmetic counts bytes, as on a PLC: `ADR(x) + 2 + 2` is 4 bytes after x,
 // `ADR(a) - ADR(b)` the bytes between them. The code generator works on the
 // address as an integer and converts the total back.
+
+/** What `ADR(F)` of a FUNCTION points to: its code, which holds no value. */
+struct iec_code {};
+
+/** The address of a FUNCTION as an object pointer, which every address target takes. */
+template<typename R, typename... A>
+inline iec_code* iec_code_address(R (*function)(A...)) noexcept {
+    return reinterpret_cast<iec_code*>(function);
+}
 
 /** An address, as a count of bytes. */
 template<typename T>

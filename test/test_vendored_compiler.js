@@ -42,7 +42,7 @@ const headers = fs.existsSync(path.join(DIR, 'include')) ? fs.readdirSync(path.j
 const patches = fs.existsSync(path.join(DIR, 'patches')) ? fs.readdirSync(path.join(DIR, 'patches')).sort() : [];
 const notice = (/^- \*\*Changed from that commit\*\* by (.*), which the repository does not hold:$/m.exec(source) || [])[1] || '';
 assert(JSON.stringify([...notice.matchAll(/`patches\/([^`]+)`/g)].map(m => m[1]).sort()) === JSON.stringify(patches), `SOURCE.md says which patches the files were built with (${patches.join(', ') || 'none'})`);
-const expected = ['compiler.cjs', 'libs/iec-standard-fb.stlib', 'libs/iec-std-functions.stlib', 'LICENSE', 'COPYING', 'COPYING.RUNTIME',
+const expected = ['compiler.cjs', 'libs/iec-standard-fb.stlib', 'libs/iec-std-functions.stlib', 'libs/dialects/twincat3-standard.stlib', 'LICENSE', 'COPYING', 'COPYING.RUNTIME',
     'third-party/chevrotain-LICENSE.txt', 'third-party/lodash-es-LICENSE.txt', ...headers.map(h => `include/${h}`), ...patches.map(p => `patches/${p}`)];
 assert(JSON.stringify(rows.map(r => r.file).sort()) === JSON.stringify(expected.slice().sort()), `SOURCE.md lists exactly the vendored files (${rows.map(r => r.file).join(', ')})`);
 for (const r of rows) {
@@ -88,7 +88,8 @@ assert(ignore.includes('scripts/vendor-compiler.js'), '.vscodeignore drops the v
 const dialects = fs.readdirSync(path.join(REPO, 'resources', 'dialects')).sort();
 assert(JSON.stringify(dialects) === '["twincat3.json"]', `resources/dialects/ holds exactly twincat3.json (${dialects.join(', ')})`);
 assert(!walk(DIR).some(f => /\.json$/i.test(f)), 'resources/compiler/ carries no .json (no dialect profile from the fork)');
-const profileFiles = walk(path.join(REPO, 'resources')).filter(f => /dialect/i.test(rel(f)) || /[\\/]dialects[\\/]/.test(f));
+// libs/dialects/ of the compiler holds a library the profile loads, not a profile.
+const profileFiles = walk(path.join(REPO, 'resources')).filter(f => (/dialect/i.test(rel(f)) || /[\\/]dialects[\\/]/.test(f)) && !/\.stlib$/.test(f));
 assert(profileFiles.length === 1 && path.basename(profileFiles[0]) === 'twincat3.json', `the only dialect profile under resources/ is twincat3.json (${profileFiles.map(f => path.relative(REPO, f)).join(', ')})`);
 // {IF defined(X)} … {END_IF} is TwinCAT code: without the feature every such block is an error.
 const profile = JSON.parse(fs.readFileSync(path.join(REPO, 'resources', 'dialects', 'twincat3.json'), 'utf8'));
@@ -106,12 +107,37 @@ const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_d
     'property_header_semicolon', 'trailing_enum_commas', 'set_reset_assignments', 'enum_integer_ops',
     'memory_builtins', 'library_inout_arguments', 'reference_property_writes', 'generic_inputs',
     'array_of_arrays', 'void_call_results', 'action_arguments', 'char_integer_compare', 'fb_input_read',
-    'default_var_external_access', 'var_in_out_constant'];
-// qualified_only_attribute is a default-set feature in 51b76e7 but stays OUT of the toolkit profile on purpose:
-// the fork honors it on VAR_GLOBAL yet reports a method call through a qualified member (GVL.f.M()) as
-// Undeclared variable 'GVL.f', which breaks the sample. Re-enable it when the fork fixes that (see HANDOFF Backlog).
-assert(!profile.features.includes('qualified_only_attribute'),
-    'qualified_only_attribute stays out until the fork handles method calls through a qualified GVL member');
+    'default_var_external_access', 'var_in_out_constant',
+    // Fork 39b9762: every TwinCAT difference from IEC has a feature switch, so the profile lists these too.
+    'enum_conversions', 'constant_addresses', 'global_scope_operator', 'repeated_semicolons',
+    'case_else_anywhere', 'repeated_named_args', 'integer_into_pointer', 'mixed_pointer_selection',
+    'unused_declarations', 'bit_variables', 'differing_signatures', 'accessor_parameters',
+    'string_reference_lengths', 'literal_references', 'reference_zero', 'null_as_number', 'unsigned_not',
+    'signed_negation', 'inline_subranges', 'inline_enum_elements', 'string_byte_index', 'sizeof_bounds',
+    'string_length_expressions', 'same_width_comparison', 'unsigned_abs', 'action_override', 'enum_as_number',
+    'var_stat', 'strict_enumerations',
+    // Fork a3c928f7
+    'sibling_field_defaults', 'unsigned_arithmetic', 'dynamic_creation_attribute', 'word_counters',
+    'chained_assignments', 'persistent_variables', 'address_words', 'standard_parameter_names',
+    'pou_header_semicolon', 'duration_unit_fractions', 'no_negated_outputs', 'plain_en_eno',
+    'property_over_method', 'no_new_user_type_arrays', 'fb_exit', 'multiline_strings',
+    'empty_constructs',
+    // Fork a6a45a34
+    'method_under_property',
+    // Fork 7a0e6a97
+    'bit_conversions_by_value', 'no_first_falling_edge', 'task_without_priority', 'for_any_variable',
+    'derived_pointer_inouts', 'no_positional_block_arguments', 'enum_bit_patterns', 'no_ltime_timer_presets',
+    // Fork d8cbb67c
+    'required_function_inputs', 'constant_bit_access',
+    // Fork 18a92fc5
+    'pointer_time_conversions', 'accessor_access_specifiers', 'pou_access_specifiers', 'library_internal_access',
+    // Fork d9858c3b
+    'any_to_conversions', 'empty_arrays',
+    // Fork dda69343
+    'interface_access_specifiers'];
+// qualified_only_attribute was out of the profile until fork 39b9762 handled a method call through a qualified
+// member (GVL.f.M()); the library declarations write the mark for the lists the .tmc marks (libraryDecls.js).
+assert(profile.features.includes('qualified_only_attribute'), 'the TwinCAT profile turns on qualified_only_attribute');
 const absent = PINNED_FEATURES.filter(f => !profile.features.includes(f));
 assert(absent.length === 0, `the TwinCAT profile lists the vendor forms TwinCAT accepts (missing: ${absent.join(', ') || 'none'})`);
 // The bundle itself resolves the profile: an unknown feature id would stop every compile.
@@ -120,6 +146,10 @@ try {
         [path.join(DIR, 'compiler.cjs'), '--dialect-file', path.join(REPO, 'resources', 'dialects', 'twincat3.json'), '--print-dialect'],
         { encoding: 'utf8' }));
     const unresolved = profile.features.filter(f => !printed.features.includes(f));
+    // Fork 762ca6e9: the profile loads TwinCAT's own standard blocks and string functions; memory_builtins loads the memory functions
+    assert(JSON.stringify(profile.libraries) === '["twincat3-standard"]' && ['twincat3-standard', 'twincat3-memory'].every(n => (printed.libraries || []).includes(n)),
+        `the TwinCAT profile loads the libraries of the dialect (${(printed.libraries || []).join(', ') || 'none'})`);
+    assert(profile.libraries && profile.libraries.every(n => fs.existsSync(path.join(DIR, 'libs', 'dialects', `${n}.stlib`))), 'each library the profile names ships beside the compiler');
     assert(printed.id === 'twincat3' && unresolved.length === 0,
         `the bundled compiler resolves the TwinCAT profile with every listed feature (unresolved: ${unresolved.join(', ') || 'none'})`);
 } catch (e) {
