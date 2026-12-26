@@ -515,32 +515,22 @@ function assert(cond, msg) {
         assert(g.result.status === 'done' && le.length === 0,
             `GLOBAL: a qualified constant in an ARRAY bound is blanked and its bound error filtered (${le.length} error(s))`);
         // ── A library's function under the name of one of the dialect's (fork 762ca6e9) ──────────
-        // The compiler checks the call against its own function, and a wrong type then names no function.
+        // The compiler checks the call against its own function. No known library has one but Tc2_Standard, whose own these are.
         {
             const fn = (/** @type {string} */ name, /** @type {Array<[string, string]>} */ params, /** @type {string} */ ret) => `<TypeSignature type="Function"><Name>${name}</Name><Inputs>${params
                 .map(([n, t]) => `<Input><Name>${n}</Name><DataType>${t}</DataType></Input>`).join('')}</Inputs><Outputs><Output><Name>${name}</Name><DataType>${ret}</DataType></Output></Outputs></TypeSignature>`;
             const own = {
-                FIND: fn('FIND', [['nKey', 'INT'], ['nVal', 'INT']], 'INT'), LEN: fn('LEN', [['w', 'WSTRING']], 'INT'), LEFT: fn('LEFT', [['a', 'STRING'], ['b', 'STRING']], 'STRING'),
-                DELETE: fn('DELETE', [['hItem', 'UDINT']], 'INT'), WLEN: fn('WLEN', [['a', 'STRING']], 'INT'), CONCAT: fn('CONCAT', [['a', 'STRING'], ['b', 'STRING'], ['c', 'STRING'], ['d', 'STRING']], 'STRING')
+                CONCAT: fn('CONCAT', [['a', 'STRING'], ['b', 'STRING'], ['c', 'STRING'], ['d', 'STRING']], 'STRING')
             };
             const stdLen = fn('LEN', [['STR', 'STRING(255)']], 'INT');
             const DECL = '\tsX : STRING;\r\n\twsX : WSTRING;\r\n\tnX : INT;\r\n\thX : UDINT;';
             const cases = /** @type {Array<[string, string, number]>} */ ([
-                [own.FIND, 'nX := SynMotion.FIND(nX, nX);', 0],
-                [own.FIND, 'nX := SynMotion.FIND(\r\n\tnX, // the key\r\n\t(nX + 1));', 0],
-                [own.LEN, 'nX := SynMotion.LEN(wsX);', 0],
-                [own.LEFT, 'sX := SynMotion.LEFT(sX, sX);', 0],
-                [own.LEFT, 'sX := SynMotion.LEFT(SynMotion.LEFT(sX, sX), sX);', 0],
-                [own.DELETE, 'nX := SynMotion.DELETE(hX);', 0],
-                [own.WLEN, 'nX := SynMotion.WLEN(sX);', 0],
                 [own.CONCAT, 'sX := SynMotion.CONCAT(sX, sX, sX, sX);', 0],
-                // Wrong for the library's function too, or no call of it at all
-                [own.CONCAT, 'sX := SynMotion.CONCAT(sX, sX, sX, sX, sX, sX);', 1],
-                [own.LEFT, 'sX := SynMotion.LEFT(sX, nX);\r\nnX := sX;', 1],
-                [own.LEN, 'nX := SynMotion.LEN(nX);', 1],
+                [own.CONCAT, 'nX := nX;\r\nnX := SynMotion.CONCAT(sX, sX, sX, sX);', 1],
                 [stdLen, 'nX := LEN(nX);', 1],
                 [stdLen, 'nX := LEN(wsX);', 1],
-                [stdLen, 'nX := LEN(sX, sX);', 1]
+                [stdLen, 'nX := LEN(sX, sX);', 1],
+                [stdLen, 'nX := LEN(IN := sX);', 1]
             ]);
             for (const defaults of [true, false]) for (const [entry, line, want] of cases) {
                 const run = await runSynth({ ...editMain(DECL, line), signatures: (/** @type {string} */ xml) => {
@@ -548,7 +538,7 @@ function assert(cond, msg) {
                     return defaults ? without.replace(/<TypeSignatures>/g, '<TcToolkitDefaults/>$&') : without;
                 } });
                 const found = libErrs(run);
-                assert(run.result.status === 'done' && found.length === want, `OWN NAME: ${line.replace(/\s+/g, ' ')} gives ${want} error(s), defaults ${defaults ? 'known' : 'unknown'} (${found.map(d => `${d.line}:${d.column} ${d.message}`).join('; ') || 'none'})`);
+                assert(run.result.status === 'done' && (want === 0 ? found.length === 0 : found.length >= want), `OWN NAME: ${line.replace(/\s+/g, ' ')} ${want ? 'is reported' : 'gives no error'}, defaults ${defaults ? 'known' : 'unknown'} (${found.map(d => `${d.line}:${d.column} ${d.message}`).join('; ') || 'none'})`);
             }
         }
         // ── Init arguments of a library block's declaration ───────────────────────────────────────

@@ -119,7 +119,7 @@ const MEMORY_FUNCTIONS = [
 /** The function blocks of IEC_FALLBACK: the fallback names that are types. */
 const IEC_FALLBACK_FBS = ['TON', 'TOF', 'TP', 'R_TRIG', 'F_TRIG', 'CTU', 'CTD', 'CTUD', 'SR', 'RS', 'SEMA'];
 
-/** @typedef {{inputs: Array<{name: string, type: string}>, returns?: string}} CompilerFunction What a FUNCTION of the compiler takes, and its result's type. */
+/** @typedef {{inputs: Array<{name: string, type: string}>}} CompilerFunction What a FUNCTION of the compiler takes. */
 
 /**
  * Reads the manifests of the libraries next to the compiler (`<compiler dir>/libs/*.stlib`), then of those the
@@ -149,7 +149,7 @@ function readCompilerManifests(compilerPath) {
                     names.add(upper);
                     if (list === 'functionBlocks' || list === 'types') types.add(upper);
                     if (list === 'functions') {
-                        functions.set(upper, { returns: String(item.returnType || ''), inputs: (Array.isArray(item.parameters) ? item.parameters : [])
+                        functions.set(upper, { inputs: (Array.isArray(item.parameters) ? item.parameters : [])
                             .filter((/** @type {any} */ p) => p && p.direction !== 'output')
                             .map((/** @type {any} */ p) => ({ name: String(p.name || ''), type: String(p.type || '') })) });
                     }
@@ -2223,16 +2223,14 @@ function classifyMessage(message) {
 
 /**
  * @typedef {Object} CallMessage What a compiler message says is wrong with a FUNCTION's call.
- * @property {'count'|'surplus'|'parameter'|'absent'|'type'|'result'|'missing'} kind The number of arguments; a parameter it
+ * @property {'count'|'surplus'|'parameter'|'absent'|'type'|'missing'} kind The number of arguments; a parameter it
  *   does not have; one the call leaves out (`absent` for the compiler's own functions, `missing` for declared
- *   ones); an argument's type; the result's type. `surplus`: more arguments than `expected`, how many is not said.
+ *   ones); an argument's type. `surplus`: more arguments than `expected`; the message does not say how many.
  * @property {string} name The function.
  * @property {number} [expected]
  * @property {number} [got]
  * @property {string} [type] The type expected (`ANY_REAL`, `INT`).
  * @property {string[]} [inputs] The parameters named.
- * @property {number} [index] The argument's place, where the call names no parameter.
- * @property {string} [given] The type the argument has.
  */
 
 /**
@@ -2277,13 +2275,6 @@ function sameTypeClass(libraryType, compilerType) {
     return own === expected || (ANY_TYPES[expected] || []).includes(own);
 }
 
-/** Whether one of two elementary types is a text and the other is none, or they are texts of two kinds: neither is taken for the other. */
-function mixesText(/** @type {string} */ a, /** @type {string} */ b) {
-    const [x, y] = [a, b].map(t => String(t).trim().toUpperCase().replace(/\s*[([].*$/, ''));
-    const text = (/** @type {string} */ t) => t === 'STRING' || t === 'WSTRING';
-    return ELEMENTARY.has(x) && ELEMENTARY.has(y) && x !== y && (text(x) || text(y));
-}
-
 /**
  * @typedef {Object} WrittenCall The arguments of a call, as its line writes them.
  * @property {string[]} names Lower-cased, of a call with named arguments; empty for one without.
@@ -2317,80 +2308,6 @@ function writtenCall(text, at, call) {
     const names = parts.flatMap((p) => { const n = /^([A-Za-z_]\w*)\s*(?::=|=>)\s*[^\s:=][^:=]*$/.exec(p); return n ? [n[1].toLowerCase()] : []; });
     if (names.length !== parts.length && (names.length > 0 || parts.some(p => !p || /[:=]/.test(p)))) return null;
     return { names, count: parts.length };
-}
-
-/**
- * The call whose argument list a position is in, read from the source over any number of lines; null when there
- * is none. A parenthesis or bracket that is no argument list is looked through.
- * @param {string} code The unit the compiler checked, comments and strings blanked.
- * @param {number} offset
- * @returns {{name: string, index: number, param: string, written: WrittenCall|null}|null} `index`: the argument the
- *   position is in; `param`: the parameter it names, or ''.
- */
-function callAround(code, offset) {
-    let depth = 0;
-    for (let i = offset - 1; i >= 0; i--) {
-        const c = code[i];
-        if (c === ')' || c === ']') depth++;
-        else if (c === ';') return null;
-        else if ((c === '(' || c === '[') && depth > 0) depth--;
-        else if (c === '(') {
-            const head = /(?<![.\w])([A-Za-z_]\w*)\s*$/.exec(code.slice(Math.max(0, i - 200), i));
-            if (!head) continue;
-            /** @type {string[]} */
-            const args = [];
-            let index = 0;
-            let from = i + 1;
-            let nested = 0;
-            let closed = false;
-            for (let k = i + 1; k < code.length && !closed; k++) {
-                if (k === offset) index = args.length;
-                if (code[k] === '(' || code[k] === '[') nested++;
-                else if (code[k] === ';') break;
-                else if (nested > 0 && (code[k] === ')' || code[k] === ']')) nested--;
-                else if (nested === 0 && (code[k] === ',' || code[k] === ')')) {
-                    args.push(code.slice(from, k));
-                    from = k + 1;
-                    closed = code[k] === ')';
-                }
-            }
-            const names = args.map(a => (/^\s*([A-Za-z_]\w*)\s*(?::=|=>)/.exec(a) || ['', ''])[1].toLowerCase());
-            const named = names.filter(Boolean);
-            const readable = closed && args.every(a => a.trim()) && (named.length === 0 || named.length === args.length);
-            return { name: head[1], index, param: names[index] || '', written: readable ? { names: named, count: args.length } : null };
-        }
-    }
-    return null;
-}
-
-/**
- * The calls a `Cannot assign X to Y` may be about: the compiler says so of an argument of the functions it has
- * code for, and of their result, and names neither the function nor the parameter.
- * @param {string} message
- * @param {string} code The unit the compiler checked, comments and strings blanked.
- * @param {{line?: number, column?: number}} at 1-based.
- * @returns {CallMessage[]}
- */
-function assignmentCalls(message, code, at) {
-    const m = /^Cannot assign ([A-Za-z_]\w*)(?:\(\d+\))? to ([A-Za-z_]\w*)(?:\(\d+\))?$/.exec(String(message || ''));
-    const offset = m ? offsetOf(code, at) : -1;
-    if (!m || offset < 0) return [];
-    /** @type {CallMessage[]} */
-    const calls = [];
-    const own = /^([A-Za-z_]\w*)\s*\(/.exec(code.slice(offset, offset + 200));
-    if (own) calls.push({ kind: 'result', name: own[1], given: m[1] });
-    const around = callAround(code, offset);
-    if (around) calls.push({ kind: 'type', name: around.name, type: m[2], given: m[1], ...(around.param ? { inputs: [around.param] } : { index: around.index }) });
-    return calls;
-}
-
-/** The offset of a 1-based position in `text`; -1 when it is not there. */
-function offsetOf(/** @type {string} */ text, /** @type {{line?: number, column?: number}} */ at) {
-    const lines = text.split('\n');
-    const line = Number(at.line) - 1;
-    const column = Number(at.column) - 1;
-    if (!(line >= 0 && line < lines.length && column >= 0 && column <= lines[line].length)) return -1;
-    return lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + column;
 }
 
 /**
@@ -2437,8 +2354,7 @@ function libraryAllowsCall(call, variants, compiler, written) {
             if (p) return p.optional !== false;
             return sameCount ? 'paired' : true;
         };
-        if (call.kind === 'surplus') return written ? written.count > Number(call.expected) : io.length > Number(call.expected);
-        if (call.kind === 'result') return !!d.returnType && !sameTypeClass(d.returnType, String(compiler.returns || ''));
+        if (call.kind === 'surplus') return io.length > Number(call.expected);
         if (call.kind === 'count') {
             const got = Number(call.got);
             return got <= io.length && got >= inputs.filter(p => p.optional === false).length;
@@ -2446,8 +2362,8 @@ function libraryAllowsCall(call, variants, compiler, written) {
         if (call.kind === 'parameter') return !!find(first);
         if (call.kind === 'type') {
             const index = compiler.inputs.findIndex(p => p.name.toUpperCase() === first.toUpperCase());
-            const p = call.index === undefined ? find(first) || inputs[index] : inputs[call.index];
-            return !!p && !sameTypeClass(p.type, String(call.type)) && !(call.given && mixesText(p.type, call.given));
+            const p = find(first) || inputs[index];
+            return !!p && !sameTypeClass(p.type, String(call.type));
         }
         const all = (call.inputs || []).map(leftOut);
         return all.includes(false) ? false : (all.includes('paired') ? 'paired' : true);
@@ -2531,7 +2447,7 @@ function qualifiedOnlyVariables(knowledge, globalLists) {
  * Everything else — every warning, every user symbol, every unknown name — stays.
  * @param {{knownNames: Set<string>, userNames: Set<string>, owners: Set<string>, globalLists: Set<string>, qualifiedOnly?: Map<string, {list: string, name: string}>,
  *   partialIo?: Set<string>, namespaces?: Set<string>, fbInitOf?: (owner: string) => ReturnType<typeof libraryFbInit>,
- *   lacksMember?: (owner: string, name: string) => boolean, fromPack?: (owner: string) => boolean, packDoubt?: (message: string, file: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string, member: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', callOf?: (d: any) => CallMessage|null, inherited?: (file: string, name: string) => boolean}} o
+ *   lacksMember?: (owner: string, name: string) => boolean, fromPack?: (owner: string) => boolean, packDoubt?: (message: string, file: string) => boolean, openAncestry?: (name: string) => boolean, olderInterface?: (name: string, member: string) => boolean, callVerdict?: (call: CallMessage, at: {file?: string|null, line?: number, column?: number}) => boolean|'paired', inherited?: (file: string, name: string) => boolean}} o
  *   Lower-cased sets. `namespaces`: the .plcproj and virtual namespaces, so a qualified name the
  *   stripper missed is dropped when its tail is a known library name (see bareLibraryName).
  *   `fbInitOf`: see libraryFbInit; without it no message on init arguments is dropped.
@@ -2560,7 +2476,7 @@ function createLibraryFilter(o) {
             const paired = [];
             for (const d of diagnostics || []) {
                 if (!d || d.severity !== 'error') continue;
-                const call = !o.callVerdict ? null : o.callOf ? o.callOf(d) : classifyCall(d.message);
+                const call = o.callVerdict ? classifyCall(d.message) : null;
                 const verdict = call && o.callVerdict ? o.callVerdict(call, /** @type {any} */ (d)) : false;
                 if (call && verdict) {
                     const key = `${/** @type {any} */ (d).file || ''}|${call.name.toLowerCase()}`;
@@ -2742,18 +2658,7 @@ function prepareLibraryCheck(o) {
         const compiler = compilerFunctions.get(key.toUpperCase()) || (isConversionName(key.toUpperCase()) ? { inputs: [{ name: 'IN', type: 'ANY' }] } : null);
         if (!compiler || variants.length === 0) return false;
         const text = ofFile(unitTexts, String(at.file || ''));
-        if (text === undefined) return libraryAllowsCall(call, variants, compiler, null);
-        if (call.kind !== 'surplus') return libraryAllowsCall(call, variants, compiler, writtenCall(text, at, call));
-        // It points at the first argument too many, not at the call
-        const code = blankCommentsAndStrings(text);
-        const around = callAround(code, offsetOf(code, at));
-        return libraryAllowsCall(call, variants, compiler, around && around.name.toLowerCase() === key ? around.written : null);
-    };
-    /** What an error says of a FUNCTION's call; of one that names none, only what a library's function answers. */
-    const callOf = (/** @type {{message: string, file?: string|null, line?: number, column?: number}} */ d) => {
-        const text = ofFile(unitTexts, String(d.file || ''));
-        return classifyCall(d.message) || (text === undefined ? undefined
-            : assignmentCalls(d.message, blankCommentsAndStrings(text), d).find(call => compilerFunctions.has(call.name.toUpperCase()) && callVerdict(call, d) === true)) || null;
+        return libraryAllowsCall(call, variants, compiler, text === undefined ? null : writtenCall(text, at, call));
     };
     /** A library block or structure and its bases, as far as they are known. */
     const libraryChain = (/** @type {string} */ name) => {
@@ -2897,7 +2802,7 @@ function prepareLibraryCheck(o) {
         return false;
     };
     const qualifiedOnly = qualifiedOnlyVariables(knowledge, set.globalLists);
-    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, callOf, inherited, qualifiedOnly, lacksMember, fromPack, packDoubt, olderInterface, openAncestry,
+    const filters = { knownNames: knowledge.knownNames, userNames, owners: set.owners, globalLists: set.globalLists, partialIo: set.partialIo, fbInitOf, callVerdict, inherited, qualifiedOnly, lacksMember, fromPack, packDoubt, olderInterface, openAncestry,
         namespaces: filterNamespaces };
     const filter = createLibraryFilter(filters);
     // R30 D, the expression half of the no-XAE rule: a head used as `Nonsense.x` / `Nonsense.F(...)`
@@ -3046,7 +2951,7 @@ function prepareLibraryCheck(o) {
         const out = new Map();
         // The filter decides again, over the same errors: one it keeps is not a library symbol's
         for (const d of filter.select(diagnostics)) {
-            const call = callOf(/** @type {any} */ (d));
+            const call = classifyCall(d.message);
             if (call && callVerdict(call, d)) {
                 const name = spellingOf(call.name);
                 out.set(name.toLowerCase(), { name, library: libraryOf(name) });
