@@ -38,8 +38,8 @@ const LOCAL_STUB_NOTICE = 'Generated locally by TC Toolkit from the library file
     + 'Not affiliated with or endorsed by Beckhoff Automation. TwinCAT is a trademark of Beckhoff Automation GmbH & Co. KG. '
     + 'For local compilation and unit tests on a PC only; never use it on a real controller or machine, and do not redistribute it without checking the vendor library\'s terms.';
 
-/** Written into the sidecar; raised when the generated declarations change, so that older packs are made again. */
-const STUB_REVISION = 8;
+/** Written into the sidecar; raised when the generated declarations or the C++ the compiler makes of them change, so that older packs are made again. */
+const STUB_REVISION = 9;
 
 /** The default cache root (same as stubPacks.defaultCacheDir, kept independent to avoid a require cycle). */
 function defaultCacheDir() {
