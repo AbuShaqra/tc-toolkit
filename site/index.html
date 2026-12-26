@@ -49,7 +49,7 @@
     <p class="say">Declaration on top, implementation below, for every POU, method, property and action.</p>
     <ul class="pts">
       <li><b>Clean files.</b> Your edits go back into the original file and the rest stays byte for byte, so TwinCAT and Git see only what you changed.</li>
-      <li><b>Completion, Go to Definition and Find References</b> across the whole project and its libraries.</li>
+      <li><b>Go to Definition and Find References</b> across the whole project. Completion also knows its libraries.</li>
       <li><b>Live checks that stay quiet when unsure.</b> What cannot be fully resolved is never flagged.</li>
       <li><b>Rename with references.</b> Create, move, copy and rename objects, with the <code>.plcproj</code> kept in sync.</li>
     </ul>
@@ -106,10 +106,10 @@ END_TEST</code></pre>
 <pre tabindex="0"><code>FUNCTION_BLOCK MC_Power
 VAR_IN_OUT  Axis : AXIS_REF;
 VAR_INPUT   Enable : BOOL;
+            …
             Override : LREAL := 100;
             …
 VAR_OUTPUT  Status : BOOL;
-            Error : BOOL;
             …</code></pre></li>
     <li class="use editor"><h3>The editor knows the library</h3><p>On a PC without the library's data, PLC Libraries, completion and the live checks use the pack, and mark it <b>stub</b>.</p><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#stubs-in-plc-libraries">Stubs in PLC Libraries</a></li>
     <li class="use agent"><span class="via">through the built-in MCP server</span><h3>Your AI agent looks it up</h3><p>It finds the right library and reads a block's real inputs and outputs, instead of guessing names and pins.</p></li>
@@ -123,8 +123,9 @@ VAR_OUTPUT  Status : BOOL;
   </div>
   <ol>
     <li><p><code>suggest_libraries</code> Which library is made for this?</p>
-<pre><code class="language-text">1. Tc2_MC2 — PLCopen motion control for NC axes: enable, home, move absolute/relative/velocity,
-   stop, gearing, camming hooks and axis status via AXIS_REF.
+<pre><code class="language-text">Libraries for "switch a servo axis on and move it to an absolute position":
+1. Tc2_MC2 — PLCopen motion control for NC axes: enable, home, move absolute/relative/velocity, stop, gearing, camming hooks and axis status via AXIS_REF.
+…
 2. Tc2_Hydraulics — Positioning for hydraulic axes: power, home, move, stop, …
 …</code></pre></li>
     <li><p><code>find_library_symbol</code> Is there an <code>MC_PowerOn</code>?</p>
@@ -160,7 +161,7 @@ Note: this is a stub declaration (no behaviour).</code></pre></li>
     <ul class="pts">
       <li><b>It looks up real library blocks</b> in the <a href="#stubs">library stubs</a>, with tools such as <code>suggest_libraries</code>, <code>find_library_symbol</code> and <code>get_library_symbol</code>. It can add an installed library to your project.</li>
       <li><b>It checks its own work</b> with the live checks and the compiler, and can write unit tests.</li>
-      <li><b>Your unsaved edits are safe.</b> It never writes a file you have unsaved edits in.</li>
+      <li><b>Your unsaved edits are safe.</b> It does not write a file you have unsaved edits in. One <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#remote-windows">exception</a>: a remote window, with the server on your own PC.</li>
       <li><b>It cannot go online or activate.</b> Test runs and XAE builds stay off until you allow them.</li>
     </ul>
     <p class="need"><b>Needs</b>An MCP client such as Claude Code, Cursor or Codex, or VS Code 1.101 or newer for its own agent mode.</p>

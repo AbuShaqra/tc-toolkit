@@ -177,6 +177,27 @@ try {
     const listed = [...(ids.get('docs/settings.html') || [])].filter(x => x.startsWith('tcToolkit.'));
     none([...contributed.filter(k => !listed.includes(k)), ...listed.filter(k => !contributed.includes(k))], `the settings page lists the settings of package.json (${contributed.length})`);
 
+    // Their defaults: *(empty)* and *(detected)* stand for an empty value
+    const defaults = Object.assign({}, ...[].concat(JSON.parse(read('package.json')).contributes.configuration).map((/** @type {any} */ c) => c.properties));
+    const rows = [...guide.matchAll(/^\| `(tcToolkit\.[\w.]+)` \| (.+?) \| /gm)];
+    const wrongDefaults = rows.filter(([, key, shown]) => {
+        const real = defaults[key] && defaults[key].default;
+        const text = /^\*\((empty|detected)\)\*$/.test(shown) ? '' : shown.replace(/^`(.*)`$/, '$1');
+        return text !== (typeof real === 'string' ? real : JSON.stringify(real));
+    }).map(([, key, shown]) => `${key}: guide ${shown}, package.json ${JSON.stringify(defaults[key] && defaults[key].default)}`);
+    assert(rows.length === contributed.length, `the guide has one row for each setting (${rows.length} of ${contributed.length})`);
+    none(wrongDefaults, 'the defaults in the guide are those of package.json');
+
+    // ── The stylesheet and the script name elements that exist ──────────────────────────────────
+    const allIds = new Set([...ids.values()].flatMap(x => [...x]));
+    const selectors = read('site/assets/site.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{[^{}]*\}/g, ' ');
+    const cssIds = [...selectors.matchAll(/#([a-z][\w-]*)/gi)].map(m => m[1]);
+    const script = read('site/assets/site.js').replace(/^\s*\/\/.*$/gm, '');
+    const jsIds = [...script.matchAll(/\$\$?\('([^']*)'/g)].flatMap(m => [...m[1].matchAll(/#([\w-]+)/g)].map(x => x[1]));
+    assert(cssIds.length > 0 && jsIds.length > 0, `site.css and site.js name elements by id (${cssIds.length}, ${jsIds.length})`);
+    none([...new Set(cssIds)].filter(x => !allIds.has(x)).map(x => `site.css #${x}`), 'every #id in site.css exists on a page');
+    none([...new Set(jsIds)].filter(x => !allIds.has(x)).map(x => `site.js #${x}`), 'every #id site.js looks up exists on a page');
+
     // ── Reading ─────────────────────────────────────────────────────────────────────────────────
     /** @type {string[]} */
     const long = [];

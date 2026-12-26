@@ -87,7 +87,7 @@
             a.textContent = x.h || x.p;
             const at = x.t.toLowerCase().indexOf(words[0]);
             const from = at < 40 ? 0 : x.t.lastIndexOf(' ', at - 25) + 1;
-            small.textContent = x.p + ' · ' + x.t.slice(from, from + 110);
+            small.textContent = x.t ? `${x.p} · ${x.t.slice(from, from + 110)}` : x.p;
             a.append(small);
             li.append(a);
             hits.append(li);
@@ -109,6 +109,8 @@
     };
     $$('.find').forEach(b => b.addEventListener('click', open));
     field.addEventListener('input', find);
+    // A search field takes the first Escape to clear itself; here one closes the dialog
+    field.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dialog.close(); } });
     hits.addEventListener('click', (e) => { if (e.target.closest('a')) dialog.close(); });
     $('form', dialog).addEventListener('submit', (e) => {
         e.preventDefault();

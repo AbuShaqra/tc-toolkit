@@ -54,7 +54,7 @@ const GROUPS = [
         { id: 'library-stubs', desc: 'Free packs that declare more than 150 TwinCAT libraries: unit tests compile, the editor knows the blocks, and AI agents look them up.' },
         { id: 'plc-libraries-explorer', desc: 'Browse every referenced library by its namespace and insert ready-to-fill calls.' },
         { id: 'add-or-install-a-library', desc: 'Reference a library that is installed on this PC, or install a missing one with Beckhoff\'s tcpkg.' },
-        { id: 'update-library-definitions', desc: 'Give the editor and the build the full signatures of the libraries your project uses.', needs: 'TwinCAT XAE, only for libraries that are not installed as <code>.library</code> archives.', was: ['-twincat-xae-is-needed-only-when-a-library-is-not-an-installed-library-archive'] }] },
+        { id: 'update-library-definitions', desc: 'Give the editor and the build the full signatures of the libraries your project uses.', needs: 'Nothing more when every library your project references is installed as a <code>.library</code> archive. If one is not: Windows with TwinCAT XAE.', was: ['-twincat-xae-is-needed-only-when-a-library-is-not-an-installed-library-archive'] }] },
     { title: 'Check, test and review', desc: 'Find mistakes before the machine does.', pages: [
         { id: 'build-project', desc: 'Check a whole PLC project offline with the bundled IEC 61131-3 compiler.', needs: NODE_NEED },
         { id: 'unit-tests', desc: 'Write tests in Structured Text and run them on your PC from VS Code\'s Test Explorer.', needs: 'Node.js 22 or newer, and g++ 7 or later. <a href="#what-unit-tests-need">How to get them</a>.' },
@@ -370,7 +370,7 @@ ${footer('../')}${movedMap(MOVED_HOME)}`
         first: `<base href="/">\n<script>if (location.pathname.startsWith('/tc-toolkit/')) document.querySelector('base').href = '/tc-toolkit/';</script>\n`,
         head: head({ title: 'Page not found · TC Toolkit', desc: 'This address is not a page of tctoolkit.dev.', file: '', root: '' }),
         body: `${header('')}
-<main id="content" tabindex="-1"><div class="in docs"><div class="page wide"><div class="art"><h1>This page does not exist</h1><p class="sum">The address may be old, or mistyped.</p>
+<main id="content" tabindex="-1"><div class="in"><div class="page wide lone"><div class="art"><h1>This page does not exist</h1><p class="sum">The address may be old, or mistyped.</p>
 <p><button class="find btn" type="button">${MAG}Search the docs</button></p>
 <ul><li><a href="docs/">All documentation pages</a></li><li><a href="docs/get-started.html">Get started</a></li><li><a href="./">The front page</a></li></ul>
 <p>Did a link on this site bring you here? Please <a href="${GH}/issues">report it</a>.</p></div></div></div></main>
