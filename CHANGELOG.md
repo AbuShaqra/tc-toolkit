@@ -43,17 +43,22 @@
   enabled, the variant and group names.
 - **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
   declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
-- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 120 features, among them omitted named
-  arguments, trailing commas in calls and enums, short-circuit boolean operators, statement labels, `S=`/`R=`
-  assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT` variables, arguments on ACTION calls and
-  `VAR_IN_OUT CONSTANT`. `ANY_TO_<type>` conversions and arrays without elements (`ARRAY[1..0]`) are accepted, and a constant index
-  outside an array's bounds is an error. `__DELETE` through a pointer to a base block runs the `FB_exit` of the block
-  that was created. A method or property that replaces an inherited one with another access specifier is an error. As in
-  TwinCAT, an integer stored into a pointer is now a warning, and an error in a block
-  no PROGRAM uses is a warning: Build Project leaves such a block out. `{attribute 'qualified_only'}` is
-  honoured on global variable lists and enumerations, also on a library's lists: a variable of such a library list
-  written without the list's name is an error that says what to write.
-- **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages.
+- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 120 features:
+  - Now accepted, among others: omitted named arguments, trailing commas in calls and enums, short-circuit boolean
+    operators, statement labels, `S=`/`R=` assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT`
+    variables, arguments on ACTION calls, `VAR_IN_OUT CONSTANT`, `ANY_TO_<type>` conversions and arrays without elements
+    (`ARRAY[1..0]`).
+  - Now an error: a constant index outside an array's bounds, and a method or property that replaces an inherited one with
+    another access specifier.
+  - Now a warning, as in TwinCAT: an integer stored into a pointer, and an error in a block no PROGRAM uses. Build Project
+    leaves such a block out.
+  - `{attribute 'qualified_only'}` is honoured on global variable lists and enumerations, also on a library's lists: a
+    variable of such a library list written without the list's name is an error that says what to write.
+  - `__DELETE` through a pointer to a base block runs the `FB_exit` of the block that was created.
+- **The website** [tctoolkit.dev](https://tctoolkit.dev), with the user guide as pages, a search, and light and dark following
+  your system.
+- **A clearer user guide.** Short sections with their own headings, what each feature needs, and the library stubs as a
+  chapter of their own, with an example of an AI agent looking up a library block.
 
 ### Changed
 - **A library type this machine cannot verify is a note, not an error.** Such a type, written behind a library or
@@ -266,7 +271,7 @@ ones you may notice:
 ## 0.11.1
 
 ### New
-- **On the VS Code Marketplace and Open VSX**: from this version TC Toolkit installs from the Extensions view
+- **On the VS Code Marketplace**: from this version TC Toolkit installs from the Extensions view
   (publisher `a-abushaqra`); the VSIX on GitHub Releases stays available.
 
 ### Changed

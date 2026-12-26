@@ -18,34 +18,60 @@ started* in the TC Toolkit sidebar or on the start page). What changed in each r
 
 ## Install
 
-From version 0.11.1, TC Toolkit is on the
-[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit)
-and on [Open VSX](https://open-vsx.org/extension/a-abushaqra/twincat-plc-toolkit) (for VSCodium and
-other editors that use it):
+You need no TwinCAT to edit, check and test a project.
 
-1. In the **Extensions** view, search for **TC Toolkit** and click **Install** — or run
-   `code --install-extension a-abushaqra.twincat-plc-toolkit`.
-2. Open the folder with your TwinCAT solution or PLC project and open any `.TcPOU`.
+### Install and make a first edit
 
-**Without marketplace access** (an offline PC, or a version before 0.11.1): download
-`twincat-plc-toolkit-<version>.vsix` from the
-[GitHub Releases](https://github.com/AbuShaqra/tc-toolkit/releases) and install it with
-**Extensions** view → **⋯** → **Install from VSIX…**, or
-`code --install-extension twincat-plc-toolkit-<version>.vsix --force`. After replacing an older version
-this way, **fully restart VS Code**.
+1. **Install the extension.** In VS Code's **Extensions** view, search for **TC Toolkit** and click **Install**. It is on the
+   [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit). Or run:
 
-> If a `.TcPOU` opens as raw XML, right-click the tab → **Reopen Editor With… → TC Toolkit**.
+   ```sh
+   code --install-extension a-abushaqra.twincat-plc-toolkit
+   ```
 
-**Requirements**
+2. **Open your project.** Use *File → Open Folder* and choose the folder with your TwinCAT solution or PLC project. The **TC
+   Toolkit** icon in the Activity Bar shows its objects and libraries. No project at hand?
+   [Create one](docs/user-guide.md#create-a-new-twincat-project).
 
-- **VS Code** `^1.67.0` — nothing else for editing, the explorers and the language support.
-- **Node.js 22 or newer** for *Build Project* — found by itself (VS Code's own runtime is enough when
-  it is Node.js 22+); otherwise install it or set `tcToolkit.compiler.nodePath`.
-- **TwinCAT XAE** for *Update Library Definitions* when a referenced library is not installed as a
-  `.library` archive (Windows and Windows PowerShell), and for *Build and Activate through XAE*;
-  **TwinCAT XAE or XAR** on this PC for online monitoring (or direct mode without TwinCAT).
-- Optional: **g++ 7 or later** for *Build with g++*, and Microsoft's **C/C++** extension for
-  IntelliSense on the generated C++.
+3. **Open a `.TcPOU`** from **PLC Objects**. You see the declaration on top and the implementation below.
+
+4. **Edit it.** With **Auto Sync** on (the default), every edit is written to the file as you type. To save with Ctrl+S instead,
+   turn it off in the editor's **Actions** menu.
+
+> **It opens as raw XML?** Right-click the tab → **Reopen Editor With… → TC Toolkit**.
+
+### What each feature needs
+
+| To do this | TwinCAT on this PC? | What you need |
+|---|---|---|
+| **Edit, navigate, complete, live checks** | No | VS Code 1.67 or newer |
+| **Create a project, generate ST** | No | VS Code 1.67 or newer |
+| **Check with *Build Project*** | No | Node.js 22 or newer. VS Code's own runtime is enough when it is Node.js 22+ |
+| **Run unit tests** | No | Node.js 22 or newer, and **g++ 7 or later** |
+| **Review changes as ST** | No | A project in a Git repository |
+| **Work with an AI agent** | No | An MCP client, or VS Code 1.101 or newer for its own agent mode |
+| **Update Library Definitions** | Only for libraries not installed as `.library` archives | For those: Windows, Windows PowerShell and TwinCAT XAE |
+| **Build and activate through XAE** | Yes: XAE | Windows |
+| **Monitor online, as XAE does** | Yes: XAE or XAR | A running PLC, on this PC or reached over a route set up in XAE |
+| **Monitor online in direct mode** | No | A running PLC with a static route to this PC, and the [direct mode settings](docs/user-guide.md#connection-modes) |
+
+- **Node.js** is found by itself. Otherwise install it, or set `tcToolkit.compiler.nodePath`.
+- **g++** on Windows comes with MinGW-w64: see [what unit tests need](docs/user-guide.md#what-unit-tests-need).
+- Optional: g++ also for *Build with g++*, and Microsoft's **C/C++** extension for IntelliSense on the generated C++.
+
+### Install without the Marketplace
+
+For an offline PC, or a version before 0.11.1:
+
+1. Download `twincat-plc-toolkit-<version>.vsix` from the
+   [GitHub Releases](https://github.com/AbuShaqra/tc-toolkit/releases).
+2. In the **Extensions** view, open the **⋯** menu and choose **Install from VSIX…**. Or run:
+
+   ```sh
+   code --install-extension twincat-plc-toolkit-<version>.vsix --force
+   ```
+
+3. If it replaced an older version, **fully restart VS Code**.
 
 ## Features
 
@@ -83,8 +109,10 @@ Each heading links to its section of the user guide.
   this PC you pick and confirm; the PLC program is installed as an autostart boot project.
 - **[Unit tests](docs/user-guide.md#unit-tests)** — tests written in Structured Text in sidecar
   `*.test.st` files, run on your PC from the Test Explorer with the bundled compiler and g++.
-  **[Library stubs](docs/user-guide.md#library-stubs)** let code that calls vendor libraries compile
-  there, and give the editor a library's definitions on a machine without its data.
+- **[Library stubs](docs/user-guide.md#library-stubs)** — a free pack of declarations for each of more than
+  150 TwinCAT libraries. Code that calls them compiles in a unit test without TwinCAT, the editor knows
+  their blocks on a machine without the library's data, and an AI agent looks up their real inputs and
+  outputs through the [MCP library tools](docs/user-guide.md#library-tools).
 - **[Compare as ST](docs/user-guide.md#compare-twincat-xml-as-st)** — Git diffs of an object's
   Structured Text with the XML metadata stripped: from the editor, in Source Control, and optionally in
   plain `git diff`.
@@ -107,7 +135,8 @@ TC Toolkit includes an MCP server, so a coding agent — in an MCP client, or in
 can work on a TwinCAT PLC project **through TC Toolkit's own engine** instead of hand-editing the XML: read
 and replace declarations and implementations, create and delete objects, members and folders with the
 `.plcproj` kept in step, run the language checks and the bundled compiler's check, write unit tests, see
-its changes as ST diffs, look up vendor libraries and add or remove library references, and — only if you
+its changes as ST diffs, look up the real blocks of vendor libraries in the [library stubs](docs/user-guide.md#library-stubs)
+instead of guessing them, add or remove library references, and — only if you
 allow it — run the tests and build through XAE.
 
 Click **Connect AI Agent…** (the sparkle button in the PLC Objects title bar, or the Start Page's AI agents
