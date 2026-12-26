@@ -221,7 +221,7 @@ function fillType(local, stub, exported) {
  * @param {Array<any>} local
  * @param {Array<any>} stubs
  * @param {boolean} exported Whether XAE exported the library: its list of types is then complete.
- * @returns {{types: Array<any>, filled: number}} `filled` counts the types added or completed.
+ * @returns {{types: Array<any>, filled: number}} `filled` counts the types added or completed; one that only got its modifiers is a new object and not counted.
  */
 function fillTypes(local, stubs, exported) {
     const byName = new Map(stubs.map((t) => [t.name.toUpperCase(), t]));
@@ -279,7 +279,8 @@ function withStubTypes(catalog, files, versions = new Map()) {
             const stub = { packVersion: pack.version, libraryVersion: (ownName && versions.get(key)) || '' };
             if (local.length === 0) return { ...entry, types: pack.types, stub: { ...stub, partial: false } };
             const { types, filled } = fillTypes(local, pack.types, exported);
-            return filled > 0 ? { ...entry, types, stub: { ...stub, partial: true } } : entry;
+            if (filled > 0) return { ...entry, types, stub: { ...stub, partial: true } };
+            return types.some((t, i) => t !== local[i]) ? { ...entry, types } : entry; // modifiers only
         }
         return entry;
     });

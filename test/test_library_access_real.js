@@ -9,7 +9,8 @@
 const os = require('os');
 const path = require('path');
 const cc = require('../src/compileCheck');
-const { applyPackDeclarations, prepareLibraryCheck, EMPTY_KNOWLEDGE } = require('../src/libraryDecls');
+const { applyArchiveDeclarations, applyPackDeclarations, prepareLibraryCheck, EMPTY_KNOWLEDGE } = require('../src/libraryDecls');
+const { archiveDeclarations } = require('../src/core/libraryArchiveDecls');
 const { packRecords } = require('../src/core/stubPackDecls');
 
 const dialectFile = path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json');
@@ -67,6 +68,19 @@ function assert(cond, msg) {
     await accepts('two libraries: FINAL in one', [fb('FINAL FB_X'), fb('FB_X')], fb('FB_U EXTENDS Syn1.FB_X') + main('x : FB_U;', 'x();'));
     await accepts('two libraries: PROTECTED in one, no such member in the other', [fb('FB_X', method('PROTECTED Go')), fb('FB_X', method('Stop'))], fb('FB_U EXTENDS Syn1.FB_X', method('Go')) + main('x : FB_U;', 'n := x.Go();'));
     await refuses('two libraries: closed in both', /Cannot call PRIVATE method 'Go'/, [fb('FB_X', method('PRIVATE Go')), fb('FB_X', method('PRIVATE Go'))], main('x : Syn1.FB_X;', 'n := x.Go();'));
+    await refuses('two libraries: PRIVATE in one, INTERNAL in the other', /'Go' of 'FB_X'/, [fb('FB_X', method('PRIVATE Go')), fb('FB_X', method('INTERNAL Go'))], main('x : Syn1.FB_X;', 'n := x.Go();'));
+    const closedBase = fb('FB_B', method('PRIVATE Go')) + fb('FB_X EXTENDS FB_B');
+    await accepts('two libraries: closed in the base of one', [closedBase, fb('FB_X', method('Go'))], main('x : Syn1.FB_X;', 'n := x.Go();'));
+    await accepts('two libraries: ABSTRACT in the base of one', [fb('ABSTRACT FB_B', method('ABSTRACT Go')) + fb('ABSTRACT FB_X EXTENDS FB_B'), fb('FB_X', method('Go'))], fb('FB_U EXTENDS Syn1.FB_X') + main('x : FB_U;', 'x();'));
+    await refuses('two libraries: closed in the base of both', /Cannot call PRIVATE method 'Go'/, [closedBase, closedBase], main('x : Syn1.FB_X;', 'n := x.Go();'));
+    // The same for two libraries installed as archives
+    {
+        const archive = (/** @type {string} */ text, /** @type {number} */ i) => ({ library: `Arc${i}`, namespace: `Arc${i}`, ...archiveDeclarations(packRecords(text, `G${i}`), { library: `Arc${i}`, namespace: `Arc${i}` }) });
+        const kept = (/** @type {string[]} */ ...texts) => { const decls = new Map(); applyArchiveDeclarations(texts.map(archive), decls, new Set(), new Map()); return decls.get('fb_x').methods[0].visibility; };
+        assert(kept(fb('FB_X', method('PRIVATE Go')), fb('FB_X', method('Go'))) === undefined, 'two archives: open in one');
+        assert(kept(fb('FB_X', method('PRIVATE Go')), fb('FB_X', method('PRIVATE Go'))) === 'PRIVATE', 'two archives: closed in both');
+        assert(kept(fb('FB_X', method('PRIVATE Go')), fb('FB_Y')) === 'PRIVATE', 'one archive with that name');
+    }
     // A project block repeats what its library base keeps to itself
     for (const access of ['INTERNAL', 'PRIVATE']) {
         await accepts(`a derived block has a property whose SET is ${access} in the base`, [fb('FB_D', prop('Q', '', access))], fb('FB_U EXTENDS FB_D', prop('Q', '', access)) + main('u : FB_U;', 'n := u.Q;'));

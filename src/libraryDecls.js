@@ -951,6 +951,45 @@ function libraryAttribution(index, decls) {
 }
 
 /**
+ * Two referenced libraries have a block of one name, and the namespace is not written for the check, so a use may mean
+ * either: only the modifiers both have count, of the block and of all it inherits.
+ * @param {Array<{key: string, others: Map<string, RawDecl>}>} twins The block's key, and the other library's declarations.
+ * @param {Map<string, RawDecl>} decls
+ */
+function keepAgreedModifiers(twins, decls) {
+    const chain = (/** @type {string} */ key, /** @type {(k: string) => RawDecl|undefined} */ of) => {
+        /** @type {RawDecl[]} */
+        const out = [];
+        for (let d = of(key); d && d.kind === 'fb' && !out.includes(d);) {
+            out.push(d);
+            d = of(String(d.extendsType || '').split('.').pop().toLowerCase());
+        }
+        return out;
+    };
+    const closed = (/** @type {string|undefined} */ access) => /^(?:PRIVATE|INTERNAL)$/.test(access || '');
+    const agreed = (/** @type {any} */ mine, /** @type {any} */ its) => {
+        const out = { ...mine };
+        for (const k of ['visibility', 'getVisibility', 'setVisibility', 'abstract', 'final']) {
+            if (out[k] && !(its && (its[k] === out[k] || (closed(its[k]) && closed(out[k]))))) delete out[k];
+        }
+        return out;
+    };
+    for (const { key, others } of twins) {
+        const other = chain(key, k => others.get(k) || decls.get(k));
+        const first = (/** @type {'methods'|'properties'} */ list, /** @type {string} */ name) => {
+            for (const d of other) for (const m of /** @type {any[]} */ (d[list] || [])) if (m.name.toLowerCase() === name) return m;
+            return undefined;
+        };
+        for (const d of chain(key, k => decls.get(k))) {
+            const out = { ...d };
+            for (const list of /** @type {const} */ (['methods', 'properties'])) if (d[list]) out[list] = (/** @type {any[]} */ (d[list])).map(m => agreed(m, first(list, m.name.toLowerCase())));
+            if (d.name.toLowerCase() === key) Object.assign(out, { abstract: !!d.abstract && !!other[0].abstract, final: !!d.final && !!other[0].final });
+            decls.set(d.name.toLowerCase(), out);
+        }
+    }
+}
+
+/**
  * Puts the declarations of the libraries installed as `.library` archives in place of what the `.tmc` and the
  * dump say of the same symbols: the archive is the library's own source, of the version the project resolves. The
  * `.tmc` may be of an older version, but gives a block's actions, which the archive's reading does not. A symbol
@@ -962,6 +1001,8 @@ function libraryAttribution(index, decls) {
  */
 function applyArchiveDeclarations(libraries, decls, knownNames, callables) {
     const same = (/** @type {string|undefined} */ a, /** @type {string} */ b) => !!a && a.toLowerCase() === b.toLowerCase();
+    /** @type {Array<{key: string, others: Map<string, RawDecl>}>} */
+    const twins = [];
     for (const lib of libraries) {
         const own = (/** @type {RawDecl} */ d) => same(d.library, lib.library) || same(d.namespace, lib.namespace);
         for (const n of lib.names) knownNames.add(n.toLowerCase());
@@ -970,7 +1011,10 @@ function applyArchiveDeclarations(libraries, decls, knownNames, callables) {
             if ((d.kind === 'fb' || d.kind === 'function') && d.topLevel) callables.set(key, [...(callables.get(key) || []).filter(c => !own(c)), d]);
             const had = decls.get(key);
             if (had && had.kind === 'gvl' && d.kind === 'gvl' && (had.shared || !own(had))) { mergeLists(had, d, true); continue; }
-            if (had && !own(had) && (had.namespace || had.origin !== 'sig')) continue;
+            if (had && !own(had) && (had.namespace || had.origin !== 'sig')) {
+                if (had.kind === 'fb' && d.kind === 'fb' && d.topLevel) twins.push({ key, others: new Map(lib.decls.map(x => [x.name.toLowerCase(), x])) });
+                continue;
+            }
             if (had && d.kind === 'fb') d.actions = [...new Set([...(d.actions || []), ...(had.actions || [])])];
             // The .tmc has a constant's effective value: of an expression, or as the project sets a library parameter
             if (had && had.kind === 'gvl' && d.kind === 'gvl') {
@@ -984,6 +1028,7 @@ function applyArchiveDeclarations(libraries, decls, knownNames, callables) {
             decls.set(key, d);
         }
     }
+    keepAgreedModifiers(twins, decls);
 }
 
 /**
@@ -1054,12 +1099,14 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
     const given = new Map();
     /** @type {Set<string>} the `list.constant` a pack of the list's own library gives */
     const ownGiven = new Set();
-    /** @type {Array<[RawDecl, RawDecl]>} a block and the one of that name in a pack of another referenced library */
+    /** @type {Array<{key: string, others: Map<string, RawDecl>}>} */
     const twins = [];
     // A name in the project's code means a referenced library's
     for (const pack of [...packs].sort((a, b) => Number(b.referenced) - Number(a.referenced))) {
         if (fromArchive.some(d => same(d.library, pack.library))) continue;
-        for (const d of packDeclarations(pack.records, pack)) {
+        const all = packDeclarations(pack.records, pack);
+        const others = new Map(all.map(d => [d.name.toLowerCase(), d]));
+        for (const d of all) {
             // The pack does not know the fields: it says no more than the name does
             if (d.kind === 'struct' && !d.extendsType && (d.members || []).length === 0) continue;
             // A list may be named like a type of another library
@@ -1078,7 +1125,7 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
             }
             const own = same(had.library, pack.library) || same(had.namespace, pack.namespace);
             if (packOnly.has(key) && packOnly.get(key) === pack.referenced && !/^(?:fb|function|gvl)$/.test(d.kind)) joinTypes(had, d);
-            if (had.kind === 'fb' && d.kind === 'fb' && !own && pack.referenced) twins.push([had, d]);
+            if (had.kind === 'fb' && d.kind === 'fb' && !own && pack.referenced) twins.push({ key, others });
             if (had.kind !== d.kind || had.origin === 'archive') continue;
             if (d.kind === 'gvl') {
                 const members = new Map((had.members || []).map(m => [m.name.toLowerCase(), m]));
@@ -1102,20 +1149,7 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
             }
         }
     }
-    // The namespace is not written for the check, so a use may mean either block: only the modifiers both have count
-    for (const [had, other] of twins) {
-        const agreed = (/** @type {any} */ mine, /** @type {any} */ its) => {
-            const out = { ...mine };
-            for (const k of ['visibility', 'getVisibility', 'setVisibility', 'abstract', 'final']) if (out[k] && (!its || its[k] !== out[k])) delete out[k];
-            return out;
-        };
-        for (const list of /** @type {const} */ (['methods', 'properties'])) {
-            const its = new Map((/** @type {any[]} */ (other[list] || [])).map(m => [m.name.toLowerCase(), m]));
-            if (had[list]) had[list] = (/** @type {any[]} */ (had[list])).map(m => agreed(m, its.get(m.name.toLowerCase())));
-        }
-        if (!other.abstract) delete had.abstract;
-        if (!other.final) delete had.final;
-    }
+    keepAgreedModifiers(twins, decls);
     // The other sources put the lists of one name (`Global_Variables`) of several libraries together, under one
     // library's name: there a constant takes the value all packs that have it agree on
     for (const [key, all] of given) {
@@ -2926,6 +2960,7 @@ function prepareLibraryCheck(o) {
 }
 
 module.exports = {
+    applyArchiveDeclarations,
     ELEMENTARY,
     MAX_DECLARATION_FILES,
     compilerProvidedNames,

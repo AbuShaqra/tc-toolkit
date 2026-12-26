@@ -18,7 +18,7 @@ const { pathToFileURL } = require('url');
 const { scanWorkspace } = require('../src/lsp/workspaceScan');
 const { createIndexLibraries } = require('../src/lsp/libraryIndex');
 const { applyLibraryStubs } = require('../src/lsp/libraryStubs');
-const { stlibTypes, fillTypes } = require('../src/core/stubCatalog');
+const { stlibTypes, fillTypes, withStubTypes } = require('../src/core/stubCatalog');
 const { parseAndIndexDocument } = require('../src/lsp/parser');
 const { registerLibrarySymbolNodes, getLibraryCatalog, ensureLibraryRegistry, getQualifiedLibraryNode } = require('../src/lsp/libsymbols');
 const { getLibraryNamespaces, isLibraryNamespace } = require('../src/lsp/libraries');
@@ -287,6 +287,10 @@ try {
         const mine = types.find((t) => t.name === 'FB_Guard');
         assert(!('stub' in mine) || mine.stub !== 'part' || mine.methods.some((m) => m.stub), 'access: a type that only gets modifiers is no part stub');
         const plain = fillTypes([{ name: 'FB_Guard', kind: 'fb', members: [], methods: [{ name: 'Open', returnType: 'BOOL', params: [] }], properties: [{ name: 'nVal2' }] }], stlibTypes(JSON.parse(fs.readFileSync(marked, 'utf8'))), true);
+        // The Libraries view and the language server take them too when the pack fills nothing else
+        const known = [{ namespace: 'LibA', title: 'LibA', include: 'LibA', exported: true, types: [{ name: 'FB_Guard', kind: 'fb', members: [], methods: [{ name: 'Priv', returnType: 'BOOL', params: [] }], properties: [{ name: 'nHid2' }] }] }];
+        const [viewed] = withStubTypes(known, new Map([['LIBA', marked]]));
+        assert(viewed.types[0].abstract === true && viewed.types[0].methods[0].access === 'PRIVATE' && !viewed.stub && !viewed.types[0].stub, `access: the view shows them on a fully known block, without a stub label (${JSON.stringify(viewed)})`);
         assert(plain.types[0].abstract === true && plain.filled === 0, `access: a block's own ABSTRACT arrives without a marked member (${JSON.stringify(plain.types[0])})`);
         assert(mine.methods[0].access === 'INTERNAL' && !mine.methods[0].stub && mine.properties[0].access === 'PRIVATE' && !('access' in local[0].methods[0]), 'access: a member another source lists gets its access from the pack');
     }
