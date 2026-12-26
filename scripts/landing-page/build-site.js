@@ -20,6 +20,7 @@
 
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { Marked } = require('marked');
@@ -225,7 +226,7 @@ function buildSite(options = {}) {
                     const head = cells(header);
                     if (head[0] === 'Setting') return settingsList(rows.map(cells));
                     const label = head.map(h => esc(unesc(plain(h))));
-                    return `<div class="tbl" role="region" aria-label="Table: ${label.join(', ')}" tabindex="0"><table class="stack"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cells(r).map(breaks).map((c, i) => i ? `<td data-l="${label[i]}">${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>\n`;
+                    return `<div class="tbl" role="region" aria-label="Table: ${label.join(', ')}" tabindex="0"><table class="stack"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${cells(r).map(breaks).map((c, i) => i ? `<td data-l="${label[i]}${/[?:]$/.test(label[i]) ? '' : ':'}">${c}</td>` : `<th scope="row">${c}</th>`).join('')}</tr>`).join('')}</tbody></table></div>\n`;
                 }
             }
         });
@@ -244,11 +245,14 @@ function buildSite(options = {}) {
     const MAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
     const header = (/** @type {string} */ root, current = '') => {
         const link = (/** @type {string} */ href, /** @type {string} */ text, /** @type {string} */ name) => `<a href="${root}${href}"${name && name === current ? ' aria-current="true"' : ''}>${text}</a>`;
-        return `<header class="top"><a class="skip" href="#content">Skip to content</a><div class="in"><a class="brand" href="${root || './'}"><img src="${root}assets/marketplace-icon.png" width="34" height="34" alt="">TC Toolkit</a><button class="find" type="button" aria-label="Search the docs">${MAG}<span>Search docs</span></button><button class="burger" type="button" aria-expanded="false" aria-controls="ui-menu">Menu</button><nav id="ui-menu" aria-label="Main">${link('#features', 'Features', '')}${link('#stubs', 'Library stubs', '')}${link('docs/', 'Docs', 'docs')}${link('docs/changelog.html', 'Changelog', 'changelog')}<a href="${GH}">GitHub</a><a class="btn red" href="${root}docs/get-started.html">Get started</a></nav></div></header>`;
+        return `<header class="top"><a class="skip" href="#content">Skip to content</a><div class="in"><a class="brand" href="${root || './'}"><img src="${root}assets/marketplace-icon.png" width="34" height="34" alt="">TC Toolkit</a><button class="find" type="button" aria-label="Search the docs">${MAG}<span>Search docs</span></button><button class="burger" type="button" aria-expanded="false" aria-controls="ui-menu"><span>Menu</span></button><nav id="ui-menu" aria-label="Main">${link('#features', 'Features', '')}${link('#stubs', 'Library stubs', '')}${link('docs/', 'Docs', 'docs')}${link('docs/changelog.html', 'Changelog', 'changelog')}<a href="${GH}">GitHub</a><a class="btn red" href="${root}docs/get-started.html">Get started</a></nav></div></header>`;
     };
     const footer = (/** @type {string} */ root) => `<footer class="foot"><div class="in"><p>Built by <a href="https://www.linkedin.com/in/aabushaqra/">A. AbuShaqra</a>. TC Toolkit is an independent project, not affiliated with, endorsed by, or sponsored by Beckhoff Automation GmbH &amp; Co. KG. TwinCAT is a registered trademark of Beckhoff Automation GmbH, used here only to describe compatibility.</p><ul><li><a href="${root}docs/">Docs</a></li><li><a href="${GH}">GitHub</a></li><li><a href="${GH_BLOB}LICENSE">License</a></li><li><a href="https://www.linkedin.com/in/aabushaqra/">LinkedIn</a></li><li><a href="mailto:hello@tctoolkit.dev">hello@tctoolkit.dev</a></li></ul></div></footer>
 <dialog id="ui-search" aria-label="Search the docs"><form><label for="ui-q">Search the docs<input id="ui-q" type="search" autocomplete="off"></label><button class="x" type="button">Close</button></form><p id="ui-count" role="status"></p><ul id="ui-hits"></ul></dialog>
 <dialog id="ui-big" aria-label="Screenshot at full size"><div class="bar"><span></span><button class="x" type="button">Close</button></div><div class="pan" tabindex="0"><img alt=""></div></dialog>`;
+    // The styles and the script carry their content's hash: a browser keeps a file for ten minutes, and a new page with old
+    // styles is unreadable (it happened when the redesign went live).
+    const asset = (/** @type {string} */ name) => `assets/${name}?v=${crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, 'site', 'assets', name), 'utf8').replace(/\r\n/g, '\n')).digest('hex').slice(0, 10)}`;
     /** The head of a page. `file` is its path in the site; '' for a page without a preview (404). */
     const head = (/** @type {{title: string, desc: string, file: string, root: string, image?: string}} */ { title, desc, file, root, image = 'assets/ide.png' }) => {
         const url = SITE + file.replace(/(^|\/)index\.html$/, '$1');
@@ -264,8 +268,8 @@ ${file ? `<link rel="canonical" href="${url}">
 <meta name="twitter:card" content="summary_large_image">` : '<meta name="robots" content="noindex">'}
 <meta name="theme-color" content="#1b1b1c">
 <link rel="icon" type="image/png" href="${root}assets/marketplace-icon.png">
-<link rel="stylesheet" href="${root}assets/site.css">
-<script src="${root}assets/site.js" defer></script>`;
+<link rel="stylesheet" href="${root}${asset('site.css')}">
+<script src="${root}${asset('site.js')}" defer></script>`;
     };
     const shell = (/** @type {{head: string, body: string, first?: string}} */ p) => `<!DOCTYPE html>
 <html lang="en">
