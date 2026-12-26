@@ -128,6 +128,15 @@ function inputsOf(project) {
         const names = ld.compilerProvidedNames(BUNDLED);
         assert(['TON', 'R_TRIG', 'CTU', 'CONCAT', 'LIMIT', 'DINT'].every(n => names.has(n)) && !names.has('F_SYNADD'),
             'COMPILER: the bundled libraries\' function blocks and functions are read from their manifests');
+        // Without these, a library's own MEMCPY or WLEN would be declared over the compiler's.
+        assert(['LTON', 'WLEN', 'WCONCAT', 'MEMCPY', 'MEMMOVE', 'MEMSET', 'MEMCMP'].every(n => names.has(n)),
+            'COMPILER: also what the libraries of the dialect declare, the memory functions included, which have no file');
+        const functions = ld.readCompilerManifests(BUNDLED).functions;
+        const inputsOfFn = (/** @type {string} */ n) => ((functions.get(n) || {}).inputs || []).map((/** @type {any} */ p) => p.name).join();
+        assert(inputsOfFn('LEN') === 'STR' && inputsOfFn('CONCAT') === 'STR1,STR2' && inputsOfFn('LIMIT') === 'MN,IN,MX',
+            `COMPILER: where the dialect's library and the bundled one have a function, the dialect's inputs count (${inputsOfFn('LEN')}; ${inputsOfFn('CONCAT')}; ${inputsOfFn('LIMIT')})`);
+        assert(inputsOfFn('MEMCPY').toUpperCase() === 'DESTADDR,SRCADDR,N' && inputsOfFn('MEMSET').toUpperCase() === 'DESTADDR,FILLBYTE,N',
+            'COMPILER: the memory functions take what the compiler\'s own library says');
         const fallback = ld.compilerProvidedNames(path.join(SCRATCH, 'nowhere', 'c.cjs'));
         assert(fallback.has('TON') && fallback.has('CONCAT'), 'COMPILER: without readable manifests the IEC list is the fallback');
         assert(ld.isConversionName('INT_TO_REAL') && ld.isConversionName('TO_DINT') && ld.isConversionName('TRUNC_INT') && !ld.isConversionName('F_TO_X'),
@@ -776,6 +785,10 @@ function inputsOf(project) {
             ["Function 'ROUND' has no parameter named 'nDigit'", false, 'a parameter neither has'],
             ["Function 'ATAN2' has no parameter named 'Y' (the FUNCTION of library synthetic; its parameters: IN1, IN2)", true, 'a parameter under the library\'s name'],
             ["'LEN' requires 1 argument(s), got 2", false, 'a wrong count of a function both have alike'],
+            // Fork 762ca6e9 words the count of a function of its own libraries this way
+            ["Too many arguments: 'ROUND' has 1 parameter", true, 'more arguments than the compiler\'s function has, which the library function takes'],
+            ["Too many arguments: 'LEN' has 1 parameters", false, 'more arguments than a function both have alike takes'],
+            ["'ATAN2' is missing required input: IN2", false, 'a missing input with nothing else wrong'],
             ["'LEN' requires 1 argument(s), got 0", true, 'no argument at all for it, while its defaults are not known'],
             ["Argument 'IN' of 'LEN' expects ANY_STRING, got INT", false, 'a wrong type for it'],
             ["Argument 'IN' of 'SHL' expects ANY_BIT, got REAL", true, 'a type the library function takes'],

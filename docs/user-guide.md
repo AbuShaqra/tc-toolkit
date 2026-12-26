@@ -450,7 +450,8 @@ fnm — and last VS Code's own runtime, when that is Node.js 22 or newer (recent
 none is found, the command says what it tried and how to fix it: install Node.js 22 or newer from
 nodejs.org, or set `tcToolkit.compiler.nodePath` to a Node.js 22+ executable.
 
-The IEC standard function blocks and functions (`TON`, `R_TRIG`, `CTU`, `LIMIT` …) are known to it.
+The standard function blocks and functions (`TON`, `R_TRIG`, `CTU`, `LEN`, `LIMIT` …) are known to it, those of
+Tc2_Standard with TwinCAT's own parameter names.
 **Library calls** (Tc2_System, Tc2_Utilities, Tc3_… and third-party libraries) are checked from what your
 own machine already has: for a library installed as a `.library` file, the declarations in that file, read
 directly; for other libraries, the signatures written by *TC Toolkit: Update Library Definitions*, the project's
@@ -1178,7 +1179,7 @@ old entry is removed from your `settings.json`.
 | `tcToolkit.startPage.recentProjectsShown` | `2` | How many recent TwinCAT solutions the start page lists (1 to 10). When more are remembered, a **Show all** tile expands the list. |
 | `tcToolkit.xaeShell.path4024` | *(detected)* | Full path to `TcXaeShell.exe` of the XAE Shell for TwinCAT 3.1.4024 (the 32-bit shell). Empty = not found. |
 | `tcToolkit.xaeShell.path4026` | *(detected)* | Full path to `TcXaeShell.exe` of the XAE Shell for TwinCAT 3.1.4026 (the 64-bit shell). Empty = not found. |
-| `tcToolkit.compiler.path` | *(empty)* | Full path to the command-line file (`.cjs`) of an external IEC 61131-3 compiler for **Build Project** to run instead of the bundled one. Empty = the bundled compiler. Per machine. |
+| `tcToolkit.compiler.path` | *(empty)* | Full path to the command-line file (`.cjs`) of an external IEC 61131-3 compiler for **Build Project** to run instead of the bundled one. Empty = the bundled compiler. It must be of the same version as the bundled one or newer: an older one refuses the toolkit's TwinCAT profile. Per machine. |
 | `tcToolkit.compiler.nodePath` | *(empty)* | Full path to a Node.js 22+ executable that runs the compiler. Empty = found automatically (`node` on `PATH`, the usual Windows install locations, then VS Code's own runtime when it is Node.js 22+). Per machine. |
 | `tcToolkit.compiler.generateCpp` | `false` | **Generate C++**: after a check with no errors, write the project as C++ into `CPP_Files/` next to its `.plcproj`. Turning it off also turns off the g++ build. Also in the editor's Actions menu. |
 | `tcToolkit.compiler.buildWithGpp` | `false` | **Build with g++**: also compile that C++ with g++ (a compile check; errors in the Problems panel). Turning it on also turns on *Generate C++*. Also in the editor's Actions menu. |

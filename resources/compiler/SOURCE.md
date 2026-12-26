@@ -8,11 +8,11 @@ exception `COPYING.RUNTIME`). The extension's own licence does not cover these f
 ## Corresponding source
 
 - Repository: https://github.com/AbuShaqra/STruCpp
-- Commit: `396844c8578a816c4edb147ba2b9d8da5453622e`
-- Source at that commit: https://github.com/AbuShaqra/STruCpp/tree/396844c8578a816c4edb147ba2b9d8da5453622e
+- Commit: `762ca6e9955f28a3fccf586b36aeab81fb82f751`
+- Source at that commit: https://github.com/AbuShaqra/STruCpp/tree/762ca6e9955f28a3fccf586b36aeab81fb82f751
 - Compiler version: 0.7.0
 - Built with: `npm ci && npm run build:bundle` (Node.js 22 or newer)
-- `compiler.cjs` is that build's `dist/strucpp-bundle.cjs`, renamed; `libs/` holds two of the
+- `compiler.cjs` is that build's `dist/strucpp-bundle.cjs`, renamed; `libs/` holds three of the
   libraries the same build writes to `libs/` (their sources are under `libs/sources/` in the
   repository).
 - `include/` holds the C++ runtime headers of the same commit (`src/runtime/include/`, every
@@ -29,9 +29,10 @@ from a user's program include them without the program becoming GPL-licensed.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `compiler.cjs` | 6637619 | `8c9592e7aa9fd4f7f720a2b137650a09a1e67d4b02c1b584053f85c5724ba386` |
-| `libs/iec-standard-fb.stlib` | 127231 | `39c77c03513e423d173545e652c69269030fe5a2f2a838a44626bfd3a47638f4` |
-| `libs/iec-std-functions.stlib` | 43946 | `d0e4c25ad012b03510170b7e39c800e080a56debbfe4ae35d37f9048a669f7b2` |
+| `compiler.cjs` | 6680236 | `619ff97962135537b9f96a74951afb5923eca588a7c22d5baa59fe4871edafea` |
+| `libs/iec-standard-fb.stlib` | 127471 | `9923f9edaf993fc939719dfc514bc97bf1db6cd2b2b08ffea1a0f4689dcb7086` |
+| `libs/iec-std-functions.stlib` | 42018 | `73d0d36c236d0bb1564b208d1d0961d56372fc7dd51d807dbbb42b177313f059` |
+| `libs/dialects/twincat3-standard.stlib` | 67388 | `c8295444d49b8eae4d0cdb9ade0425827cb1f78a375851bdcd80a61ab66c909b` |
 | `include/debug_dispatch.hpp` | 46970 | `1cd696ae87dc33bb649426be732a4bebd7fbe13ccc8dda565a1dc0fca3e791be` |
 | `include/debug_table.hpp` | 11466 | `7d4c7f16b8ca48f19fb4693bcaed019680d98a4efcd7ac08e4708f2a32116134` |
 | `include/iec_any.hpp` | 3960 | `4f161afe6a8c4e44441f63494c47b9598d3f91efaf5bb04a3a7f78f59d417fdf` |
@@ -47,10 +48,10 @@ from a user's program include them without the program becoming GPL-licensed.
 | `include/iec_located.hpp` | 8521 | `112181c075866e0b92a223dd885438434e69dcee548c1637f535b37d33733b49` |
 | `include/iec_memory.hpp` | 9184 | `5e27765ff1029fde1a3e22584cfc3acecedff952d044bb0d1e54441887c0c1fb` |
 | `include/iec_mock.hpp` | 3678 | `447e2033e2b1187cfd7c779f5dd58081c51b43a55fde2a9bf6a2a67d609a43aa` |
-| `include/iec_pointer.hpp` | 78868 | `0236433e71f2b17528dce88a6f566c2e40ec168d53b6c5db3a719af420da076c` |
+| `include/iec_pointer.hpp` | 78852 | `67a503d8b8aa5b4924c236610e08d80e3daf20d2f24c328e5774d17fbb0301be` |
 | `include/iec_ptr.hpp` | 17731 | `e122df5452c99cf4c0c74a119df778da24f451145408245e48dce063b611c0db` |
 | `include/iec_retain.hpp` | 18159 | `88044ceabc9760c6b67a42e95226b121d5c0051206a1f70707b1e5498e01aeae` |
-| `include/iec_std_lib.hpp` | 136930 | `e06da7aeafce8e0e6facda78fd71e03d1ebd4141d8f4d611c4dffef217696986` |
+| `include/iec_std_lib.hpp` | 136966 | `4fb636c8bcee15130b7c5543f14256d2ab03e890fb706863249f57a9f696196c` |
 | `include/iec_string.hpp` | 52241 | `fd727838165d8a625d3cc4a3c2e9b8007eb5cc600e471629ab4f82999a3afff9` |
 | `include/iec_struct.hpp` | 6761 | `188f89c51237c29bc20ba756973304ef591fe3eb307f4e253ecc425cad7d01dd` |
 | `include/iec_subrange.hpp` | 11126 | `0e4a4a956dd2e017fbb4a9ca8e93a8aa89a5b9c84dae81d3464896c1032ae8d1` |

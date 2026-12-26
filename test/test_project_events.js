@@ -86,10 +86,12 @@ END_VAR]]></Declaration><Implementation><ST><![CDATA[${body}]]></ST></Implementa
         const parsed = cc.parseCheckOutput(r.stdout, r.status, r.stderr);
         return parsed.ok ? parsed.diagnostics.filter((d) => d.severity === 'error').map((d) => d.message) : [parsed.message];
     };
-    const good = check('entry := TC_EVENTS.Axis.Homing; id := TC_EVENT_CLASSES.Door; severity := TcEventSeverity.Error; Axis := 1;');
-    assert(good.length === 0, `a program may use the events, the classes and the severities (${good.join(' | ')})`);
-    const bad = check('entry := TC_EVENTS.Axis.Old;');
-    assert(bad.length === 1 && /Old/i.test(bad[0]), `an event only an earlier version had is reported (${bad.join(' | ')})`);
+    if (Number(process.versions.node.split('.')[0]) >= 22) { // what the compiler needs
+        const good = check('entry := TC_EVENTS.Axis.Homing; id := TC_EVENT_CLASSES.Door; severity := TcEventSeverity.Error; Axis := 1;');
+        assert(good.length === 0, `a program may use the events, the classes and the severities (${good.join(' | ')})`);
+        const bad = check('entry := TC_EVENTS.Axis.Old;');
+        assert(bad.length === 1 && /Old/i.test(bad[0]), `an event only an earlier version had is reported (${bad.join(' | ')})`);
+    } else console.log(`[SKIP] the compiler needs Node 22, this is ${process.versions.node}`);
 } finally {
     fs.rmSync(root, { recursive: true, force: true });
 }

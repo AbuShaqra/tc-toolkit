@@ -94,6 +94,14 @@ function assert(cond, msg) {
         const ok = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: pou('PROGRAM P_Libs\r\nVAR\r\n\tt : TON;\r\n\tr : R_TRIG;\r\n\tc : CTU;\r\n\tx : INT;\r\nEND_VAR', 't(IN := TRUE, PT := T#1S);\r\nx := LIMIT(0, x, 5);') });
         assert(ok.status === 'done' && ok.errors === 0, `LIBS: TON, R_TRIG, CTU and LIMIT resolve from the bundled libraries (${ok.status} ${ok.message} ${ok.errors} error(s))`);
+        // Fork 762ca6e9: the blocks and string functions of the dialect's own library, with TwinCAT's names and types
+        const checkText = (/** @type {string} */ decl, /** @type {string} */ impl) => cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile, inputs: pou(decl, impl) });
+        const std = await checkText('PROGRAM P_Libs\r\nVAR\r\n\tt : TON;\r\n\tc : CTU;\r\n\tw : WORD;\r\n\tn : INT;\r\n\ts : STRING;\r\n\tws : WSTRING;\r\n\ta, b : ARRAY [0..3] OF BYTE;\r\nEND_VAR',
+            't(IN := TRUE, PT := T#1S);\r\nc(CU := t.Q, RESET := FALSE, PV := 3);\r\nw := c.CV;\r\nn := LEN(STR := s);\r\ns := CONCAT(STR1 := s, STR2 := s);\r\nn := WLEN(ws);\r\nMEMCPY(destAddr := ADR(a), srcAddr := ADR(b), n := SIZEOF(a));');
+        assert(std.status === 'done' && std.errors === 0 && std.warnings === 0,
+            `LIBS: CTU, LEN, CONCAT, WLEN and MEMCPY take TwinCAT's parameters (${std.status} ${std.message} ${std.diagnostics.map(d => d.message).join('; ')})`);
+        const iec = await checkText('PROGRAM P_Libs\r\nVAR\r\n\tn : INT;\r\n\ts : STRING;\r\nEND_VAR', 'n := LEN(IN := s);\r\ns := CONCAT(s, s, s);');
+        assert(iec.status === 'done' && iec.errors === 2, `LIBS: the IEC parameter name of LEN and a third text of CONCAT are errors, as in TwinCAT (${iec.errors})`);
         const bad = await cc.runCheck({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile,
             inputs: pou('PROGRAM P_Libs\r\nVAR\r\n\tp : PID;\r\nEND_VAR', '') });
         assert(bad.status === 'done' && bad.errors === 1, `LIBS: a function block from a library that is NOT shipped (PID) is an error (${bad.errors})`);
@@ -506,6 +514,33 @@ function assert(cond, msg) {
         le = libErrs(g);
         assert(g.result.status === 'done' && le.length === 0,
             `GLOBAL: a qualified constant in an ARRAY bound is blanked and its bound error filtered (${le.length} error(s))`);
+        // ── A library's function under the name of one of the dialect's (fork 762ca6e9) ──────────
+        // The compiler checks the call against its own function. No known library has one but Tc2_Standard, whose own these are.
+        {
+            const fn = (/** @type {string} */ name, /** @type {Array<[string, string]>} */ params, /** @type {string} */ ret) => `<TypeSignature type="Function"><Name>${name}</Name><Inputs>${params
+                .map(([n, t]) => `<Input><Name>${n}</Name><DataType>${t}</DataType></Input>`).join('')}</Inputs><Outputs><Output><Name>${name}</Name><DataType>${ret}</DataType></Output></Outputs></TypeSignature>`;
+            const own = {
+                CONCAT: fn('CONCAT', [['a', 'STRING'], ['b', 'STRING'], ['c', 'STRING'], ['d', 'STRING']], 'STRING')
+            };
+            const stdLen = fn('LEN', [['STR', 'STRING(255)']], 'INT');
+            const DECL = '\tsX : STRING;\r\n\twsX : WSTRING;\r\n\tnX : INT;\r\n\thX : UDINT;';
+            const cases = /** @type {Array<[string, string, number]>} */ ([
+                [own.CONCAT, 'sX := SynMotion.CONCAT(sX, sX, sX, sX);', 0],
+                [own.CONCAT, 'nX := nX;\r\nnX := SynMotion.CONCAT(sX, sX, sX, sX);', 1],
+                [stdLen, 'nX := LEN(nX);', 1],
+                [stdLen, 'nX := LEN(wsX);', 1],
+                [stdLen, 'nX := LEN(sX, sX);', 1],
+                [stdLen, 'nX := LEN(IN := sX);', 1]
+            ]);
+            for (const defaults of [true, false]) for (const [entry, line, want] of cases) {
+                const run = await runSynth({ ...editMain(DECL, line), signatures: (/** @type {string} */ xml) => {
+                    const without = xml.replace(/<TypeSignature type="Function"><Name>CONCAT<\/Name>[\s\S]*?<\/TypeSignature>/, '').replace('<TypeSignature type="Function"><Name>F_SynAdd</Name>', `${entry}$&`);
+                    return defaults ? without.replace(/<TypeSignatures>/g, '<TcToolkitDefaults/>$&') : without;
+                } });
+                const found = libErrs(run);
+                assert(run.result.status === 'done' && (want === 0 ? found.length === 0 : found.length >= want), `OWN NAME: ${line.replace(/\s+/g, ' ')} ${want ? 'is reported' : 'gives no error'}, defaults ${defaults ? 'known' : 'unknown'} (${found.map(d => `${d.line}:${d.column} ${d.message}`).join('; ') || 'none'})`);
+            }
+        }
         // ── Init arguments of a library block's declaration ───────────────────────────────────────
         const initRun = async (/** @type {string} */ line, /** @type {any} */ options = { signatures: withFbInit }) => {
             const run = await runSynth({ ...editMain(`\t${line}`, ''), ...options });
