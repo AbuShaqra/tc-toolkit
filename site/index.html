@@ -85,7 +85,7 @@
     <p class="need"><b>Needs</b>Node.js 22 or newer, and g++ 7 or later.</p>
     <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#unit-tests">Write a first test</a>
   </div><div class="shots two">
-<pre><code class="language-st">TEST 'the timer fires after its preset'
+<pre><code class="language-st">TEST 'the timer fires in time'
     VAR t : TON; END_VAR
     t(IN := TRUE, PT := T#100MS);
     ASSERT_FALSE(t.Q);

@@ -79,7 +79,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
 - **Website (R22; live at `tctoolkit.dev`, GitHub Pages from `main`; DEVELOPMENT.md "The website").** Redesigned 2026-12-26 (PR
   [#209](https://github.com/AbuShaqra/tc-toolkit/pull/209) into `dev`, branch `feature/site-redesign`): landing page, docs design,
   search, 404 page, sitemap, light and dark, and the guide rewritten into short sections. `test/test_site_build.js` gates it.
-  It goes live with the next merge into `main`. **Decided by the user (2026-12-26):** write the site as for 0.14.0 before its
+  Live since the merge of `dev` into `main` on 2026-12-26 (user: "Merge it"), before the release of 0.14.0. **Decided by the user (2026-12-26):** write the site as for 0.14.0 before its
   release, with no "coming soon" and no version marks; no Open VSX publishing planned, so nothing a visitor reads names it (the
   workflows stay); the demo plays by itself in a loop, without a pause control, also under reduced motion (it fails WCAG
   2.2.2, a known trade-off); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
