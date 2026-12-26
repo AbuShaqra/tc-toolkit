@@ -131,7 +131,9 @@ const PINNED_FEATURES = ['fb_property', 'st_actions', 'bare_self_caret', 'enum_d
     // Fork 18a92fc5
     'pointer_time_conversions', 'accessor_access_specifiers', 'pou_access_specifiers', 'library_internal_access',
     // Fork d9858c3b
-    'any_to_conversions', 'empty_arrays'];
+    'any_to_conversions', 'empty_arrays',
+    // Fork dda69343
+    'interface_access_specifiers'];
 // qualified_only_attribute was out of the profile until fork 39b9762 handled a method call through a qualified
 // member (GVL.f.M()); the library declarations write the mark for the lists the .tmc marks (libraryDecls.js).
 assert(profile.features.includes('qualified_only_attribute'), 'the TwinCAT profile turns on qualified_only_attribute');
