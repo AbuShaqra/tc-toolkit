@@ -30304,6 +30304,23 @@ function libraryBaseLibraries(archive, archivesByName) {
   }
   return owners;
 }
+function unloadedBaseLibraries(archive, archivesByName) {
+  const loaded = new Set([...archivesByName.keys()].map((name) => name.toUpperCase()));
+  const chunks = new Map((archive.chunks ?? []).filter((c) => c.kind === "functionBlock").map((c) => [c.name.toUpperCase(), c]));
+  const unloaded = /* @__PURE__ */ new Map();
+  for (const fb of archive.manifest.functionBlocks) {
+    const base = fb.extends?.toUpperCase();
+    if (base === void 0)
+      continue;
+    const from = chunks.get((fb.cppName ?? fb.name).toUpperCase())?.deps.filter((d) => d.name.toUpperCase() === base);
+    if (from?.[0] === void 0)
+      continue;
+    if (from.some((d) => loaded.has(d.library.toUpperCase())))
+      continue;
+    unloaded.set(fb.name.toUpperCase(), from[0].library);
+  }
+  return unloaded;
+}
 var LibraryBlockResolver = class {
   archives;
   byName = /* @__PURE__ */ new Map();
@@ -52164,6 +52181,9 @@ function inoutPositionsOf(blocks) {
 }
 
 // dist/semantic/library-declarations.js
+function needsUnloaded(name, library) {
+  return `needs '${name}' of library '${library}', which is not loaded: `;
+}
 function blocksOf(variables, blockType) {
   return variables.flatMap((v) => {
     const { declaration } = v;
@@ -113199,7 +113219,7 @@ var SemanticAnalyzer = class {
             continue;
         }
         if (!property2) {
-          if (unrecorded)
+          if (unrecorded || this.reportUnloadedBase(fb, fbMap))
             continue;
           this.addError(`FUNCTION_BLOCK '${fb.name}' implements '${ifaceName}' but does not provide property '${req.name}'${fb.isAbstract ? "; declare it ABSTRACT or give it a body" : "."}`, fb.sourceSpan.startLine, fb.sourceSpan.startCol, fb.sourceSpan.file);
           continue;
@@ -115857,6 +115877,8 @@ var SemanticAnalyzer = class {
             const parentMethod = parentMethods.get(upper) ?? libraryMethods?.find((m) => m.name.toUpperCase() === upper);
             if (!parentMethod && libraryMethods === void 0)
               continue;
+            if (!parentMethod && this.reportUnloadedBase(fb, fbMap))
+              continue;
             if (!parentMethod) {
               this.addError(`Method '${method.name}' in '${fb.name}' is marked OVERRIDE but no method '${method.name}' exists in parent '${fb.extends}'.`, method.sourceSpan.startLine, method.sourceSpan.startCol, method.sourceSpan.file);
             } else if (parentMethod.visibility !== "PRIVATE") {
@@ -115914,12 +115936,39 @@ var SemanticAnalyzer = class {
           for (const reqMethod of requiredMethods) {
             if (reqMethod !== "" && !fbMethodNames.has(reqMethod) && libraryInherited !== void 0) {
               const hidden = inherited.get(reqMethod);
+              if (hidden === void 0 && this.reportUnloadedBase(fb, fbMap)) {
+                continue;
+              }
               this.addError(`FUNCTION_BLOCK '${fb.name}' implements '${ifaceName}' but does not provide method '${reqMethod}'${hidden === void 0 ? fb.isAbstract ? "; declare it ABSTRACT or give it a body" : "." : `: the one it inherits is ${hidden.internal === true ? "INTERNAL" : hidden.visibility}${unspecifiedAccess(hidden)}, an interface's is PUBLIC`}`, fb.sourceSpan.startLine, fb.sourceSpan.startCol, fb.sourceSpan.file);
             }
           }
         }
       }
     }
+  }
+  /** The blocks for which {@link reportUnloadedBase} gave its error. */
+  unloadedBaseReported = /* @__PURE__ */ new Set();
+  /**
+   * One error when `fb` extends a library block whose base is in a library
+   * that is not loaded, so that its members are unknown; false without one.
+   */
+  reportUnloadedBase(fb, fbMap) {
+    let library;
+    const last2 = this.baseBlocks(fb, fbMap).find((base) => {
+      if (base.libraryOwner === void 0)
+        return false;
+      library = this.symbolTables.lookupLibraryFunctionBlock(base.libraryOwner, base.name)?.libraryBaseUnloaded;
+      return library !== void 0;
+    });
+    if (library === void 0 || last2?.extends === void 0)
+      return false;
+    if (this.unloadedBaseReported.has(fb))
+      return true;
+    this.unloadedBaseReported.add(fb);
+    const needed = declaredBeside(last2.extends, library);
+    const declared3 = fbMap.has(needed.toUpperCase());
+    this.addError(`Library '${last2.libraryOwner}', whose '${last2.name}' FUNCTION_BLOCK '${fb.name}' extends, ${needsUnloaded(needed, library)}` + (declared3 ? `the '${needed}' declared here cannot take its place; load '${library}' instead of compiling it, or compile '${last2.libraryOwner}' with it` : `load '${library}' too`), fb.sourceSpan.startLine, fb.sourceSpan.startCol, fb.sourceSpan.file);
+    return true;
   }
   /**
    * How `fb` may provide an INTERFACE's member with the INTERNAL `member` it
@@ -115991,7 +116040,7 @@ var SemanticAnalyzer = class {
       if (inherited?.isFinal === true) {
         refuse(`Cannot override FINAL property '${prop.name}' from '${fb.extends}'.`);
       }
-      if (prop.isOverride === true && inherited === void 0 && this.libraryBaseMethods(fb, fbMap) !== void 0) {
+      if (prop.isOverride === true && inherited === void 0 && this.libraryBaseMethods(fb, fbMap) !== void 0 && !this.reportUnloadedBase(fb, fbMap)) {
         refuse(fb.extends === void 0 ? `Property '${prop.name}' in '${fb.name}' is marked OVERRIDE but '${fb.name}' does not extend any function block.` : `Property '${prop.name}' in '${fb.name}' is marked OVERRIDE but no property '${prop.name}' exists in parent '${fb.extends}'.`);
       }
     }
@@ -131468,7 +131517,7 @@ var CodeGenerator = class _CodeGenerator {
   /**
    * Interface methods and property accessors an FB provides only through a
    * base FB that does not implement that interface: C++ needs an override in
-   * this class, which calls the base's.
+   * this class, which calls the base's; pure where the base's is ABSTRACT.
    */
   emitInheritedInterfaceOverrides(fb) {
     const ast = this.ast;
@@ -131534,10 +131583,14 @@ var CodeGenerator = class _CodeGenerator {
           const base = a.methods.find((x) => x.name.toUpperCase() === key && x.fromAction !== true);
           if (!base)
             continue;
-          if (!base.isAbstract) {
-            done.add(key);
-            lines.push(this.forwardingMethod(m, owner, `${a.cppName}::${this.methodCppName(a.name, base.name)}`));
-          }
+          done.add(key);
+          const target = this.methodCppName(a.name, base.name);
+          lines.push(this.forwardingMethod(
+            m,
+            owner,
+            // Under another C++ name a derived block overrides that one
+            target !== this.methodCppName(owner, m.name) ? `static_cast<strucpp::${a.cppName}*>(this)->${target}` : base.isAbstract ? void 0 : `${a.cppName}::${target}`
+          ));
           break;
         }
       }
@@ -131553,8 +131606,13 @@ var CodeGenerator = class _CodeGenerator {
             return void 0;
           for (const a of ancestors) {
             const base = a.properties.find(declares3);
-            if (base)
-              return { cppName: a.cppName, name: base.name };
+            if (base) {
+              return {
+                cppName: a.cppName,
+                name: base.name,
+                pure: base.isAbstract === true
+              };
+            }
           }
           return void 0;
         };
@@ -131562,12 +131620,12 @@ var CodeGenerator = class _CodeGenerator {
         const getter = p.getter && source("getter");
         if (getter && !done.has(`GET${key}`)) {
           done.add(`GET${key}`);
-          lines.push(`    ${type2} get_${getter.name}(${this.ownTypeParam("P", getter.name, type2, true)}) const override { return ${getter.cppName}::get_${getter.name}(); }`);
+          lines.push(`    ${type2} get_${getter.name}(${this.ownTypeParam("P", getter.name, type2, true)}) const override${getter.pure ? " = 0;" : ` { return ${getter.cppName}::get_${getter.name}(); }`}`);
         }
         const setter = p.setter && source("setter");
         if (setter && !done.has(`SET${key}`)) {
           done.add(`SET${key}`);
-          lines.push(`    void set_${setter.name}(${type2} ${setter.name}) override { ${setter.cppName}::set_${setter.name}(${setter.name}); }`);
+          lines.push(`    void set_${setter.name}(${type2} ${setter.name}) override${setter.pure ? " = 0;" : ` { ${setter.cppName}::set_${setter.name}(${setter.name}); }`}`);
         }
       }
     }
@@ -131578,12 +131636,13 @@ var CodeGenerator = class _CodeGenerator {
     for (const line of lines)
       this.emitHeader(line);
   }
-  /** An inline override of interface `owner`'s `method` that calls `target`. */
+  /** An inline override of interface `owner`'s `method` that calls `target`; pure without one. */
   forwardingMethod(method, owner, target) {
     const returnType = method.returnType ? this.mapTypeRefToCpp(method.returnType) : "void";
     const args = method.varBlocks.filter((b) => b.blockType === "VAR_INPUT" || b.blockType === "VAR_IN_OUT" || b.blockType === "VAR_OUTPUT").flatMap((b) => b.declarations.flatMap((d) => d.names.map((n) => this.paramCppName(n, d.type.name, collisionScope(owner, method.name)))));
     const name = this.methodCppName(owner, method.name);
-    return `    ${returnType} ${name}(${this.generateMethodParamList(method, owner, true)}) override { return ${target}(${args.join(", ")}); }`;
+    const head2 = `    ${returnType} ${name}(${this.generateMethodParamList(method, owner, true)}) override`;
+    return target === void 0 ? `${head2} = 0;` : `${head2} { return ${target}(${args.join(", ")}); }`;
   }
   /**
    * Generate header declaration for a program.
@@ -158787,6 +158846,7 @@ function cppNameClashes(archives, byLibrary) {
   }
   return [...owners].filter(([, decls]) => decls.length > 1).map(([cppName, decls]) => ({ cppName, decls }));
 }
+var NEEDS_UNLOADED = /needs '[^']*' of library '[^']*', which is not loaded: /;
 function libraryError(message) {
   return { message, line: 0, column: 0, severity: "error" };
 }
@@ -159062,7 +159122,7 @@ function libraryShadowErrors(ast, archives, blocked = /* @__PURE__ */ new Map(),
   const missing = testFiles.length === 0 ? shake.missing : shakeLibraryChunks(ast, archives, userDeclaredNames(ast, archives), blocked, fbInit, testFiles).missing;
   const missingErrors = compilingLibrary ? [] : [...missing].map(([library, { name, needer: by, standIn }]) => {
     const written2 = declaredBeside(name, library);
-    const needs = `Library '${by}', which this program uses, needs '${written2}' of library '${library}', which is not loaded: `;
+    const needs = `Library '${by}', which this program uses, ${needsUnloaded(written2, library)}`;
     if (standIn === void 0) {
       return libraryError(`${needs}load '${library}' too`);
     }
@@ -160591,6 +160651,11 @@ function runPipeline(source, options, continueOnError, unused) {
       const archivesByName = new Map(allArchives.map((a) => [a.manifest.name, a]));
       for (const archive of allArchives) {
         registerLibrarySymbols(archive.manifest, tables, shared, libraryBaseLibraries(archive, archivesByName), archive.dependencies);
+        for (const [block, library] of unloadedBaseLibraries(archive, archivesByName)) {
+          const symbol = tables.lookupLibraryFunctionBlock(archive.manifest.name, block);
+          if (symbol !== void 0)
+            symbol.libraryBaseUnloaded = library;
+        }
       }
       settleLibraryAliases(tables);
     }
@@ -160682,6 +160747,10 @@ function runPipeline(source, options, continueOnError, unused) {
     errors.push(...renameNeededClashes(ast, allArchives, overridden.blocked, clashRenames, mergedOptions.cppNamesAsDeclared === true, hasFeature(dialect.features, FEATURES.fb_init)));
   }
   for (const found of libraryShadowErrors(ast, allArchives, overridden.blocked, new Set(duplicateNames.map((d) => d.name.toUpperCase())), mergedOptions.cppNamesAsDeclared === true, hasFeature(dialect.features, FEATURES.fb_init), mergedOptions.testFiles, libraryConstantReads)) {
+    const unloaded = found.message.match(NEEDS_UNLOADED)?.[0];
+    if (unloaded !== void 0 && errors.some((e) => e.line > 0 && e.message.includes(unloaded))) {
+      continue;
+    }
     (found.severity === "warning" ? warnings : errors).push(found);
   }
   warnings.push(...constantValueWarnings(givenConstants, allArchives, () => shakeLibraryChunks(ast, allArchives, userDeclaredNames(ast, allArchives), overridden.blocked, hasFeature(dialect.features, FEATURES.fb_init), mergedOptions.testFiles)));
