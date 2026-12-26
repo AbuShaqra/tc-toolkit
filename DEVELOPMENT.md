@@ -126,21 +126,33 @@ already up a no-op. Publish's token is read-only (`contents: read`).
 The project's landing page and its docs are a static site, published by `.github/workflows/pages.yml` on
 every push to `main` that touches them (and by hand). None of it ships in the VSIX (`.vscodeignore`).
 
-- **`site/`** — the landing page (`index.html`) and its own assets: `assets/site.css`, `assets/docs.css`,
-  `assets/menu.js` (the only script: the three-bar menu that replaces the nav links below 620 px, on the landing
-  page and every docs page),
-  the IDE demo (`assets/demo.mp4`, `demo.webm`, `demo-poster.png`), the full-window screenshot
-  (`assets/ide.png`, used only as the link-preview `og:image`: shown on the page it repeated the hero demo) and the *Connect AI Agent…* picker (`assets/connect-ai-agent.png`, captured by hand in
-  code-server with `HOME=/home/engineer` so its paths read naturally). The logo is not copied here: the build
-  takes it from `media/marketplace-icon.png`.
-- **`scripts/landing-page/build-site.js`** — builds `_site/` (git-ignored): copies `site/` and those
-  images, and renders the docs pages from `docs/user-guide.md` (with its screenshots from `docs/images/`) (one page per `##` section), README's
-  *Install* section and `CHANGELOG.md`, with `marked` (installed `--no-save` by the workflow; not a
-  dependency). The sidebar groups live in its `GROUPS` table, and the build **fails** when the guide gains a
-  `##` section that no group names, so a new section cannot silently drop out of the site. Links into the
-  guide (`#anchor`, or the GitHub `docs/user-guide.md#…` URLs the landing page uses) are rewritten to the page
-  that holds the anchor. Locally: `npm i --no-save marked@18.4.0 && node scripts/landing-page/build-site.js`,
-  then open `_site/index.html`.
+- **`site/`** — the landing page (`index.html`) and the assets every page shares: `assets/site.css` (one stylesheet; the
+  colours are variables at its top, once for light and once for dark, and `prefers-color-scheme` picks), `assets/site.js`
+  (the only script: menu, search, copy buttons, full-size screenshots, the settings filter, moved anchors; pages read
+  without it), the IDE demo (`demo.mp4`, `demo.webm`, `demo-poster.png`; it plays by itself, muted, in a loop, by the
+  user's decision), the full-window screenshot (`ide.png`, used only as the link-preview `og:image`) and the
+  *Connect AI Agent…* picker (`connect-ai-agent.png`, captured by hand in code-server with `HOME=/home/engineer` so its
+  paths read naturally). `index.html` is a source, not a page to open: the build fills its `<!--#name …-->` comments (head,
+  header, footer, README's table of needs, screenshots) and highlights its code. The logo comes from
+  `media/marketplace-icon.png`.
+- **`scripts/landing-page/build-site.js`** — builds `_site/` (git-ignored) with `marked` (an exact devDependency for the
+  test; the workflow installs only that). It renders the docs pages from `docs/user-guide.md` (one per `##` section),
+  README's *Install* and `CHANGELOG.md`, and writes the docs home, the search index (`assets/search.json`: no outside
+  service), `404.html`, `sitemap.xml` and `robots.txt`. Locally: `npm ci`, then `node scripts/landing-page/build-site.js`,
+  and serve `_site/` (the search does not load from `file:`).
+  - **`GROUPS`** is the docs' table of contents: order, short titles, each page's written summary and what it needs. The
+    build **fails** when the guide has a `##` section no group names, or a link to an anchor that does not exist.
+  - **Old addresses keep working.** A `##` heading of the guide is a page's address, so renaming one moves a page. A
+    renamed page leaves a redirect (`was`, `OLD_PAGES`); an anchor that moved to another page is sent on by `site.js` from
+    the map its old page carries (`MOVED`). `test/fixtures/site-old-addresses.json` lists every address the site had
+    before the redesign. Add a new address to it once it is published, never remove one.
+  - Links are relative. Only `404.html`, served at any depth, sets a `<base>`, and its first script changes it under
+    `/tc-toolkit/`.
+- **The agent example** on the landing page (`#stubs`) and in the guide's *Library tools* is the MCP server's real output,
+  shortened where it says `…`. To take it again: start `node src/mcp/server.js` over stdio and call `suggest_libraries`
+  (`{"task":"switch a servo axis on and move it to an absolute position","limit":3}`), `find_library_symbol`
+  (`{"name":"MC_PowerOn"}`) and `get_library_symbol` (`{"name":"MC_Power","library":"Tc2_MC2"}`). Both places name the
+  stub pack version they came from.
 - **`scripts/landing-page/record-demo.js`** — re-records the IDE demo (`demo.mp4`/`.webm`/`-poster.png`) and the
   full-window screenshot (`ide.png`) in a real VS Code: code-server (`CODE_SERVER=<path to bin/code-server>`, bound
   to 127.0.0.1 for the run) with a temp copy of the extension and of `sample/TcToolkitSample`. The copy has two
@@ -170,7 +182,8 @@ Actions*. The site is served at **`https://tctoolkit.dev`** (custom domain, regi
 Custom domain* holds `tctoolkit.dev` (an Actions-deployed site needs no `CNAME` file), and the Cloudflare DNS has the
 apex `A`/`AAAA` records for GitHub Pages plus `www` → `abushaqra.github.io`, DNS-only (grey cloud). Without the domain
 it is `https://abushaqra.github.io/tc-toolkit/`. Every link in `site/` and the generated docs is relative, so the
-site works under either base path; only the `og:url`/`og:image`/canonical tags in `site/index.html` name the domain.
+site works under either base path; only the canonical and preview tags, `sitemap.xml` and `robots.txt` name the domain
+(`SITE` in `build-site.js`).
 
 ## Tests
 
@@ -206,6 +219,7 @@ node test/test_st_virtual_docs.js    # R19: the virtual-document location token 
 node test/test_st_textconv_config.js # R19: enable/disable the textconv filter, byte-exact restore
 node test/test_st_textconv_git.js    # R19 end to end: `git diff` shows ST through the real filter
 node test/test_st_scm_diff.js        # R21: a Source Control diff tab of an object is replaced with the ST diff
+node test/test_site_build.js  # the website: builds it, then checks links, old addresses, summaries, headings, search, sitemap (needs Node 22+)
 node src/mcp/server.js --root sample  # run the MCP server by hand (stdio; logs on stderr)
 npm run typecheck             # type-check gate: tsc --noEmit (no emit — runtime stays plain JS)
 npm run lint                  # ESLint 10, flat config — a DEFECT check, not a style check; the
