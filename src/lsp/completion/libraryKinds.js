@@ -7,7 +7,7 @@
 
 'use strict';
 
-const { modifierText } = require('../../core/stubCatalog');
+const { modifierText } = require('../../core/accessModifiers');
 
 /** LSP CompletionItemKind per `.tmc` type kind (Class / Struct / Enum / Interface). */
 const LIB_KIND_ITEM = {

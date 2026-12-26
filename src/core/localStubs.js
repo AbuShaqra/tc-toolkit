@@ -194,10 +194,13 @@ function neededConstants(d) {
     return (d.constants || []).filter((r) => named.has(String(r.name).toUpperCase()) && safeDefault(r.default, r.type));
 }
 
+/** The modifiers before a block's, method's or property's name. */
+const modifiers = (m) => [m.visibility, m.abstract && 'ABSTRACT', m.final && 'FINAL'].filter(Boolean).map((w) => `${w} `).join('');
+
 /** A method's declaration lines (empty body). */
 function methodLines(m) {
     return [
-        `METHOD ${m.visibility ? `${m.visibility} ` : ''}${m.name}${m.returns ? ` : ${m.returns}` : ''}`,
+        `METHOD ${modifiers(m)}${m.name}${m.returns ? ` : ${m.returns}` : ''}`,
         ...parameterLines(m),
         'END_METHOD'
     ];
@@ -205,9 +208,9 @@ function methodLines(m) {
 
 /** A property's declaration lines (empty accessors). */
 function propertyLines(p) {
-    const lines = [`PROPERTY ${p.visibility ? `${p.visibility} ` : ''}${p.name} : ${p.type}`];
-    if (p.get !== false) lines.push('GET', 'END_GET');
-    if (p.set) lines.push('SET', 'END_SET');
+    const lines = [`PROPERTY ${modifiers(p)}${p.name} : ${p.type}`];
+    if (p.get !== false) lines.push(`GET${p.getVisibility ? ` ${p.getVisibility}` : ''}`, 'END_GET');
+    if (p.set) lines.push(`SET${p.setVisibility ? ` ${p.setVisibility}` : ''}`, 'END_SET');
     lines.push('END_PROPERTY');
     return lines;
 }
@@ -268,7 +271,7 @@ function recordLines(entry, records) {
     const ext = d.extends ? ` EXTENDS ${d.extends}` : '';
     const impl = (d.implements || []).length ? ` IMPLEMENTS ${d.implements.join(', ')}` : '';
     return [
-        `FUNCTION_BLOCK ${name}${ext}${impl}`,
+        `FUNCTION_BLOCK ${modifiers({ abstract: d.abstract, final: d.final })}${name}${ext}${impl}`,
         ...sectionLines('VAR CONSTANT', neededConstants(d)),
         ...parameterLines(d),
         ...sectionLines('VAR', stubLocals(d.locals, records)),
@@ -450,7 +453,7 @@ function ensureLocalStubDocs(packName, cacheDir = defaultCacheDir()) {
         const source = String(meta.source || '');
         if (!source) return false;
         const lib = libraryFormat.readLibrary(source);
-        const records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true });
+        const records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true, access: true });
         const docs = docsForLocalStub(packName, stlib, source, records);
         const file = localDocsFile(packName, cacheDir);
         const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -690,7 +693,7 @@ async function ensureLocalStub(name, options = {}) {
         let records;
         try {
             const lib = libraryFormat.readLibrary(source);
-            records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true });
+            records = libraryFormat.recordsLibrary(lib, { docs: true, derivable: true, access: true });
         } catch (e) { return { ok: false, file: '', generated: false, note: `cannot read ${source}: ${e instanceof Error ? e.message : String(e)}` }; }
         const extensionRoot = options.extensionRoot || path.resolve(__dirname, '..', '..');
         const compilerPath = options.compilerPath || path.join(extensionRoot, 'resources', 'compiler', 'compiler.cjs');

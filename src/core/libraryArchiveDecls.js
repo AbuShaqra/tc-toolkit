@@ -33,7 +33,7 @@ function readArchiveRecords(file) {
     const identity = `${stat.size}:${stat.mtimeMs}`;
     const cached = recordsCache.get(file);
     if (cached && cached.identity === identity) return cached.records;
-    const records = recordsLibrary(readLibrary(file), { derivable: true });
+    const records = recordsLibrary(readLibrary(file), { derivable: true, access: true });
     recordsCache.set(file, { identity, records });
     return records;
 }

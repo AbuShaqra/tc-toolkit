@@ -1037,7 +1037,7 @@ function inputsOf(project) {
                 if (gvl) units.push(/** @type {any} */ ({ name: 'g.st', filePath: 'g.st', unit: { stText: gvl.text, lines: [], rootType: 'GVL', rootName: gvl.name, globalListName: gvl.name } }));
                 const c = ld.prepareLibraryCheck({ projectDir: project.projectDir, inputs: units, compilerPath: BUNDLED, knowledge: { ...knowledge, decls, knownNames: names, callables } });
                 const written = c.extraFiles.map((/** @type {any} */ x) => `[${x.globalListName || ''}] ${x.text}`).join('');
-                return { text: written, drops: (/** @type {string} */ message) => { const d = { severity: 'error', message, file: 'u0.st' }; return c.filter.select([d]).has(d); } };
+                return { text: written, reclassify: (/** @type {string} */ message) => c.reclassify([{ severity: 'error', message, filePath: 'u0.st' }])[0].message, drops: (/** @type {string} */ message) => { const d = { severity: 'error', message, file: 'u0.st' }; return c.filter.select([d]).has(d); } };
             };
             const enumOf = (/** @type {string} */ name, /** @type {string} */ values) => `TYPE ${name} :\n(${values}) INT;\nEND_TYPE\n`;
             const listOf = (/** @type {string} */ name, /** @type {string} */ rows, constant = ' CONSTANT') => `(* Global list: ${name} *)\nVAR_GLOBAL${constant}\n${rows}\nEND_VAR\n`;
@@ -1106,7 +1106,7 @@ function inputsOf(project) {
             }
             c = checkOf({}, HOOKED, [{ ...hookBase, origin: 'archive' }]);
             assert(!c.drops(access("Method 'Hook'")) && !c.drops(access("Property 'nProp'")), 'ACCESS: an installed library archive says it, so a difference is reported');
-            assert(c.drops(access("SET of property 'nProp'", 'PRIVATE')), 'ACCESS: but not the access of a GET or SET alone');
+            assert(!c.drops(access("SET of property 'nProp'", 'PRIVATE')), 'ACCESS: and so of a GET or SET alone');
             assert(!checkOf({ SynA: HOOK }, [HOOK, HOOKED]).drops(access("Method 'Hook'")), 'ACCESS: a project block with the name of a library\'s is the project\'s');
 
             // The modifiers a pack writes
@@ -1125,6 +1125,12 @@ function inputsOf(project) {
             assert(!c.drops(other('Prot', 'PROTECTED')), 'ACCESS: a difference from an access that the pack writes is reported');
             assert(c.drops(other('Open', 'PUBLIC')), 'ACCESS: a pack made before the modifiers does not say that a member without one is PUBLIC');
             assert(!c.drops("SET of property 'nSet' of FUNCTION_BLOCK 'FB_U' is PUBLIC, the one of 'FB_K' it overrides is PRIVATE: give both the same access specifier"), 'ACCESS: so for a SET that the pack marks');
+
+            assert(c.reclassify("Cannot call PRIVATE method 'Int' of 'FB_K' from outside 'FB_K'.") === "Cannot call INTERNAL method 'Int' of 'FB_K': only its library may use it.",
+                `ACCESS: the message names the library's own word (${c.reclassify("Cannot call PRIVATE method 'Int' of 'FB_K' from outside 'FB_K'.")})`);
+            assert(c.reclassify("Cannot call PRIVATE method 'Priv' of 'FB_K' from outside 'FB_K'.") === "Cannot call PRIVATE method 'Priv' of 'FB_K' from outside 'FB_K'.", 'ACCESS: a PRIVATE one stays as it is');
+            for (const m of ["Cannot call PRIVATE method 'Int' of 'FB_K' from outside 'FB_K'.", "Cannot call PROTECTED method 'Prot' of 'FB_K' from 'PROGRAM'.", "Cannot access PRIVATE SET of property 'nSet' of 'FB_K' from outside 'FB_K'.",
+                "Cannot instantiate ABSTRACT FUNCTION_BLOCK 'FB_K'.", "Cannot extend FINAL FUNCTION_BLOCK 'FB_End'."]) assert(!c.drops(m), `ACCESS: reported on a pack's word: ${m}`);
 
             // 6, 9: constants
             const level = (/** @type {any} */ row) => [{ kind: 'gvl', name: 'GVL_S', members: [{ name: 'nLevel', type: 'DINT', value: '', ...row }] }];

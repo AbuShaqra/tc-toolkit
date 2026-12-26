@@ -23,7 +23,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { stlibTypes, fillTypes, copyModifiers } = require('../core/stubCatalog');
+const { copyModifiers } = require('../core/accessModifiers');
+const { stlibTypes, fillTypes } = require('../core/stubCatalog');
 const { libRegistryFor, ensureLibraryRegistry, getLibraryCatalog } = require('./libsymbols');
 const { addKnownLibraryNamespace, globalTypesNamespace } = require('./libraries');
 

@@ -34,7 +34,7 @@ const vscode = require('vscode');
 const { orderedParams, callTemplate } = require('./insertTemplates');
 const { LOOSE_PROJECT_KEY } = require('./lsp/projectMap');
 const { stubVersionRelation } = require('./core/stubPacks');
-const { modifierText } = require('./core/stubCatalog');
+const { modifierText } = require('./core/accessModifiers');
 
 /** What the view's description says when it is showing every project's libraries at once. */
 const UNION_DESCRIPTION = 'All projects';

@@ -2692,14 +2692,14 @@ function prepareLibraryCheck(o) {
             if (ownMember(owner, name)) return false;
             return fromPack(owner) || libraryChain(libraryBase(owner) || '').some(d => [...(d.methods || []), ...(d.properties || [])].some(x => x.fromPack && is(x, name)));
         }
-        // An archive says every member's access, not that of a GET or SET alone; a pack only what it writes: one made before 0.11.0 writes none
+        // An archive says every member's access; a pack only what it writes: one made before 0.11.0 writes none
         m = /^(Method|Property|[GS]ET of property) '[^']+' of FUNCTION_BLOCK '[^']+' is .+, the one of '([^']+)' it overrides is \w+: give both the same access specifier/.exec(s);
         if (m) {
             const base = userNames.has(m[2].toLowerCase()) ? undefined : knowledge.decls.get(m[2].toLowerCase());
             const name = (/'([^']+)'/.exec(s) || ['', ''])[1];
             const member = base && [...(base.methods || []), ...(base.properties || [])].find(x => is(x, name));
             const said = member && /** @type {any} */ (member)[/^GET/.test(m[1]) ? 'getVisibility' : /^SET/.test(m[1]) ? 'setVisibility' : 'visibility'];
-            return !!base && !said && (base.origin !== 'archive' || /^[GS]ET/.test(m[1]));
+            return !!base && !said && base.origin !== 'archive';
         }
         m = /^VAR_IN_OUT '([^']+)' must be bound to a variable, not /.exec(s);
         if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => (d.io || []).some(p => p.anyConstant && is(p, m[1])));
@@ -2791,6 +2791,15 @@ function prepareLibraryCheck(o) {
         };
         for (const d of diagnostics || []) {
             if (!d || d.severity !== 'error') continue;
+            const closed = /^(Cannot \w+) PRIVATE (method|property|([GS]ET) of property) '([^']+)' of '([^']+)'/.exec(d.message);
+            if (closed && !userNames.has(closed[5].toLowerCase())) {
+                // Written PRIVATE for the check (the marks above): the library calls it INTERNAL
+                const owner = knowledge.decls.get(closed[5].toLowerCase());
+                const member = owner && [...(owner.methods || []), ...(owner.properties || [])].find(x => x.name.toLowerCase() === closed[4].toLowerCase());
+                const said = member && (closed[3] ? /** @type {any} */ (member)[closed[3] === 'GET' ? 'getVisibility' : 'setVisibility'] || member.visibility : member.visibility);
+                if (said === 'INTERNAL') d.message = `${closed[1]} INTERNAL ${closed[2]} '${closed[4]}' of '${closed[5]}': only its library may use it.`;
+                continue;
+            }
             const c = classifyMessage(d.message);
             if (!c || (c.kind !== 'undeclared' && c.kind !== 'undefined-type')) continue;
             const only = /^Undeclared variable '[^']+'$/.test(d.message) && !userNames.has(c.name.toLowerCase()) ? qualifiedOnly.get(c.name.toLowerCase()) : undefined;

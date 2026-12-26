@@ -48,7 +48,7 @@ const {
     readBrowserCacheDoc
 } = require('./parseCache');
 const { readLibraryReferences, collectPlcProjFiles } = require('./plcprojRefs');
-const { copyModifiers } = require('../core/stubCatalog');
+const { copyModifiers } = require('../core/accessModifiers');
 const { addKnownLibraryNamespace, clearKnownLibraryNamespaces, globalTypesNamespace } = require('./libraries');
 const log = require('./log');
 const { createArchiveStore } = require('./archiveStore');

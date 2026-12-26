@@ -22,6 +22,7 @@
 
 const fs = require('fs');
 const { agreedVersions } = require('./stubPacks');
+const { modifiersOf, copyModifiers } = require('./accessModifiers');
 
 const DIRECTION_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
@@ -98,29 +99,6 @@ function variable(v, spell, scope) {
     // One level is in `referenceKind` alone; more are listed in `referenceChain`.
     const ref = levelsText(Array.isArray(v.referenceChain) && v.referenceChain.length > 0 ? v.referenceChain : [v.referenceKind]);
     return { name: spell(v.name), type: ref + type, ...(scope ? { scope } : {}) };
-}
-
-/**
- * The modifiers a manifest gives a block, a method or a property; an open one has none. `setAccess` and `getAccess`
- * are an accessor's own.
- * @param {any} m
- * @returns {{access?: string, getAccess?: string, setAccess?: string, abstract?: boolean, final?: boolean}}
- */
-function modifiersOf(m) {
-    const access = (/** @type {any} */ visibility, /** @type {any} */ internal) => (internal === true ? 'INTERNAL' : /^(?:PRIVATE|PROTECTED)$/.test(String(visibility || '')) ? visibility : '');
-    const all = { access: access(m.visibility, m.internal), getAccess: access(m.getVisibility, m.getInternal), setAccess: access(m.setVisibility, m.setInternal), abstract: m.isAbstract === true, final: m.isFinal === true };
-    return Object.fromEntries(Object.entries(all).filter(([, v]) => v));
-}
-
-/** The modifiers as text: `PROTECTED ABSTRACT`, `SET PRIVATE`; '' for an open member. */
-function modifierText(m) {
-    return [[m.access, m.abstract && 'ABSTRACT', m.final && 'FINAL'].filter(Boolean).join(' '),
-        m.getAccess && `GET ${m.getAccess}`, m.setAccess && `SET ${m.setAccess}`].filter(Boolean).join(' · ');
-}
-
-/** The modifiers of a view's or registry's member, to copy it with them. */
-function copyModifiers(m) {
-    return Object.fromEntries(['access', 'getAccess', 'setAccess', 'abstract', 'final'].filter((k) => m[k]).map((k) => [k, m[k]]));
 }
 
 /** @param {any} m @param {(name: string) => string} spell */
@@ -327,4 +305,4 @@ function catalogLibraryVersions(catalog) {
     return agreedVersions(catalog.map((entry) => [entry.title, String(entry.version || '')]));
 }
 
-module.exports = { modifierText, copyModifiers, stlibTypes, fillTypes, withStubTypes, catalogLibraryNames, catalogLibraryVersions };
+module.exports = { stlibTypes, fillTypes, withStubTypes, catalogLibraryNames, catalogLibraryVersions };
