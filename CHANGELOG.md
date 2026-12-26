@@ -19,6 +19,9 @@
   this machine has no data for, and fill the gaps of one it knows only in part. Rows are marked **stub** or
   **part stub**, and name the stub's library version when it is not the project's. A project that uses an older version of
   a library gets the stub pack of that version, where the releases have one.
+- **Access modifiers of library members.** Completion leaves out what a library declares PRIVATE or INTERNAL and offers
+  its PROTECTED members in a block that extends it. PLC Libraries shows the modifier, and Build Project reports a wrong
+  use, also of an ABSTRACT or FINAL block. Read from installed `.library` files and from stub packs 0.11.0 and newer.
 - **Installed libraries complete without an export or a build**: TwinCAT's own contents list of each installed
   library supplies the names of its blocks, functions, interfaces, types, methods and properties.
 - **Compare as ST.** **Compare with Git / Index / Revision (ST)** show an object's Structured Text with the XML

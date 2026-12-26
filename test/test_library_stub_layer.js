@@ -18,7 +18,7 @@ const { pathToFileURL } = require('url');
 const { scanWorkspace } = require('../src/lsp/workspaceScan');
 const { createIndexLibraries } = require('../src/lsp/libraryIndex');
 const { applyLibraryStubs } = require('../src/lsp/libraryStubs');
-const { stlibTypes } = require('../src/core/stubCatalog');
+const { stlibTypes, fillTypes, withStubTypes } = require('../src/core/stubCatalog');
 const { parseAndIndexDocument } = require('../src/lsp/parser');
 const { registerLibrarySymbolNodes, getLibraryCatalog, ensureLibraryRegistry, getQualifiedLibraryNode } = require('../src/lsp/libsymbols');
 const { getLibraryNamespaces, isLibraryNamespace } = require('../src/lsp/libraries');
@@ -247,6 +247,53 @@ try {
     fs.writeFileSync(path.join(TMP, 'ws', 'ProjA', 'ProjA.tmc'), '<TcModuleClass><DataTypes><DataType><Name Namespace="Some.Dep">ST_Axis</Name><BitSize>64</BitSize><SubItem><Name>nReal</Name><Type>LREAL</Type><BitSize>64</BitSize><BitOffs>0</BitOffs></SubItem></DataType></DataTypes></TcModuleClass>');
     const unattributed = at(scan(files), uriA, 'st : ST_Axis;', 'st.|');
     assert(has(unattributed, 'nReal') && !has(unattributed, 'fPos'), 'a type the .tmc describes under no referenced namespace keeps its real fields');
+
+    // --- access modifiers: what a project cannot use is not offered ----------------------------------
+    {
+        const member = (name, more = {}) => ({ name, parameters: [], returnType: 'BOOL', ...more });
+        const marked = pack('LibA', { functionBlocks: [
+            { name: 'FB_GUARD', isAbstract: true, inputs: [], outputs: [], inouts: [],
+                methods: [member('OPEN'), member('PRIV', { visibility: 'PRIVATE' }), member('PROT', { visibility: 'PROTECTED', isAbstract: true }), member('INT', { visibility: 'PROTECTED', internal: true }), member('LAST', { visibility: 'PUBLIC', isFinal: true })],
+                properties: [{ name: 'NVAL', type: 'INT', hasGetter: true, hasSetter: true, visibility: 'PUBLIC', setVisibility: 'PRIVATE' }, { name: 'NHID', type: 'INT', hasGetter: true, visibility: 'PRIVATE' }] },
+            { name: 'FB_GUARD2', extends: 'FB_GUARD', inputs: [], outputs: [], inouts: [], methods: [member('PRIV')], properties: [] }]
+        }, 'FB_Guard Open Priv Prot Int Last nVal nHid FB_Guard2');
+        const guard = stlibTypes(JSON.parse(fs.readFileSync(marked, 'utf8'))).find((t) => t.name === 'FB_Guard');
+        const of = (name) => [...guard.methods, ...guard.properties].find((m) => m.name === name);
+        assert(guard.abstract === true && of('Priv').access === 'PRIVATE' && of('Prot').access === 'PROTECTED' && of('Prot').abstract === true && of('Int').access === 'INTERNAL' && of('Last').final === true && of('nVal').setAccess === 'PRIVATE',
+            `access: a pack's manifest gives every modifier (${JSON.stringify(guard)})`);
+        assert(!('access' in of('Open')) && !('access' in of('nVal')), 'access: PUBLIC is not written');
+        const ws2 = scan(new Map([...files, ['LIBA', marked]]));
+        const outside = at(ws2, uriA, 'g : FB_Guard;', 'g.|');
+        assert(has(outside, 'Open') && has(outside, 'Last') && has(outside, 'nVal') && !['Priv', 'Prot', 'Int', 'nHid'].some((n) => has(outside, n)), `access: a program is offered the open members only (${outside.map((i) => i.label)})`);
+        assert(/FINAL/.test(outside.find((i) => i.label === 'Last').detail) && /SET PRIVATE/.test(outside.find((i) => i.label === 'nVal').detail), 'access: the detail shows FINAL and an accessor\'s own access');
+        assert(has(at(ws2, uriA, 'g : FB_Guard2;', 'g.|'), 'Priv'), 'access: an open member with the name of a base\'s PRIVATE one is offered');
+        const uriMine = uriA.replace('MAIN.TcPOU', 'FB_Mine.TcPOU');
+        const inBlock = (body, head = 'FUNCTION_BLOCK FB_Mine EXTENDS FB_Guard') => {
+            const code = `${head}\nVAR\n    g : FB_Guard;\nEND_VAR\n${body}\n`;
+            const index = ws2.indexForUri(uriA);
+            parseAndIndexDocument(code.replace('|', ''), uriMine, index);
+            registerLibrarySymbolNodes(index, code);
+            const before = code.slice(0, code.indexOf('|'));
+            return provideCompletions(code.replace('|', ''), { line: before.split('\n').length - 1, character: before.length - before.lastIndexOf('\n') - 1 }, index, uriMine);
+        };
+        const own = inBlock('g.|');
+        assert(has(own, 'Prot') && !has(own, 'Priv') && !has(own, 'Int'), `access: a block that extends it is offered the PROTECTED members too (${own.map((i) => i.label)})`);
+        assert(!has(inBlock('g.|', 'FUNCTION_BLOCK FB_Mine EXTENDS FB_Drive'), 'Prot'), 'access: a block that extends another one is not');
+        const bare = inBlock('|');
+        assert(has(bare, 'Prot') && has(bare, 'Open') && !['Priv', 'Int', 'nHid'].some((n) => has(bare, n)), 'access: the inherited names a block is offered leave out PRIVATE and INTERNAL');
+        assert(check(ws2, uriA, 'g : FB_Guard;', 'g.Int();').length === 0, 'access: the editor itself reports nothing: Build Project does');
+        const local = [{ name: 'FB_Guard', kind: 'fb', members: [], methods: [{ name: 'Int', returnType: 'BOOL', params: [] }], properties: [{ name: 'nHid' }] }];
+        const { types } = fillTypes(local, stlibTypes(JSON.parse(fs.readFileSync(marked, 'utf8'))), true);
+        const mine = types.find((t) => t.name === 'FB_Guard');
+        assert(!('stub' in mine) || mine.stub !== 'part' || mine.methods.some((m) => m.stub), 'access: a type that only gets modifiers is no part stub');
+        const plain = fillTypes([{ name: 'FB_Guard', kind: 'fb', members: [], methods: [{ name: 'Open', returnType: 'BOOL', params: [] }], properties: [{ name: 'nVal2' }] }], stlibTypes(JSON.parse(fs.readFileSync(marked, 'utf8'))), true);
+        // The Libraries view and the language server take them too when the pack fills nothing else
+        const known = [{ namespace: 'LibA', title: 'LibA', include: 'LibA', exported: true, types: [{ name: 'FB_Guard', kind: 'fb', members: [], methods: [{ name: 'Priv', returnType: 'BOOL', params: [] }], properties: [{ name: 'nHid2' }] }] }];
+        const [viewed] = withStubTypes(known, new Map([['LIBA', marked]]));
+        assert(viewed.types[0].abstract === true && viewed.types[0].methods[0].access === 'PRIVATE' && !viewed.stub && !viewed.types[0].stub, `access: the view shows them on a fully known block, without a stub label (${JSON.stringify(viewed)})`);
+        assert(plain.types[0].abstract === true && plain.filled === 0, `access: a block's own ABSTRACT arrives without a marked member (${JSON.stringify(plain.types[0])})`);
+        assert(mine.methods[0].access === 'INTERNAL' && !mine.methods[0].stub && mine.properties[0].access === 'PRIVATE' && !('access' in local[0].methods[0]), 'access: a member another source lists gets its access from the pack');
+    }
 
     // --- pointers in a pack's manifest: every level, on an array's elements too, and no name the compiler made up ---
     {

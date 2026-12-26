@@ -107,6 +107,25 @@ assert(derivedBase.locals.map((l) => l.name).join(',') === '_count,_mode', `deri
 assert((derivedBase.constants || []).map((l) => `${l.name}:${l.type}:${l.default}`).join(',') === 'cMax:INT:3' && publicBase.constants === undefined,
     `derivable keeps the block's own constants apart, the public signature none (${JSON.stringify(derivedBase.constants)})`);
 
+// The access modifiers (`access`)
+{
+    const PROPERTY_TYPE = '5a3b8626-d3e9-4f37-98b5-66420063d91e';
+    const ACCESSOR_TYPE = '792f2eb6-721e-4e64-ba20-bc98351056db';
+    const accessor = (guid, parent, isGet, text) => { const n = node(guid, parent, ACCESSOR_TYPE, text); n[1].object.fields.IsGet = isGet; return n; };
+    const guarded = { nodes: new Map([
+        node('g1', NO_PARENT, '6f9dac99-8de1-4efc-8465-68ac443b7d08', 'FUNCTION_BLOCK ABSTRACT FB_Guard'),
+        node('g2', 'g1', METHOD_TYPE, 'METHOD PRIVATE Priv : BOOL'), node('g3', 'g1', METHOD_TYPE, 'METHOD PROTECTED ABSTRACT Prot : BOOL'),
+        node('g4', 'g1', METHOD_TYPE, 'METHOD INTERNAL FINAL Int : BOOL'), node('g5', 'g1', METHOD_TYPE, 'METHOD PUBLIC Open : BOOL'),
+        node('g6', 'g1', PROPERTY_TYPE, 'PROPERTY nVal : INT'), accessor('g7', 'g6', true, 'VAR\nEND_VAR'), accessor('g8', 'g6', false, 'PRIVATE\nVAR\nEND_VAR')
+    ]) };
+    const say = (list) => list.map((m) => [m.name, m.visibility, m.abstract && 'ABSTRACT', m.final && 'FINAL', m.getVisibility && `get:${m.getVisibility}`, m.setVisibility && `set:${m.setVisibility}`].filter(Boolean).join(' ')).join(',');
+    const with_ = lf.recordsLibrary(guarded, { derivable: true, access: true }).entries.get('FB_GUARD').record;
+    assert(say(with_.methods) === 'Priv PRIVATE,Prot PROTECTED ABSTRACT,Int INTERNAL FINAL,Open' && with_.abstract === true, `access: every member with its modifiers (${say(with_.methods)})`);
+    assert(say(with_.properties) === 'nVal set:PRIVATE', `access: an accessor's own (${say(with_.properties)})`);
+    const without = lf.recordsLibrary(guarded, { derivable: true }).entries.get('FB_GUARD').record;
+    assert(say(without.methods) === 'Prot PROTECTED,Open' && say(without.properties) === 'nVal' && !('abstract' in without), `access: without the option the records stay as they were (${say(without.methods)})`);
+}
+
 // Every VAR_GLOBAL block of a list, an enumeration's mark, and a block's actions
 const GVL_TYPE = 'ffbfa93a-b94d-45fc-a329-229860183b1d';
 const wholeLib = { nodes: new Map([

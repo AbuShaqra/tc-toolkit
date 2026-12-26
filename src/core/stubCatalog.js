@@ -22,6 +22,7 @@
 
 const fs = require('fs');
 const { agreedVersions } = require('./stubPacks');
+const { modifiersOf, copyModifiers } = require('./accessModifiers');
 
 const DIRECTION_SCOPE = { input: 'VAR_INPUT', output: 'VAR_OUTPUT', inout: 'VAR_IN_OUT' };
 
@@ -106,7 +107,8 @@ function method(m, spell) {
     return {
         name: spell(m.name),
         params: (m.parameters || []).map((p) => variable(p, spell, DIRECTION_SCOPE[p.direction] || 'VAR_INPUT')),
-        ...(ret ? { returnType: typeText(ret, spell) } : {})
+        ...(ret ? { returnType: typeText(ret, spell) } : {}),
+        ...modifiersOf(m)
     };
 }
 
@@ -123,13 +125,14 @@ function stlibTypes(stlib) {
         types.push({
             name: spell(fb.name),
             kind: 'fb',
+            ...modifiersOf({ isAbstract: fb.isAbstract, isFinal: fb.isFinal }),
             members: [
                 ...(fb.inputs || []).map((v) => variable(v, spell, 'VAR_INPUT')),
                 ...(fb.outputs || []).map((v) => variable(v, spell, 'VAR_OUTPUT')),
                 ...(fb.inouts || []).map((v) => variable(v, spell, 'VAR_IN_OUT'))
             ],
             methods: (fb.methods || []).map((m) => method(m, spell)),
-            properties: (fb.properties || []).map((p) => ({ name: spell(p.name) })),
+            properties: (fb.properties || []).map((p) => ({ name: spell(p.name), ...modifiersOf(p) })),
             ...(typeof fb.extends === 'string' && fb.extends ? { extendsType: spell(fb.extends.split('.').pop()) } : {})
         });
     }
@@ -197,7 +200,20 @@ function fillType(local, stub, exported) {
             return { ...m, params: known.params, returnType: m.returnType || known.returnType, stub: true };
         });
     }
-    return filled ? { ...out, kind: stub.kind, stub: 'part' } : local;
+    // No other source of the catalog says a member's access; it makes no row a stub's.
+    let marks = false;
+    for (const list of ['methods', 'properties']) {
+        const marked = new Map((stub[list] || []).map((m) => [m.name.toUpperCase(), copyModifiers(m)]));
+        if (!(out[list] || []).some((m) => Object.keys(copyModifiers(m)).length === 0 && Object.keys(marked.get(String(m.name).toUpperCase()) || {}).length > 0)) continue;
+        out[list] = out[list].map((m) => ({ ...(marked.get(String(m.name).toUpperCase()) || {}), ...m }));
+        marks = true;
+    }
+    if (stub.abstract || stub.final) {
+        Object.assign(out, copyModifiers(stub));
+        marks = true;
+    }
+    if (filled) return { ...out, kind: stub.kind, stub: 'part' };
+    return marks ? out : local;
 }
 
 /**
@@ -205,7 +221,7 @@ function fillType(local, stub, exported) {
  * @param {Array<any>} local
  * @param {Array<any>} stubs
  * @param {boolean} exported Whether XAE exported the library: its list of types is then complete.
- * @returns {{types: Array<any>, filled: number}} `filled` counts the types added or completed.
+ * @returns {{types: Array<any>, filled: number}} `filled` counts the types added or completed; one that only got its modifiers is a new object and not counted.
  */
 function fillTypes(local, stubs, exported) {
     const byName = new Map(stubs.map((t) => [t.name.toUpperCase(), t]));
@@ -215,7 +231,7 @@ function fillTypes(local, stubs, exported) {
         const stub = byName.get(key);
         byName.delete(key);
         const result = stub ? fillType(type, stub, exported) : type;
-        if (result !== type) filled++;
+        if (result.stub && result !== type) filled++;
         return result;
     });
     for (const stub of exported ? [] : byName.values()) {
@@ -263,7 +279,8 @@ function withStubTypes(catalog, files, versions = new Map()) {
             const stub = { packVersion: pack.version, libraryVersion: (ownName && versions.get(key)) || '' };
             if (local.length === 0) return { ...entry, types: pack.types, stub: { ...stub, partial: false } };
             const { types, filled } = fillTypes(local, pack.types, exported);
-            return filled > 0 ? { ...entry, types, stub: { ...stub, partial: true } } : entry;
+            if (filled > 0) return { ...entry, types, stub: { ...stub, partial: true } };
+            return types.some((t, i) => t !== local[i]) ? { ...entry, types } : entry; // modifiers only
         }
         return entry;
     });
