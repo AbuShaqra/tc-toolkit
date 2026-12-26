@@ -44,7 +44,7 @@ Monaco bundles further components under `media/monaco-editor/vs/`:
   [`resources/compiler/LICENSE`](resources/compiler/LICENSE); licensing overview
   [`resources/compiler/COPYING`](resources/compiler/COPYING) and runtime library exception
   [`resources/compiler/COPYING.RUNTIME`](resources/compiler/COPYING.RUNTIME). The runtime headers
-  (`include/*.hpp`) and the two libraries are GPL-3.0-only WITH the STruC++ Runtime Library
+  (`include/*.hpp`) and the three libraries are GPL-3.0-only WITH the STruC++ Runtime Library
   Exception, as `COPYING` lists them: C++ generated from your program may include them without
   your program becoming GPL-licensed
 - Corresponding source: https://github.com/AbuShaqra/STruCpp/tree/762ca6e9955f28a3fccf586b36aeab81fb82f751
