@@ -20,7 +20,7 @@ const {
 } = require('../libsymbols');
 const { walkExtendsChain, resolvePathType, isCallParamScope } = require('../features/core');
 const { scopeLabel, nodeOfType } = require('./namedParams');
-const { LIB_KIND_ITEM, LIB_INTERNAL_NAME, ARCHIVE_NOISE } = require('./libraryKinds');
+const { LIB_KIND_ITEM, LIB_INTERNAL_NAME, ARCHIVE_NOISE, projectMayUse, modifierNote } = require('./libraryKinds');
 
 // sortText prefix for a library symbol the `.tmc` knows to be a real top-level type. A namespace's
 // string table cannot tell a type from an internal member name, so `Tc2_MC2.▮` is a mix of both;
@@ -271,11 +271,13 @@ function rankNamespaceSymbol(name, label, tmcTypes, bcTypes, isMember) {
  * on correct library code costs the user's trust in every diagnostic we emit.
  * @param {Object} node External symbol-index node (libsymbols.js).
  * @param {Object} symbolIndex Workspace symbol index, to walk the node's `<ExtendsType>` chain.
+ * @param {Object} [pou] The block the caret is in: one that extends the type may use its PROTECTED members.
  * @returns {Array<Object>} Completion items — empty for a library symbol the `.tmc` does not know
  *          (an archive name has no members), which is the safe answer, not a bug.
  */
-function libraryTypeMembers(node, symbolIndex) {
+function libraryTypeMembers(node, symbolIndex, pou) {
     const owners = [node, ...walkExtendsChain(node, symbolIndex).ancestors];
+    const bases = new Set(pou ? walkExtendsChain(pou, symbolIndex).ancestors.map(a => a.name.toLowerCase()) : []);
     const seen = new Set();
     const first = name => !seen.has(name.toLowerCase()) && !!seen.add(name.toLowerCase());
     const items = owners.flatMap(owner => owner.variables || []).filter(v => first(v.name)).map(v => {
@@ -293,17 +295,17 @@ function libraryTypeMembers(node, symbolIndex) {
     // type that owns them, so an inherited method is only reachable by walking `<ExtendsType>` — the
     // same walk a project FB gets.
     for (const owner of owners) {
-        for (const m of (owner.methods || []).filter(x => first(x.name))) {
+        for (const m of (owner.methods || []).filter(x => projectMayUse(x, bases.has(owner.name.toLowerCase())) && first(x.name))) {
             // No parameter list at all: only the name is known, so no return type is claimed either.
             const known = m.returnType || m.variables;
             items.push({
                 label: m.name,
                 kind: 2 /* Method */,
-                detail: `Method${known ? ` : ${m.returnType || 'VOID'}` : ''} (of ${owner.name})`
+                detail: `Method${known ? ` : ${m.returnType || 'VOID'}` : ''}${modifierNote(m)} (of ${owner.name})`
             });
         }
-        for (const p of (owner.properties || []).filter(x => first(x.name))) {
-            items.push({ label: p.name, kind: 10 /* Property */, detail: `Property (of ${owner.name})` });
+        for (const p of (owner.properties || []).filter(x => projectMayUse(x, bases.has(owner.name.toLowerCase())) && first(x.name))) {
+            items.push({ label: p.name, kind: 10 /* Property */, detail: `Property${modifierNote(p)} (of ${owner.name})` });
         }
     }
     return items;
@@ -413,7 +415,7 @@ function provideMemberAccessCompletions(textBeforeCursor, pou, method, symbolInd
     if (!externalNode && resolvedType && resolvedType.includes('.')) {
         externalNode = nodeOfType(symbolIndex, resolvedType);
     }
-    if (externalNode) return libraryTypeMembers(externalNode, symbolIndex);
+    if (externalNode) return libraryTypeMembers(externalNode, symbolIndex, pou);
 
     // `fbAxisRef.NcToPlc.▮` — a CHAINED member access on a library type. The whole path did not
     // resolve above because only the head's type is in the index: a library type is registered
@@ -425,7 +427,7 @@ function provideMemberAccessCompletions(textBeforeCursor, pou, method, symbolInd
         const headNode = headType ? findNode(symbolIndex, headType) : null;
         if (headNode && headNode.external) {
             const target = walkLibraryMemberPath(headNode, parts.slice(1), symbolIndex);
-            if (target) return libraryTypeMembers(target, symbolIndex);
+            if (target) return libraryTypeMembers(target, symbolIndex, pou);
         }
     }
     return [];

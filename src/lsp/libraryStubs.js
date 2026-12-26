@@ -23,7 +23,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { stlibTypes, fillTypes } = require('../core/stubCatalog');
+const { stlibTypes, fillTypes, copyModifiers } = require('../core/stubCatalog');
 const { libRegistryFor, ensureLibraryRegistry, getLibraryCatalog } = require('./libsymbols');
 const { addKnownLibraryNamespace, globalTypesNamespace } = require('./libraries');
 
@@ -73,8 +73,8 @@ function toLibraryType(type, namespace) {
         members: (type.members || []).map((m) => (type.kind === 'enum'
             ? { name: m.name, type: 'Enum', scope: 'ENUM' }
             : { name: m.name, type: m.type || '', scope: m.scope || '' })),
-        methods: (type.methods || []).map((m) => ({ name: m.name, returnType: m.returnType || '', params: m.params || [] })),
-        properties: (type.properties || []).map((p) => ({ name: p.name }))
+        methods: (type.methods || []).map((m) => ({ name: m.name, returnType: m.returnType || '', params: m.params || [], ...copyModifiers(m) })),
+        properties: (type.properties || []).map((p) => ({ name: p.name, ...copyModifiers(p) }))
     };
 }
 

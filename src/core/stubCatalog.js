@@ -100,13 +100,37 @@ function variable(v, spell, scope) {
     return { name: spell(v.name), type: ref + type, ...(scope ? { scope } : {}) };
 }
 
+/**
+ * The modifiers a manifest gives a block, a method or a property; an open one has none. `setAccess` and `getAccess`
+ * are an accessor's own.
+ * @param {any} m
+ * @returns {{access?: string, getAccess?: string, setAccess?: string, abstract?: boolean, final?: boolean}}
+ */
+function modifiersOf(m) {
+    const access = (/** @type {any} */ visibility, /** @type {any} */ internal) => (internal === true ? 'INTERNAL' : /^(?:PRIVATE|PROTECTED)$/.test(String(visibility || '')) ? visibility : '');
+    const all = { access: access(m.visibility, m.internal), getAccess: access(m.getVisibility, m.getInternal), setAccess: access(m.setVisibility, m.setInternal), abstract: m.isAbstract === true, final: m.isFinal === true };
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => v));
+}
+
+/** The modifiers as text: `PROTECTED ABSTRACT`, `SET PRIVATE`; '' for an open member. */
+function modifierText(m) {
+    return [[m.access, m.abstract && 'ABSTRACT', m.final && 'FINAL'].filter(Boolean).join(' '),
+        m.getAccess && `GET ${m.getAccess}`, m.setAccess && `SET ${m.setAccess}`].filter(Boolean).join(' · ');
+}
+
+/** The modifiers of a view's or registry's member, to copy it with them. */
+function copyModifiers(m) {
+    return Object.fromEntries(['access', 'getAccess', 'setAccess', 'abstract', 'final'].filter((k) => m[k]).map((k) => [k, m[k]]));
+}
+
 /** @param {any} m @param {(name: string) => string} spell */
 function method(m, spell) {
     const ret = m.returnType && typeof m.returnType === 'object' ? m.returnType.type : m.returnType;
     return {
         name: spell(m.name),
         params: (m.parameters || []).map((p) => variable(p, spell, DIRECTION_SCOPE[p.direction] || 'VAR_INPUT')),
-        ...(ret ? { returnType: typeText(ret, spell) } : {})
+        ...(ret ? { returnType: typeText(ret, spell) } : {}),
+        ...modifiersOf(m)
     };
 }
 
@@ -123,13 +147,14 @@ function stlibTypes(stlib) {
         types.push({
             name: spell(fb.name),
             kind: 'fb',
+            ...modifiersOf({ isAbstract: fb.isAbstract, isFinal: fb.isFinal }),
             members: [
                 ...(fb.inputs || []).map((v) => variable(v, spell, 'VAR_INPUT')),
                 ...(fb.outputs || []).map((v) => variable(v, spell, 'VAR_OUTPUT')),
                 ...(fb.inouts || []).map((v) => variable(v, spell, 'VAR_IN_OUT'))
             ],
             methods: (fb.methods || []).map((m) => method(m, spell)),
-            properties: (fb.properties || []).map((p) => ({ name: spell(p.name) })),
+            properties: (fb.properties || []).map((p) => ({ name: spell(p.name), ...modifiersOf(p) })),
             ...(typeof fb.extends === 'string' && fb.extends ? { extendsType: spell(fb.extends.split('.').pop()) } : {})
         });
     }
@@ -197,6 +222,14 @@ function fillType(local, stub, exported) {
             return { ...m, params: known.params, returnType: m.returnType || known.returnType, stub: true };
         });
     }
+    // No other source of the catalog says a member's access.
+    for (const list of ['methods', 'properties']) {
+        const marked = new Map((stub[list] || []).map((m) => [m.name.toUpperCase(), copyModifiers(m)]));
+        if (!(out[list] || []).some((m) => Object.keys(copyModifiers(m)).length === 0 && Object.keys(marked.get(String(m.name).toUpperCase()) || {}).length > 0)) continue;
+        out[list] = out[list].map((m) => ({ ...(marked.get(String(m.name).toUpperCase()) || {}), ...m }));
+        filled = true;
+    }
+    if (stub.abstract || stub.final) Object.assign(out, copyModifiers(stub));
     return filled ? { ...out, kind: stub.kind, stub: 'part' } : local;
 }
 
@@ -294,4 +327,4 @@ function catalogLibraryVersions(catalog) {
     return agreedVersions(catalog.map((entry) => [entry.title, String(entry.version || '')]));
 }
 
-module.exports = { stlibTypes, fillTypes, withStubTypes, catalogLibraryNames, catalogLibraryVersions };
+module.exports = { modifierText, copyModifiers, stlibTypes, fillTypes, withStubTypes, catalogLibraryNames, catalogLibraryVersions };

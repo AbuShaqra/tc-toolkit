@@ -48,6 +48,7 @@ const {
     readBrowserCacheDoc
 } = require('./parseCache');
 const { readLibraryReferences, collectPlcProjFiles } = require('./plcprojRefs');
+const { copyModifiers } = require('../core/stubCatalog');
 const { addKnownLibraryNamespace, clearKnownLibraryNamespaces, globalTypesNamespace } = require('./libraries');
 const log = require('./log');
 const { createArchiveStore } = require('./archiveStore');
@@ -2285,10 +2286,10 @@ function makeLibraryNode(name, info) {
         // Shaped like the parser's method nodes — `variables` are the parameters — so lookupMember
         // and the member-completion path read them without knowing where they came from.
         methods: structured && info.methods
-            ? info.methods.map(m => ({ name: m.name, returnType: m.returnType, variables: m.params }))
+            ? info.methods.map(m => ({ name: m.name, returnType: m.returnType, variables: m.params, ...copyModifiers(m) }))
             : [],
         // Names only, with no type: the type of an unknown property stays unknown.
-        properties: structured && info.properties ? info.properties.map(p => ({ name: p.name, type: '' })) : [],
+        properties: structured && info.properties ? info.properties.map(p => ({ name: p.name, type: '', ...copyModifiers(p) })) : [],
         actions: []
     };
 }
