@@ -60,7 +60,9 @@
         to.alt = from.alt;
         $('.bar span', big).textContent = from.alt;
         big.showModal();
-        to.style.width = Math.max(from.naturalWidth / 2, Math.min(from.naturalWidth, $('.pan', big).clientWidth)) + 'px';
+        // By the size in the page, half the picture's own: the picture itself may not be loaded yet
+        const half = Number(from.getAttribute('width'));
+        to.style.width = Math.max(half, Math.min(half * 2, $('.pan', big).clientWidth)) + 'px';
     }));
     $$('dialog').forEach(d => d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.x')) d.close(); }));
 

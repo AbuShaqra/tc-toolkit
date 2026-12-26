@@ -83,10 +83,12 @@ try {
     };
     const target = (/** @type {string} */ from, /** @type {string} */ href) => {
         const [p, hash] = href.replace(/&amp;/g, '&').split('#');
-        const f = fileOf(from, p);
+        const f = fileOf(from, p.replace(/\?v=[0-9a-f]{10}$/, ''));
         if (!f || !files.includes(f)) return `${from} -> ${href}: no file`;
         return hash && !(ids.get(f) || new Set()).has(decodeURIComponent(hash)) ? `${from} -> ${href}: no anchor` : '';
     };
+    // A browser keeps the old styles for ten minutes: under the same address they would dress the new page
+    none([...html].filter(([, h]) => /<body/.test(h) && !/location\.replace\('/.test(h) && !(/assets\/site\.css\?v=[0-9a-f]{10}"/.test(h) && /assets\/site\.js\?v=[0-9a-f]{10}"/.test(h))).map(([f]) => f), 'every page asks for the styles and the script by their content\'s hash');
     /** @type {string[]} */
     const dead = [];
     /** @type {string[]} */

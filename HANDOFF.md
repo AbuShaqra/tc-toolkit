@@ -444,6 +444,10 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   has disconnected). The STruCpp repo has its own CLAUDE.md process rules — read them before changing it.
 
 ## Traps
+- **A site file that keeps its address is served old after a deployment** (2026-12-26): browsers keep it for ten minutes, and the
+  redesign's `site.css` had the old one's name, so a returning visitor got the new page with the old styles. The build now adds
+  the content's hash (`site.css?v=...`); `test_site_build.js` checks it. The phone layout had been measured for overflow, not
+  looked at: look at whole-page phone screenshots before a site change goes live.
 - **The site's dialogs went out unstyled (review, 2026-12-26):** the build wrote `ui-search`, the stylesheet still said `#search`;
   the checks used the search but never looked at it open. `test_site_build.js` now fails on an id in `site.css` or `site.js` that
   no page has. After a change there, open the search and a screenshot, at 1440 and 390 px, and look.
