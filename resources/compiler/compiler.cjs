@@ -810,6 +810,11 @@ var FEATURES = Object.freeze(withIds({
     docs: "an `ARRAY` whose upper bound is below its lower one, `ARRAY[1..0] OF INT`, has no element ([below](#arrays-without-elements)); without it the bounds are refused",
     summary: "an ARRAY without elements, ARRAY[1..0]",
     constructs: ["ARRAY without elements"]
+  },
+  assignment_expressions: {
+    docs: "an assignment in parentheses inside an expression, `IF (a := b) = 0 THEN`, stores and gives the value of its target ([below](#assignments-inside-expressions)); without it `(a := b)` is a structure initializer, which a statement does not take",
+    summary: "an assignment inside an expression, IF (a := b) = 0",
+    constructs: ["Assignment inside an expression"]
   }
 }));
 var KNOWN_FEATURES = Object.freeze(Object.keys(FEATURES));
@@ -15134,6 +15139,10 @@ var STParser = class extends CstParser {
     this.SUBRULE(this.identifierOrKeyword);
     this.CONSUME(Assign);
     this.SUBRULE(this.expression);
+    this.MANY(() => {
+      this.CONSUME2(Assign);
+      this.SUBRULE2(this.expression);
+    });
   });
   // ==========================================================================
   // Type declarations
@@ -17437,6 +17446,10 @@ var STParser = class extends CstParser {
           ALT: () => {
             this.CONSUME(LParen);
             this.SUBRULE(this.expression);
+            this.MANY6(() => {
+              this.CONSUME(Assign);
+              this.SUBRULE2(this.expression);
+            });
             this.CONSUME(RParen);
           },
           GATE: () => this.LA(1).tokenType === LParen
@@ -22708,6 +22721,9 @@ var ASTBuilder = class {
       return this.buildVariableExpression(getFirstNode(children.variable));
     }
     if (children.expression) {
+      const stored = getAllNodes(children.expression);
+      if (stored.length > 1)
+        return this.buildStoredValue(stored);
       const innerExpr = this.buildExpression(getFirstNode(children.expression));
       if (innerExpr) {
         return {
@@ -22732,10 +22748,9 @@ var ASTBuilder = class {
     for (const elemNode of getAllNodes(children.structElementInitializer)) {
       const elemChildren = elemNode.children;
       const nameNode = getFirstNode(elemChildren.identifierOrKeyword);
-      const valueNode = getFirstNode(elemChildren.expression);
-      if (!nameNode || !valueNode)
+      if (!nameNode)
         continue;
-      const value = this.buildExpression(valueNode);
+      const value = this.buildStoredValue(getAllNodes(elemChildren.expression));
       if (!value)
         continue;
       elements.push({
@@ -22751,6 +22766,35 @@ var ASTBuilder = class {
       elements,
       ...children.structElementInitializer === void 0 ? { emptyParens: true } : {}
     };
+  }
+  /** The value of `(... := b := x)`: `x`, or `(b := x)` for what stands before it. */
+  buildStoredValue(nodes) {
+    const [first2, ...rest] = nodes;
+    const built = first2 && this.buildExpression(first2);
+    if (!first2 || !built || rest.length === 0)
+      return built;
+    const value = this.buildStoredValue(rest);
+    if (!value)
+      return built;
+    const sourceSpan = {
+      ...built.sourceSpan,
+      endLine: value.sourceSpan.endLine,
+      endCol: value.sourceSpan.endCol
+    };
+    const store = {
+      kind: "StructInitializerExpression",
+      sourceSpan,
+      elements: [
+        {
+          kind: "StructElementInitializer",
+          sourceSpan,
+          name: built.kind === "VariableExpression" ? built.name : "",
+          value
+        }
+      ],
+      assigns: built
+    };
+    return store;
   }
   /**
    * Build a RefExpression from a CST node.
@@ -41652,7 +41696,8 @@ function lowerLibraryNamespaces(ast, archives, options) {
       return void 0;
     }
     const upper = name.toUpperCase();
-    const written2 = `${info.spelled}.${declaredName}`;
+    const vendorName = archives.find((a) => a.manifest.name === info.library)?.manifest.standsFor?.find((n) => n.toUpperCase() === nsUpper);
+    const written2 = `${vendorName ?? info.spelled}.${declaredName}`;
     if (!options.enabled && !throughList.has(span)) {
       report(options.featureMessage(`Qualifying '${name}' by the namespace of library ${info.library}`), span);
       if (options.lowerWhenDisabled === true && info.names.has(upper) && (groupMode || !ownDeclared.has(upper)) && !locals.has(upper)) {
@@ -42641,6 +42686,10 @@ function sourceDeclaredNames(ast, withLists = true) {
 function clashRenamedName(name, library) {
   return `${name.toUpperCase()}__${stNamespaceOfName(library).toUpperCase()}`;
 }
+function isBesideRuntime(cppName, name) {
+  const upper = name.toUpperCase();
+  return cppName.startsWith(`${upper}__L`) && /^_*$/.test(cppName.slice(upper.length + 3));
+}
 function declaredBeside(name, library) {
   const suffix = clashRenamedName("", library);
   const upper = name.toUpperCase().replace(/_$/, "");
@@ -42693,6 +42742,8 @@ function clashRenameRefusal(archive, upper, archives, hidden = false) {
   const entry = clashEntry(archive, upper);
   if (entry === void 0)
     return "not a declaration of the library";
+  if (isRuntimeLibrary(archive))
+    return void 0;
   const emitted = emittedName(archive, upper);
   const chunkNamed = (name) => (archive.chunks ?? []).some((c) => c.name.toUpperCase() === name);
   const ownCppName = entry.cppName !== void 0 && (emitted === upper || chunkNamed(emitted));
@@ -43210,12 +43261,19 @@ function respellClashRenames(diagnostics, renames2, archives) {
     if (archive === void 0)
       continue;
     for (const upper of names) {
-      shown.set(clashRenamedName(upper, lib), () => `${libraryStNamespace(archive)}.${declaredSpelling(archive, upper)}`);
+      shown.set(clashRenamedName(upper, lib), () => {
+        const vendor = archive.manifest.standsFor?.[0];
+        return `${vendor ?? libraryStNamespace(archive)}.${declaredSpelling(archive, upper)}`;
+      });
     }
   }
   for (const archive of archives) {
     const lib = archive.manifest.name;
     for (const { name, cppName } of allDeclarations(archive.manifest)) {
+      if (cppName !== void 0 && isBesideRuntime(cppName, name)) {
+        shown.set(cppName, () => declaredSpelling(archive, name.toUpperCase()));
+        continue;
+      }
       const renamed2 = clashRenamedName(name, lib);
       if (cppName !== renamed2 || shown.has(renamed2))
         continue;
@@ -43224,7 +43282,7 @@ function respellClashRenames(diagnostics, renames2, archives) {
   }
   if (shown.size === 0)
     return;
-  const re = new RegExp(`\\b(${[...shown.keys()].join("|")})\\b`, "g");
+  const re = new RegExp(`(?<!C\\+\\+ name )\\b(${[...shown.keys()].join("|")})\\b(?!' is the name the compiler)`, "g");
   for (const d of diagnostics) {
     d.message = d.message.replace(re, (m) => shown.get(m)?.() ?? m);
   }
@@ -47700,6 +47758,7 @@ var BARE_NAME_PARTS = [
   /^Operator '[^'\n]+' does not apply to (.+?)(?=;|$)/d,
   /^\S+ cannot order values of (.+?);/d,
   /^Cannot assign (.+?) to (?:parameter '[^'\n]*' of type )?(.+?)(?=: |$)(?:: ([A-Za-z_][A-Za-z0-9_]*) does not implement ([A-Za-z_][A-Za-z0-9_]*)$)?/d,
+  /^Argument '[^'\n]*' of '[^'\n]*' expects (.+?), got (.+?)(?=: |$| without )(?:: ([A-Za-z_][A-Za-z0-9_]*) does not implement ([A-Za-z_][A-Za-z0-9_]*)$)?/d,
   /^FOR control variable '[^'\n]*' must be an integer type, got (?:REF_TO )?(.+)$/d,
   /^Cannot store (.+?) in a variable of type (.+?)(?=;|$)/d,
   /depend on each other \(([^()]*)\)$/d,
@@ -48107,7 +48166,7 @@ function respellDiagnostics(diagnostics, context, sources, defaultFile) {
     };
     const bare2 = bareNameParts(d.message);
     if (bare2.length > 0 && context !== void 0) {
-      const pous = quotedHeads(d.message);
+      const pous = d.message.startsWith("Argument '") ? [] : quotedHeads(d.message);
       d.message = withBareSpellings(d.message, bare2, {
         get: (upper) => {
           for (const pou of pous) {
@@ -70866,8 +70925,8 @@ function differencesProven(body, loop, differences, ask, initial, within) {
     const goal = sumOf(difference2, ask, true);
     if (goal === void 0)
       return false;
-    const nothing = { constant: 0n, factors: /* @__PURE__ */ new Map(), paths: [] };
-    let start = follows(goal, nothing);
+    const nothing2 = { constant: 0n, factors: /* @__PURE__ */ new Map(), paths: [] };
+    let start = follows(goal, nothing2);
     walkAST(difference2, (node) => {
       const e = node;
       const value = initial(e);
@@ -72716,6 +72775,7 @@ var ADDRESS_VALUE_FUNCTIONS = /* @__PURE__ */ new Set([
   "LT",
   "LE"
 ]);
+var ARGUMENT_MISMATCH = /^Cannot assign (.+?) to (?:parameter '\w+' of type )?(.+?)(?=$|: | without a conversion)/;
 var NO_ADDRESS_ERROR = /^Cannot assign | is not an address; |^An integer cannot be passed to the POINTER TO |, which the \w+ input '\w+' cannot take; pass its address/;
 var ARRAY_REFUSING_FUNCTIONS = /* @__PURE__ */ new Set([
   "MAX",
@@ -77226,6 +77286,39 @@ var TypeChecker = class _TypeChecker {
     const kept = refusals.filter((r) => !this.untypedRefusals.has(r) || !own.some((e) => !refusals.includes(e) && samePlace2(e, r)));
     this.errors.push(...own.filter((e) => refusals.includes(e) ? kept.includes(e) : !NO_ADDRESS_ERROR.test(e.message) || !kept.some((r) => samePlace2(e, r))));
   }
+  /**
+   * The errors since `from` for an argument of a library's FUNCTION, as those
+   * of a standard function: `Cannot assign INT to STRING` names neither.
+   */
+  nameLibraryArguments(expr, from, scope) {
+    const refused2 = this.errors.slice(from).filter((e) => ARGUMENT_MISMATCH.test(e.message));
+    if (refused2.length === 0)
+      return;
+    const fn = this.symbolTables.lookupFunction(expr.functionName);
+    if (fn?.libraryName === void 0 || fn.libraryName === STD_FUNCTIONS_LIBRARY || this.callsOwnDeclaration(expr, scope)) {
+      return;
+    }
+    for (const [arg, param] of this.argumentBinding(expr, scope) ?? []) {
+      if (arg.isOutput)
+        continue;
+      const at2 = arg.value.sourceSpan;
+      for (const e of refused2) {
+        if (e.line !== at2.startLine || e.column !== at2.startCol || e.file !== at2.file) {
+          continue;
+        }
+        e.message = e.message.replace(ARGUMENT_MISMATCH, (_, got, expected) => `Argument '${param.name.toUpperCase()}' of '${expr.functionName.toUpperCase()}' expects ${expected}, got ${got}`);
+      }
+    }
+  }
+  /** A `POINTER TO ARRAY[...] OF T` variable or member, also moved by a number (`p + 2`). */
+  pointsToArray(value, scope) {
+    let first2 = unparenthesized3(value);
+    while (first2.kind === "BinaryExpression" && (first2.operator === "+" || first2.operator === "-")) {
+      first2 = unparenthesized3(first2.left);
+    }
+    const type2 = this.accessedDeclaredType(first2, scope);
+    return type2?.arrayDimensions !== void 0 && (type2.referenceChain?.[0] ?? type2.referenceKind) === "pointer_to";
+  }
   /** Refuses MEMCPY and its like while memory_builtins, which loads their library, is off. */
   refuseMemoryBuiltin(expr, scope) {
     const fn = expr.functionName.toUpperCase();
@@ -77282,8 +77375,9 @@ var TypeChecker = class _TypeChecker {
       if (shape2?.chain[0] === "pointer_to" || shape2?.chain[0] === "ref_to") {
         continue;
       }
-      if (this.isAddressValue(value, scope))
+      if (this.isAddressValue(value, scope) || this.pointsToArray(value, scope)) {
         continue;
+      }
       const valueType = value.resolvedType ?? this.resolveExprType(value, scope);
       if (valueType?.typeKind === "elementary" && this.integerOrBitBase(valueType) !== void 0) {
         continue;
@@ -81266,6 +81360,11 @@ var TypeChecker = class _TypeChecker {
           }
           continue;
         }
+        const shifts = this.untypedShifts(e);
+        for (const shift of shifts ?? [])
+          shift.constantShiftType = name;
+        if (shifts !== void 0)
+          continue;
         const fnUpper = e.functionName.toUpperCase();
         if (FUNCTION_COMPARISON_FUNCTIONS.has(fnUpper) && this.isStandardFunctionName(fnUpper)) {
           const args = stripEnEno([...e.arguments]).filter((a) => !a.isOutput);
@@ -81673,6 +81772,41 @@ var TypeChecker = class _TypeChecker {
       return 0n;
     const shifted = upper === "SHL" ? value << n : value >> n;
     return nested ? BigInt.asUintN(64, shifted) : shifted;
+  }
+  /**
+   * The SHL and SHR calls of a value made of shifts and rotations of
+   * non-negative untyped integer constants by any count (`SHL(1, n)`,
+   * `SHL(1, n) - 1`), which fits its target as the constants do; undefined
+   * for any other value.
+   */
+  untypedShifts(root2) {
+    const calls = [];
+    let found = false;
+    const rest = [root2];
+    while (rest.length > 0) {
+      const e = unparenthesized3(rest.pop());
+      if (e.kind === "BinaryExpression" && /^[-+*]$/.test(e.operator)) {
+        rest.push(e.left, e.right);
+        continue;
+      }
+      if (e.kind !== "FunctionCallExpression") {
+        if (this.untypedConstantKind(e) !== "INT" || (this.constantIntegerValue(e) ?? -1n) < 0n) {
+          return void 0;
+        }
+        continue;
+      }
+      const upper = e.functionName.toUpperCase();
+      const args = stripEnEno(e.arguments);
+      const operand = args.find((a) => a.name?.toUpperCase() === "IN") ?? args.find((a) => a.name === void 0);
+      if (e.instance !== void 0 || !SHIFT_FUNCTIONS.has(upper) || this.findUserFunction(upper) !== void 0 || this.ownMethod(upper) !== void 0 || args.length !== 2 || args.some((a) => a.isOutput) || operand === void 0) {
+        return void 0;
+      }
+      found = true;
+      if (upper === "SHL" || upper === "SHR")
+        calls.push(e);
+      rest.push(operand.value);
+    }
+    return found ? calls : void 0;
   }
   /**
    * Marks the untyped constant shift `call` and the shifts nested in its IN
@@ -83449,6 +83583,7 @@ var TypeChecker = class _TypeChecker {
     const before3 = this.errors.length;
     const type2 = this.inferCallType(expr, scope);
     this.keepMemoryRefusals(expr, before3);
+    this.nameLibraryArguments(expr, before3, scope);
     if (this.errors.length === errorsBefore) {
       const sum = this.arithmeticAsOperator(expr, scope) ?? this.negationAsOperator(expr, scope);
       if (sum !== void 0)
@@ -91285,7 +91420,7 @@ var TypeChecker = class _TypeChecker {
     const value = stmt.kind === "AssignmentStatement" ? unparenthesized3(stmt.value) : void 0;
     const rawDuration = value !== void 0 && (value.kind === "BinaryExpression" && value.operator === "MOD" || (value.kind === "BinaryExpression" || value.kind === "FunctionCallExpression") && (value.kind === "BinaryExpression" ? [value.left, value.right] : stripEnEno([...value.arguments]).map((a) => a.value)).some((o) => long(this.operandElementaryName(o, scope) ?? "")));
     const builds = (message) => {
-      let m = /^Cannot assign (\w+) to (\w+)$/.exec(message);
+      let m = /^Cannot assign (\w+) to (\w+)$/.exec(message.replace(/^Argument '[^']*' of '[^']*' expects (?!ANY_)(\w+), got (\w+)$/, "Cannot assign $2 to $1"));
       if (m !== null) {
         return raw(m[2]) && (raw(m[1]) || rawDuration && base(m[1]) === "TIME");
       }
@@ -94105,6 +94240,9 @@ var TypeChecker = class _TypeChecker {
       if (constant2 !== void 0 && constant2.value >= 0n && targetType.typeKind === "elementary" && this.aliasBase(targetType.name) !== "BOOL" && (isTypeInCategory(targetType, "ANY_NUM") || isTypeInCategory(targetType, "ANY_BIT"))) {
         return;
       }
+      if (this.isIntegerType(targetType) && this.untypedShifts(value) !== void 0) {
+        return;
+      }
       const tName = typeName(targetType);
       const vName = typeName(valueType);
       if (argument === void 0 && (this.ltimeStores.has(value) || this.ltimeCaptures.has(value)) && targetType.typeKind === "elementary" && valueType.typeKind === "elementary" && this.elementaryAliasName(tName) === "TIME" && this.elementaryAliasName(vName) === "LTIME") {
@@ -96385,6 +96523,7 @@ var TypeChecker = class _TypeChecker {
     const argType = this.referredPointer(input.type, this.writtenReferenceTo(accessed));
     const boundType = argType.referenceKind === "reference_to" && argType.referenceChain === void 0 && (input.type.referenceKind ?? "none") === "none" ? { ...argType, referenceKind: "none" } : argType;
     delete value.inOutEnum;
+    delete value.inOutStringStart;
     const strictTarget = this.resolveNamedType(input.type.name);
     if (input.type.arrayDimensions === void 0 && (input.type.referenceKind ?? "none") === "none" && argType.arrayDimensions === void 0 && this.refuseStrictEnumStore(strictTarget, this.resolveNamedType(argType.name), value)) {
       return;
@@ -96477,6 +96616,18 @@ var TypeChecker = class _TypeChecker {
       param: differs2.param,
       arg: this.inOutTypeText(argType).toUpperCase()
     };
+    const seen = this.shorterStringLength(input, boundType);
+    if (seen !== void 0) {
+      value.inOutStringStart = true;
+      arg.inOutCopy = true;
+      if (this.bindsAliasValue(value, variable?.isExternal === true, declaredType)) {
+        arg.inOutSameStorage = true;
+      }
+      if (!defaultStringsOnly(input.type, boundType)) {
+        this.inOutDiagnostic(`VAR_IN_OUT '${input.name}' of type ${mismatch.param} is bound to a variable of type ${mismatch.arg}`, `it uses the first ${seen} characters of the variable, and the rest stays as it is`, value);
+      }
+      return;
+    }
     if (defaultStringsOnly(input.type, boundType)) {
       arg.inOutCopy = true;
       return;
@@ -96504,6 +96655,29 @@ var TypeChecker = class _TypeChecker {
     }
     this.inOutDiagnostic(`VAR_IN_OUT '${input.name}' of type ${mismatch.param} is bound to a variable of type ${mismatch.arg}`, arg.inOutSameStorage === true ? SAME_STORAGE_TEXT : "it is passed by copy-in / copy-out, not by reference", value);
     arg.inOutCopy = true;
+  }
+  /** The length of the STRING or WSTRING in-out `input` when `arg` is a longer string of its kind; undefined when not, or not known. */
+  shorterStringLength(input, arg) {
+    const text = (type2, isLibrary) => {
+      if (type2.arrayDimensions !== void 0)
+        return void 0;
+      const shape2 = referenceShapeOf(type2);
+      if (shape2 === void 0 || shape2.chain.length > 0)
+        return void 0;
+      const { chain, base: name, length } = this.aliasExpandedShape(shape2);
+      const base = name.toUpperCase();
+      if (chain.length > 0 || base !== "STRING" && base !== "WSTRING") {
+        return void 0;
+      }
+      if (length === void 0) {
+        return isLibrary ? void 0 : { base, length: IEC_DEFAULT_STRING_LENGTH };
+      }
+      const known = typeof length === "number" ? length : Object.entries(this.symbolTables.globalConstants).find(([k]) => k.toUpperCase() === length.toUpperCase())?.[1];
+      return typeof known === "number" ? { base, length: known } : void 0;
+    };
+    const param = text(input.type, input.fromLibrary === true);
+    const given = text(arg, false);
+    return param !== void 0 && param.base === given?.base && param.length < given.length ? param.length : void 0;
   }
   /** Whether `name` is a TYPE alias of an elementary type or string, whose variables C++ holds as plain values. */
   isValueAlias(name) {
@@ -115749,6 +115923,11 @@ var SemanticAnalyzer = class {
       const span = node.sourceSpan;
       const argument = initArguments.get(node);
       this.addError(argument !== void 0 ? `${argument} cannot be a structure initializer '(NAME := value, ...)': pass a variable or constant of the STRUCT that has the values.` : "A structure initializer '(NAME := value, ...)' is only valid as a variable's initial value in a declaration, not inside a statement. Assign the elements individually instead.", span.startLine, span.startCol, span.file);
+      if (argument === void 0 && node.elements.length === 1) {
+        hintFeatures(this.errors, this.features, [
+          FEATURES.assignment_expressions
+        ]);
+      }
       return false;
     });
   }
@@ -128499,6 +128678,9 @@ function startsMember(line) {
 var INDIRECT_INSTANCE = /\biec_(?:deref|ref)\(|\(\*/;
 var VLA_TYPE_NAME = /^__VLA_(\d+)D_(.+)$/;
 var MAX_EXPANDED_CASE_LABELS = 1024n;
+function emittedFunctionName({ functionName }) {
+  return declaredBeside(functionName, MEMORY_LIBRARY);
+}
 var SELECTION_OR_MATH = /* @__PURE__ */ new Set([
   ...["ABS", "SQRT", "MIN", "MAX", "LIMIT", "SEL", "MUX", "MOVE", "NOT"],
   ...["SHL", "SHR", "ROL", "ROR", "GT", "GE", "EQ", "LE", "LT", "NE"],
@@ -136599,16 +136781,22 @@ var CodeGenerator = class _CodeGenerator {
   sharedFbCopy(type2, value, copyIn, tmp, shared) {
     if (type2 === void 0 || this.runsCode(value))
       return void 0;
-    const key = `${this.mapTypeRefToCpp(type2)}|${copyIn.replace(/__gri_\d+/g, "__gri")}`;
+    const key = `${this.mapTypeRefToCpp(type2)}|${copyIn.replace(/__gri_\d+/g, "__gri").replace(/decltype\([^)]*\)::value_type/, "")}`;
     const earlier = shared.get(key);
     if (earlier === void 0)
       shared.set(key, tmp);
     return earlier;
   }
   /** The value a copied in/out of type `type` starts at, and the way back from it. */
-  copiedInOut(type2, value, own) {
+  copiedInOut(type2, value, own, copyType) {
     const read = this.generateLvalue(value);
     const plain = value.kind === "VariableExpression" && value.unionMember === true ? `union_value(${read})` : read;
+    if (value.inOutStringStart === true) {
+      return {
+        copyIn: `strucpp::iec_string_start<${copyType}>(${plain})`,
+        copyBack: (from) => `strucpp::iec_with_start(${plain}, ${from})`
+      };
+    }
     const copyIn = value.inOutEnum !== void 0 ? this.inOutEnumCast(value, plain, true) : plain === read && value.structCopyFrom !== void 0 && value.structCopyTo !== void 0 ? this.structBaseCopyExpression(read, value.structCopyFrom, value.structCopyTo) : plain;
     const narrowing = type2 === void 0 ? {} : this.temporalInOutNarrowing(type2, value);
     const narrow = (fn, v) => fn === void 0 ? v : `${fn}(static_cast<int64_t>(${v}))`;
@@ -136715,7 +136903,8 @@ var CodeGenerator = class _CodeGenerator {
     if (intoProperty !== void 0)
       return intoProperty;
     const read = this.generateVariableExpression(arg);
-    const copyIn = copyArg.ltimeIntoTime === true ? `TO_LTIME(${read})` : copyArg.negated === true ? `!${arg.unionMember === true ? `union_value(${read})` : read}` : arg.inOutEnum !== void 0 ? this.inOutEnumCast(arg, arg.unionMember === true ? `union_value(${read})` : read, true) : arg.unionMember === true ? `union_value(${read})` : arg.structCopyFrom !== void 0 && arg.structCopyTo !== void 0 ? this.structBaseCopyExpression(read, arg.structCopyFrom, arg.structCopyTo) : read;
+    const longer = arg.inOutStringStart === true && cppType !== void 0 && copyArg.output !== true ? arg.unionMember === true ? `union_value(${read})` : read : void 0;
+    const copyIn = longer !== void 0 ? `strucpp::iec_string_start<${cppType}>(${longer})` : copyArg.ltimeIntoTime === true ? `TO_LTIME(${read})` : copyArg.negated === true ? `!${arg.unionMember === true ? `union_value(${read})` : read}` : arg.inOutEnum !== void 0 ? this.inOutEnumCast(arg, arg.unionMember === true ? `union_value(${read})` : read, true) : arg.unionMember === true ? `union_value(${read})` : arg.structCopyFrom !== void 0 && arg.structCopyTo !== void 0 ? this.structBaseCopyExpression(read, arg.structCopyFrom, arg.structCopyTo) : read;
     const upper = arg.name.toUpperCase();
     if ((addressInto !== void 0 || arg.enumCapture !== void 0 || arg.realCapture !== void 0) && cppType !== void 0) {
       const out2 = this.subrangeCopyOut(copyArg, addressInto !== void 0 ? this.addressAsInteger(addressInto, tmp) : this.capturedValue(arg, tmp));
@@ -136723,7 +136912,7 @@ var CodeGenerator = class _CodeGenerator {
       return { declaration: `${cppType} ${tmp};`, copyOut: store };
     }
     const outOf = (v) => copyArg.narrowOut !== void 0 ? `${copyArg.narrowOut}(static_cast<int64_t>(${v}))` : copyArg.widenOut !== void 0 ? `${copyArg.widenOut}(${v})` : copyArg.ltimeIntoTime === true ? `LTIME_TO_TIME_VALUE(static_cast<int64_t>(${v}))` : copyArg.negated === true ? `!${v}` : v;
-    const outRaw = cppType === void 0 ? outOf(tmp) : this.realIntoRawInteger(arg, cppType.replace(/^IEC_/, ""), outOf(tmp));
+    const outRaw = cppType === void 0 ? outOf(tmp) : longer !== void 0 ? `strucpp::iec_with_start(${longer}, ${tmp})` : this.realIntoRawInteger(arg, cppType.replace(/^IEC_/, ""), outOf(tmp));
     const out = capture ? this.structBaseCopyExpression(outRaw, captureFrom, captureTo) : this.subrangeCopyOut(copyArg, this.inOutEnumCast(arg, outRaw, false));
     const structBack = arg.structCopyFrom !== void 0 && arg.structCopyTo !== void 0 ? { from: arg.structCopyFrom, to: arg.structCopyTo } : void 0;
     const bitStore = this.bitStore(arg, out);
@@ -144435,10 +144624,7 @@ var CodeGenerator = class _CodeGenerator {
           const tmp = `__io_${this.tempVarCounter++}`;
           held.push(...this.holdIndices(arg.value, inner2));
           const type2 = this.fbInOutType(ownerType, upper);
-          const { copyIn, copyBack } = this.copiedInOut(type2, arg.value, {
-            name,
-            type: type2
-          });
+          const { copyIn, copyBack } = this.copiedInOut(type2, arg.value, { name, type: type2 }, `decltype(${member2})::value_type`);
           const earlier = this.sharedFbCopy(type2, arg.value, copyIn, tmp, shared);
           if (earlier !== void 0) {
             this.emit(`${inner2}${member2}.bind(${earlier});`);
@@ -146031,7 +146217,7 @@ var CodeGenerator = class _CodeGenerator {
       }
       const reordered = reorder();
       if (reordered) {
-        return `${expr.functionName}(${reordered.join(", ")})`;
+        return `${emittedFunctionName(expr)}(${reordered.join(", ")})`;
       }
     }
     if (hasNamedArgs && declarationNamed(this.ast?.functions, nameUpper) === void 0) {
@@ -146084,7 +146270,7 @@ var CodeGenerator = class _CodeGenerator {
     if (expr.firstOutputResult === true && calleeBlocks !== void 0) {
       return this.firstOutputOfCall(expr, calleeBlocks, generateArgs);
     }
-    return `${expr.functionName}(${generateArgs().join(", ")})`;
+    return `${emittedFunctionName(expr)}(${generateArgs().join(", ")})`;
   }
   /** A call of a FUNCTION without a result used as a value: its first VAR_OUTPUT. */
   firstOutputOfCall(expr, varBlocks, generateArgs) {
@@ -148552,10 +148738,7 @@ var CodeGenerator = class _CodeGenerator {
         held.push(...this.holdIndices(arg.value, indent2));
         const type2 = this.inOutTypeRef(fbTypeName, param);
         const ownType = this.fbInOutType(fbTypeName, param);
-        const { copyIn, copyBack } = this.copiedInOut(type2, arg.value, {
-          name: param,
-          type: ownType
-        });
+        const { copyIn, copyBack } = this.copiedInOut(type2, arg.value, { name: param, type: ownType }, `decltype(${member2})::value_type`);
         const earlier = this.sharedFbCopy(ownType, arg.value, copyIn, tmp, shared);
         if (earlier !== void 0) {
           this.emit(`${indent2}${member2}.bind(${earlier});`);
@@ -152731,6 +152914,629 @@ function nameDeclaredNulls(unit, libraryBlock) {
       nameNulls(fb);
   }
   return [];
+}
+
+// dist/semantic/path-shapes.js
+var VALUE2 = { kind: "value" };
+var PathShapes = class {
+  types = /* @__PURE__ */ new Map();
+  blocks = /* @__PURE__ */ new Map();
+  libraryTypes = /* @__PURE__ */ new Map();
+  libraryBlocks = /* @__PURE__ */ new Map();
+  constructor(unit, libraries) {
+    for (const t of unit.types)
+      this.types.set(t.name.toUpperCase(), t);
+    for (const b of unit.functionBlocks) {
+      this.blocks.set(b.name.toUpperCase(), b);
+    }
+    for (const { types, functionBlocks } of libraries) {
+      for (const t of types) {
+        const upper = t.name.toUpperCase();
+        if (!this.libraryTypes.has(upper))
+          this.libraryTypes.set(upper, t);
+      }
+      for (const b of functionBlocks) {
+        const upper = b.name.toUpperCase();
+        if (!this.libraryBlocks.has(upper))
+          this.libraryBlocks.set(upper, b);
+      }
+    }
+  }
+  /** The shape a variable declared with `type` has. */
+  of(type2, depth = 0) {
+    const outer = type2.referenceChain?.[0] ?? type2.referenceKind ?? "none";
+    if (outer === "reference_to")
+      return { kind: "reference" };
+    if (outer !== "none" || type2.isReference === true) {
+      return { kind: "pointer" };
+    }
+    if (type2.arrayDimensions !== void 0 || type2.unresolvedArray !== void 0) {
+      const { elementTypeName, elementReferenceChain } = type2;
+      return {
+        kind: "array",
+        element: () => elementTypeName === void 0 || type2.elementArray !== void 0 ? void 0 : this.of({
+          name: elementTypeName,
+          referenceChain: elementReferenceChain
+        }, depth + 1)
+      };
+    }
+    return this.named(type2.name.toUpperCase(), depth + 1);
+  }
+  named(upper, depth) {
+    if (depth > 50)
+      return void 0;
+    const declared3 = this.types.get(upper);
+    if (declared3 !== void 0)
+      return this.declaredType(declared3, depth);
+    if (this.blocks.has(upper)) {
+      return { kind: "members", member: (m) => this.blockMember(upper, m) };
+    }
+    if (isElementaryType(upper) || platformTypeTarget(upper) !== void 0) {
+      return VALUE2;
+    }
+    const type2 = this.libraryTypes.get(upper);
+    if (type2 !== void 0)
+      return this.libraryType(type2, depth);
+    if (this.libraryBlocks.has(upper)) {
+      return { kind: "members", member: (m) => this.blockMember(upper, m) };
+    }
+    return void 0;
+  }
+  declaredType({ definition, extends: base }, depth) {
+    switch (definition.kind) {
+      case "EnumDefinition":
+      case "SubrangeDefinition":
+        return VALUE2;
+      case "TypeReference":
+        return this.of(definition, depth);
+      case "ArrayDefinition":
+        return {
+          kind: "array",
+          element: () => definition.elementArray !== void 0 ? void 0 : this.of(definition.elementType, depth)
+        };
+      case "StructDefinition":
+        return {
+          kind: "members",
+          member: (upper) => {
+            const field = definition.fields.find((d) => d.names.some((n) => n.toUpperCase() === upper));
+            if (field !== void 0)
+              return this.of(field.type);
+            const inherited = base && this.of(base, depth);
+            return inherited?.kind === "members" ? inherited.member(upper) : void 0;
+          }
+        };
+    }
+  }
+  libraryType(type2, depth) {
+    if (type2.kind === "enum")
+      return VALUE2;
+    if (type2.kind === "alias") {
+      if (type2.referenceTarget !== void 0)
+        return { kind: "reference" };
+      if (type2.referenceArray !== void 0)
+        return { kind: "reference" };
+      if (type2.pointerTarget !== void 0 || type2.refTarget !== void 0) {
+        return { kind: "pointer" };
+      }
+      if (type2.referenceShape !== void 0) {
+        const { referenceKind, referenceChain } = type2.referenceShape;
+        return this.of({ name: "", referenceKind, referenceChain }, depth);
+      }
+      if (type2.arrayDimensions !== void 0) {
+        return this.of({ ...type2, name: "" }, depth);
+      }
+      return type2.baseType === void 0 || type2.referenceKind !== void 0 ? void 0 : this.named(type2.baseType.toUpperCase(), depth + 1);
+    }
+    return {
+      kind: "members",
+      member: (upper) => {
+        const field = type2.fields?.find((f) => f.name.toUpperCase() === upper);
+        if (field !== void 0)
+          return this.of({ ...field, name: field.type });
+        const inherited = type2.extends === void 0 ? void 0 : this.named(type2.extends.toUpperCase(), depth + 1);
+        return inherited?.kind === "members" ? inherited.member(upper) : void 0;
+      }
+    };
+  }
+  /** A variable of a block or its bases, that is no PROPERTY and no in-out. */
+  blockMember(block, upper) {
+    const seen = /* @__PURE__ */ new Set();
+    let next = block;
+    while (next !== void 0 && !seen.has(next)) {
+      seen.add(next);
+      const own = this.blocks.get(next);
+      if (own === void 0) {
+        const entry = this.libraryBlocks.get(next);
+        const variable = [
+          ...entry?.inputs ?? [],
+          ...entry?.outputs ?? []
+        ].find((v) => v.name.toUpperCase() === upper);
+        return variable && this.of({ ...variable, name: variable.type });
+      }
+      if (own.properties.some((p) => p.name.toUpperCase() === upper)) {
+        return void 0;
+      }
+      const found = this.variable(own.varBlocks, upper);
+      if (found !== void 0)
+        return found.own ? found.shape : void 0;
+      next = own.extends?.toUpperCase();
+    }
+    return void 0;
+  }
+  /** The variable `upper` of `blocks`; `own`: its storage is there, not another variable's. */
+  variable(blocks, upper) {
+    for (const block of blocks) {
+      for (const decl of block.declarations) {
+        if (!decl.names.some((n) => n.toUpperCase() === upper))
+          continue;
+        return {
+          shape: this.of(decl.type),
+          own: decl.address === void 0 && block.blockType !== "VAR_IN_OUT" && block.blockType !== "VAR_EXTERNAL"
+        };
+      }
+    }
+    return void 0;
+  }
+  /** Whether `block` or a base may have a PROPERTY `upper`; true where a base is not known. */
+  mayHaveProperty(block, upper) {
+    const seen = /* @__PURE__ */ new Set();
+    let current = block;
+    while (current !== void 0) {
+      if (current.properties.some((p) => p.name.toUpperCase() === upper)) {
+        return true;
+      }
+      const base = current.extends?.toUpperCase();
+      if (base === void 0 || seen.has(base))
+        return false;
+      seen.add(base);
+      current = this.blocks.get(base);
+      if (current === void 0) {
+        return this.blockMember(base, upper) === void 0;
+      }
+    }
+    return false;
+  }
+  /** Whether `upper` names an enumeration, so that `upper.x` is a constant. */
+  isEnumeration(upper) {
+    return this.types.get(upper)?.definition.kind === "EnumDefinition" || !this.types.has(upper) && this.libraryTypes.get(upper)?.kind === "enum";
+  }
+  /** What the steps of `e` reach from `root`; a bit of a value is a value. */
+  along(root2, e) {
+    let shape2 = root2;
+    if (e.isDereference)
+      return void 0;
+    for (const step of e.accessChain ?? []) {
+      if (shape2 === void 0 || step.kind === "dereference")
+        return void 0;
+      if (step.kind === "subscript") {
+        if (shape2.kind === "array")
+          shape2 = shape2.element();
+        else if (shape2.kind !== "value")
+          return void 0;
+      } else if (step.kind === "field") {
+        if (shape2.kind === "members") {
+          shape2 = shape2.member(step.name.toUpperCase());
+        } else if (shape2.kind !== "value")
+          return void 0;
+      } else {
+        return void 0;
+      }
+    }
+    return shape2;
+  }
+};
+
+// dist/semantic/assignment-expressions.js
+var SELECTING2 = /* @__PURE__ */ new Set(["SEL", "MUX"]);
+var UNEVALUATED = /* @__PURE__ */ new Set([
+  "SIZEOF",
+  "XSIZEOF",
+  "ADR",
+  "ADRINST",
+  "BITADR",
+  "REF",
+  "INDEXOF",
+  "__VARINFO",
+  "__POUNAME",
+  "__ISVALIDREF"
+]);
+var nothing = () => ({
+  call: false,
+  locals: /* @__PURE__ */ new Set(),
+  other: false
+});
+function storeOf(node) {
+  if (node.kind !== "StructInitializerExpression")
+    return void 0;
+  const { elements, assigns } = node;
+  const [element] = elements;
+  if (element === void 0 || elements.length !== 1)
+    return void 0;
+  const target = {
+    kind: "VariableExpression",
+    sourceSpan: {
+      ...element.sourceSpan,
+      endLine: element.sourceSpan.startLine,
+      endCol: element.sourceSpan.startCol + element.name.length - 1
+    },
+    name: element.name,
+    subscripts: [],
+    fieldAccess: [],
+    isDereference: false,
+    accessChain: []
+  };
+  return { target: assigns ?? target, value: element.value };
+}
+function storeOfNot(call, names) {
+  const [arg] = call.arguments;
+  const { name } = arg ?? {};
+  if (arg === void 0 || call.arguments.length !== 1 || name === void 0 || arg.isOutput || // NOT's own input, unless a variable has the name
+  ["IN", "EN"].includes(name.toUpperCase()) && !names.declares(name)) {
+    return;
+  }
+  const { sourceSpan, value } = arg;
+  const store = {
+    kind: "StructInitializerExpression",
+    sourceSpan,
+    elements: [{ kind: "StructElementInitializer", sourceSpan, name, value }]
+  };
+  delete arg.name;
+  arg.value = store;
+}
+function hasPointer(e) {
+  return e.isDereference || (e.accessChain ?? []).some((s) => s.kind === "dereference");
+}
+var Names = class {
+  blocks;
+  shapes;
+  owner;
+  globals;
+  constructor(blocks, shapes, owner, globals) {
+    this.blocks = blocks;
+    this.shapes = shapes;
+    this.owner = owner;
+    this.globals = globals;
+  }
+  declares(name) {
+    return this.shapes.variable(this.blocks, name.toUpperCase()) !== void 0;
+  }
+  /** `E.v`, a value of an enumeration. */
+  isConstant(e) {
+    return e.accessChain?.length === 1 && e.accessChain[0].kind === "field" && !e.isDereference && !this.declares(e.name) && this.shapes.isEnumeration(e.name.toUpperCase());
+  }
+  /** Whether `e` is a variable of the POU, or a part of one, that nothing but a pointer or reference to it reaches. */
+  isPlain(e) {
+    const root2 = this.shapes.variable(this.blocks, e.name.toUpperCase());
+    if (root2?.own !== true)
+      return false;
+    const reached = this.shapes.along(root2.shape, e);
+    return reached !== void 0 && reached.kind !== "reference";
+  }
+  /** Whether reading `e` may run the GET of a PROPERTY. */
+  mayRunCode(e) {
+    if (this.isConstant(e))
+      return false;
+    const upper = e.name.toUpperCase();
+    const root2 = this.shapes.variable(this.blocks, upper);
+    if (root2 === void 0 && this.owner !== void 0 && this.shapes.mayHaveProperty(this.owner, upper)) {
+      return true;
+    }
+    if (!(e.accessChain ?? []).some((s) => s.kind === "field"))
+      return false;
+    if (root2 !== void 0) {
+      return this.shapes.along(root2.shape, e) === void 0;
+    }
+    if (this.owner?.extends !== void 0)
+      return true;
+    const list = this.globals.filter((b) => b.globalListName?.toUpperCase() === upper);
+    const [first2, ...rest] = e.accessChain ?? [];
+    if (list.length > 0 && first2?.kind === "field") {
+      const member2 = this.shapes.variable(list, first2.name.toUpperCase());
+      const path = { ...e, accessChain: rest };
+      return this.shapes.along(member2?.shape, path) === void 0;
+    }
+    const from = this.shapes.variable(this.globals, upper);
+    return this.shapes.along(from?.shape, e) === void 0;
+  }
+};
+function mayRunCode2(value, names) {
+  let found = holdsCall(value);
+  walkAST(value, (node) => {
+    found ||= node.kind === "VariableExpression" && names.mayRunCode(node);
+    return !found;
+  });
+  return found;
+}
+var Lowering = class {
+  names;
+  errors = [];
+  stores = [];
+  constructor(names) {
+    this.names = names;
+  }
+  /** The statements of `list`, with each assignment of an expression before its own. */
+  list(list) {
+    const out = [];
+    for (const statement of list) {
+      const { before: before3, replacement } = this.statement(statement);
+      const [first2] = before3;
+      if (first2 !== void 0 && replacement.statementLabels !== void 0) {
+        first2.statementLabels = replacement.statementLabels;
+        delete replacement.statementLabels;
+      }
+      out.push(...before3, replacement);
+    }
+    list.splice(0, list.length, ...out);
+  }
+  statement(s) {
+    const same2 = (before3 = []) => ({
+      before: before3,
+      replacement: s
+    });
+    switch (s.kind) {
+      case "AssignmentStatement":
+        return same2(this.storesOf([s.value], false, s.target));
+      case "FunctionCallStatement":
+        return same2(this.storesOf([s.call]));
+      case "IfStatement":
+        return same2(this.ifStatement(s));
+      case "CaseStatement": {
+        const before3 = this.storesOf([s.selector]);
+        for (const c of s.cases)
+          this.list(c.statements);
+        this.list(s.elseStatements);
+        return same2(before3);
+      }
+      case "ForStatement": {
+        const before3 = this.storesOf([s.start]);
+        this.storesOf(s.step ? [s.end, s.step] : [s.end], true);
+        this.list(s.body);
+        return same2(before3);
+      }
+      case "WhileStatement": {
+        this.list(s.body);
+        const stores = this.storesOf([s.condition], s.forLoop !== void 0);
+        return stores.length === 0 ? same2() : { before: [], replacement: this.testedInside(s, stores) };
+      }
+      case "RepeatStatement":
+        this.list(s.body);
+        s.body.push(...this.storesOf([s.condition], continues(s.body)));
+        return same2();
+      default:
+        return same2();
+    }
+  }
+  /** `ELSIF (a := b)`: the store runs once the conditions before it are FALSE. */
+  ifStatement(s) {
+    const before3 = this.storesOf([s.condition]);
+    this.list(s.thenStatements);
+    for (const [i, clause] of s.elsifClauses.entries()) {
+      const stores = this.storesOf([clause.condition]);
+      this.list(clause.statements);
+      if (stores.length === 0)
+        continue;
+      const rest = {
+        kind: "IfStatement",
+        sourceSpan: clause.sourceSpan,
+        made: "node",
+        condition: clause.condition,
+        thenStatements: clause.statements,
+        elsifClauses: s.elsifClauses.slice(i + 1),
+        elseStatements: s.elseStatements
+      };
+      s.elsifClauses = s.elsifClauses.slice(0, i);
+      s.elseStatements = [...stores, rest, ...this.ifStatement(rest)];
+      return before3;
+    }
+    this.list(s.elseStatements);
+    return before3;
+  }
+  /** `WHILE (a := b) > 0 DO`: the store runs before each test of the condition. */
+  testedInside(s, stores) {
+    const at2 = s.condition.sourceSpan;
+    const always = {
+      kind: "LiteralExpression",
+      sourceSpan: at2,
+      made: "copy",
+      literalType: "BOOL",
+      value: true,
+      rawValue: "TRUE"
+    };
+    const leave = {
+      kind: "IfStatement",
+      sourceSpan: at2,
+      made: "node",
+      condition: s.condition,
+      thenStatements: [],
+      elsifClauses: [],
+      elseStatements: [{ kind: "ExitStatement", sourceSpan: at2, made: "copy" }]
+    };
+    return { ...s, condition: always, body: [...stores, leave, ...s.body] };
+  }
+  /** The stores of `parts`, given in the order they are evaluated in, each replaced by its target. */
+  storesOf(parts, maybe = false, into) {
+    const outer = this.stores;
+    this.stores = [];
+    const before3 = nothing();
+    if (into?.kind === "VariableExpression") {
+      for (const child of getChildren(into))
+        this.visit(child, before3, maybe);
+      if (hasPointer(into))
+        before3.locals.add(into.name.toUpperCase());
+    } else if (into !== void 0) {
+      this.visit(into, before3, maybe);
+    }
+    for (const part of parts)
+      this.visit(part, before3, maybe);
+    const found = this.stores;
+    this.stores = outer;
+    return found;
+  }
+  /** `maybe`: the part may not run, or not run once. */
+  visit(node, before3, maybe) {
+    switch (node.kind) {
+      case "StructInitializerExpression":
+        this.store(node, before3, maybe);
+        return;
+      case "ArrayLiteralExpression":
+        return;
+      case "BinaryExpression": {
+        const { operator, left, right } = node;
+        this.visit(left, before3, maybe);
+        this.visit(right, before3, maybe || operator === "AND_THEN" || operator === "OR_ELSE");
+        return;
+      }
+      case "FunctionCallExpression": {
+        const call = node;
+        const name = call.functionName.toUpperCase();
+        if (name === "NOT")
+          storeOfNot(call, this.names);
+        const enabled = call.arguments.some((a) => a.name?.toUpperCase() === "EN");
+        for (const [i, arg] of call.arguments.entries()) {
+          this.visit(arg.value, before3, maybe || enabled || UNEVALUATED.has(name) || SELECTING2.has(name) && i > 0);
+        }
+        before3.call = true;
+        return;
+      }
+      case "VariableExpression": {
+        for (const child of getChildren(node))
+          this.visit(child, before3, maybe);
+        const variable = node;
+        if (this.names.isConstant(variable))
+          return;
+        if (this.names.isPlain(variable)) {
+          before3.locals.add(variable.name.toUpperCase());
+        } else {
+          before3.other = true;
+        }
+        return;
+      }
+      default:
+        for (const child of getChildren(node))
+          this.visit(child, before3, maybe);
+        if (/Call|New/.test(node.kind))
+          before3.call = true;
+    }
+  }
+  store(node, before3, maybe) {
+    const store = storeOf(node);
+    if (store === void 0)
+      return;
+    const { target, value } = store;
+    const { sourceSpan } = node;
+    if (target.kind === "VariableExpression") {
+      for (const child of getChildren(target))
+        this.visit(child, before3, maybe);
+    }
+    const calls = mayRunCode2(value, this.names);
+    const reads = before3.locals.size > 0 || before3.other;
+    let refused2;
+    if (target.kind !== "VariableExpression") {
+      refused2 = "its target is not a variable";
+    } else if (maybe) {
+      refused2 = "it may not run, or run more than once";
+    } else if (holdsCall(target)) {
+      refused2 = "its target has a call, which would run twice";
+    } else if (before3.call || before3.other || reads && (calls || !this.names.isPlain(target)) || before3.locals.has(target.name.toUpperCase())) {
+      refused2 = "it may change what the statement reads before it";
+    }
+    this.visit(value, before3, maybe);
+    if (refused2 !== void 0) {
+      this.refuse(refused2, sourceSpan);
+    } else {
+      const statement = {
+        kind: "AssignmentStatement",
+        sourceSpan,
+        target,
+        value
+      };
+      this.stores.push(statement);
+    }
+    if (target.kind === "VariableExpression") {
+      if (this.names.isPlain(target)) {
+        before3.locals.add(target.name.toUpperCase());
+      } else {
+        before3.other = true;
+      }
+    }
+    const read = node;
+    delete read.elements;
+    delete read.assigns;
+    Object.assign(node, {
+      kind: "ParenthesizedExpression",
+      made: "node",
+      expression: { ...structuredClone(target), made: "copy" }
+    });
+  }
+  refuse(why, at2) {
+    this.errors.push({
+      message: `An assignment inside an expression is not supported here, as ${why}; write it as a statement of its own`,
+      line: at2.startLine,
+      column: at2.startCol,
+      severity: "error",
+      ...at2.file !== void 0 ? { file: at2.file } : {}
+    });
+  }
+};
+function continues(body) {
+  let found = false;
+  for (const statement of body) {
+    walkAST(statement, (node) => {
+      if (node.kind === "ForStatement" || node.kind === "WhileStatement" || node.kind === "RepeatStatement") {
+        return false;
+      }
+      found ||= node.kind === "ContinueStatement";
+      return void 0;
+    });
+  }
+  return found;
+}
+function lowerAssignmentExpressions(unit, libraries) {
+  const errors = [];
+  const shapes = new PathShapes(unit, libraries);
+  const run = (owner, body, ...declared3) => {
+    if (body === void 0)
+      return;
+    let found = false;
+    for (const statement of body) {
+      walkAST(statement, (node) => {
+        found ||= node.kind === "StructInitializerExpression" || node.kind === "FunctionCallExpression" && node.functionName.toUpperCase() === "NOT";
+        return !found;
+      });
+      if (found)
+        break;
+    }
+    if (!found)
+      return;
+    const blocks = declared3.reverse().flatMap((d) => d ?? []);
+    const lowering = new Lowering(new Names(blocks, shapes, owner, unit.globalVarBlocks));
+    lowering.list(body);
+    errors.push(...lowering.errors);
+  };
+  for (const f of unit.functions)
+    run(void 0, f.body, f.varBlocks);
+  for (const owner of [...unit.programs, ...unit.functionBlocks]) {
+    const block = owner.kind === "FunctionBlockDeclaration" ? owner : void 0;
+    run(block, owner.body, owner.varBlocks);
+    for (const m of owner.methods) {
+      run(block, m.body, owner.varBlocks, m.varBlocks);
+    }
+    for (const a of owner.actions)
+      run(block, a.body, owner.varBlocks);
+    if (owner.kind === "FunctionBlockDeclaration") {
+      for (const p of owner.properties) {
+        run(block, p.getter, owner.varBlocks, p.getterVarBlocks);
+        run(block, p.setter, owner.varBlocks, p.setterVarBlocks);
+      }
+    }
+  }
+  for (const action of unit.actions) {
+    const named3 = action.owner?.toUpperCase();
+    const block = unit.functionBlocks.find((b) => b.name.toUpperCase() === named3);
+    const owner = block ?? unit.programs.find((p) => p.name.toUpperCase() === named3);
+    run(block, action.body, owner?.varBlocks);
+  }
+  return errors;
 }
 
 // dist/library/constant-reads.js
@@ -160908,6 +161714,9 @@ function runPipeline(source, options, continueOnError, unused) {
     }
     ast = mergeCompilationUnits(units, mergedOptions.libraryGroup !== void 0 ? groupOwnerOf(mergedOptions.libraryGroup) : void 0);
     recordSourceTokens(ast, tokensByFile);
+    if (hasFeature(dialect.features, FEATURES.assignment_expressions)) {
+      errors.push(...lowerAssignmentExpressions(ast, (mergedOptions.libraries ?? []).map((a) => a.manifest)));
+    }
     const leavesUnusedOut = unusedDeclarationsEnabled && mergedOptions.emitChunkMarkers !== true && (mergedOptions.usedNames !== void 0 || ast.programs.length > 0 && mergedOptions.isTestBuild !== true);
     if (unused !== void 0 && (recovered || ilRejected) && leavesUnusedOut) {
       unused.unparsed = new Map([...tokensByFile].map(([file, fileTokens]) => [

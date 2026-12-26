@@ -8,8 +8,8 @@ exception `COPYING.RUNTIME`). The extension's own licence does not cover these f
 ## Corresponding source
 
 - Repository: https://github.com/AbuShaqra/STruCpp
-- Commit: `762ca6e9955f28a3fccf586b36aeab81fb82f751`
-- Source at that commit: https://github.com/AbuShaqra/STruCpp/tree/762ca6e9955f28a3fccf586b36aeab81fb82f751
+- Commit: `755534ba3aafbecf3fa8a4d099a84db4fb117330`
+- Source at that commit: https://github.com/AbuShaqra/STruCpp/tree/755534ba3aafbecf3fa8a4d099a84db4fb117330
 - Compiler version: 0.7.0
 - Built with: `npm ci && npm run build:bundle` (Node.js 22 or newer)
 - `compiler.cjs` is that build's `dist/strucpp-bundle.cjs`, renamed; `libs/` holds three of the
@@ -29,7 +29,7 @@ from a user's program include them without the program becoming GPL-licensed.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
-| `compiler.cjs` | 6680236 | `619ff97962135537b9f96a74951afb5923eca588a7c22d5baa59fe4871edafea` |
+| `compiler.cjs` | 6710644 | `87455ed021ebd320e3f263f2ad90bf9c2da0d3a34462981a94f7ba7df1886de2` |
 | `libs/iec-standard-fb.stlib` | 127471 | `9923f9edaf993fc939719dfc514bc97bf1db6cd2b2b08ffea1a0f4689dcb7086` |
 | `libs/iec-std-functions.stlib` | 42018 | `73d0d36c236d0bb1564b208d1d0961d56372fc7dd51d807dbbb42b177313f059` |
 | `libs/dialects/twincat3-standard.stlib` | 67388 | `c8295444d49b8eae4d0cdb9ade0425827cb1f78a375851bdcd80a61ab66c909b` |
@@ -52,7 +52,7 @@ from a user's program include them without the program becoming GPL-licensed.
 | `include/iec_ptr.hpp` | 17731 | `e122df5452c99cf4c0c74a119df778da24f451145408245e48dce063b611c0db` |
 | `include/iec_retain.hpp` | 18159 | `88044ceabc9760c6b67a42e95226b121d5c0051206a1f70707b1e5498e01aeae` |
 | `include/iec_std_lib.hpp` | 136966 | `4fb636c8bcee15130b7c5543f14256d2ab03e890fb706863249f57a9f696196c` |
-| `include/iec_string.hpp` | 52241 | `fd727838165d8a625d3cc4a3c2e9b8007eb5cc600e471629ab4f82999a3afff9` |
+| `include/iec_string.hpp` | 53739 | `919edad0120647e1d4db4fb7de0258dca268ffb9c6c9fb1099199a8438cd2192` |
 | `include/iec_struct.hpp` | 6761 | `188f89c51237c29bc20ba756973304ef591fe3eb307f4e253ecc425cad7d01dd` |
 | `include/iec_subrange.hpp` | 11126 | `0e4a4a956dd2e017fbb4a9ca8e93a8aa89a5b9c84dae81d3464896c1032ae8d1` |
 | `include/iec_test.hpp` | 28934 | `eaec625d458baf415a59bacf064f33ff4dac0596f7ebf6377fac9e6096a87bdd` |
@@ -62,7 +62,7 @@ from a user's program include them without the program becoming GPL-licensed.
 | `include/iec_types.hpp` | 19258 | `937a461d4419afd5633840f4e6cbcfd5c216c94c3e96c31804e2532333a344bd` |
 | `include/iec_union.hpp` | 28723 | `a61f949a198f9c33caded1cd97168dcd2bb93f57782fb2f01af8994f35909a6b` |
 | `include/iec_var.hpp` | 34452 | `9a71bab1a247a74c10f5756adea40d64637c6672a65d86bd784c2b98b39275f2` |
-| `include/iec_wstring.hpp` | 32255 | `0749537a282d9f549022d3e57dffd56cd11547ead7d4aba9327da603b859b5b0` |
+| `include/iec_wstring.hpp` | 32877 | `adc33e2d7185c2a91ccce1451892f1c53adffefc2fe94b7bf25a7f5079de39ec` |
 | `LICENSE` | 35149 | `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986` |
 | `COPYING` | 3000 | `653c4d1a539c26aab9fdaa922a2f57a701ddccfcad23c70402a70f70755babfc` |
 | `COPYING.RUNTIME` | 2410 | `2a130ebb008c28e7aea8e6014295636a14e86fe26295b825a38b5acac65a4916` |

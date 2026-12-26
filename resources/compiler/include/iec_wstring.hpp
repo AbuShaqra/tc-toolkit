@@ -486,6 +486,21 @@ private:
     value_type value_;
 };
 
+/** A WSTRING variable as a shorter one, as for a STRING (iec_same_storage in iec_string.hpp). */
+template<typename Var, size_t N>
+inline Var& iec_same_storage(IECWString<N>& v) noexcept {
+    static_assert(sizeof(Var) <= sizeof(v), "a VAR_IN_OUT WSTRING cannot refer to a shorter one");
+    return reinterpret_cast<Var&>(v);
+}
+template<typename Var, size_t N>
+inline Var& iec_same_storage(IECWStringVar<N>& v) noexcept {
+    return iec_same_storage<Var>(*v.raw_ptr());
+}
+template<typename Var, size_t N>
+inline Var& iec_same_storage(IECVar<IECWString<N>>& v) noexcept {
+    return iec_same_storage<Var>(*v.raw_ptr());
+}
+
 /** A pointer's IECWString target as the IECWStringVar a VAR_IN_OUT binds (see iec_var_at in iec_var.hpp). */
 template<size_t MaxLen>
 inline IECWStringVar<MaxLen>& iec_var_at(IECWString<MaxLen>& target) noexcept {

@@ -477,6 +477,41 @@ private:
 };
 
 
+/**
+ * A STRING variable as the shorter STRING variable Var, for a VAR_IN_OUT that
+ * refers to it: its first characters. See iec_same_storage in iec_enum.hpp.
+ */
+template<typename Var, size_t N>
+inline Var& iec_same_storage(IECString<N>& v) noexcept {
+    static_assert(sizeof(Var) <= sizeof(v), "a VAR_IN_OUT STRING cannot refer to a shorter one");
+    return reinterpret_cast<Var&>(v);
+}
+template<typename Var, size_t N>
+inline Var& iec_same_storage(IECStringVar<N>& v) noexcept {
+    return iec_same_storage<Var>(*v.raw_ptr());
+}
+template<typename Var, size_t N>
+inline Var& iec_same_storage(IECVar<IECString<N>>& v) noexcept {
+    return iec_same_storage<Var>(*v.raw_ptr());
+}
+
+/** The first characters of a STRING or WSTRING variable as the shorter Part, for a VAR_IN_OUT that cannot refer to it. */
+template<typename Part, typename S>
+inline Part iec_string_start(const S& text) noexcept {
+    static_assert(sizeof(Part) <= sizeof(S), "the part is not longer than the string");
+    Part part;
+    std::memcpy(static_cast<void*>(&part), static_cast<const void*>(&text), sizeof(Part));
+    return part;
+}
+
+/** `text` with its first characters replaced by `part`, a copy iec_string_start gave. */
+template<typename S, typename Part>
+inline S iec_with_start(S text, const Part& part) noexcept {
+    static_assert(sizeof(Part) <= sizeof(S), "the part is not longer than the string");
+    std::memcpy(static_cast<void*>(&text), static_cast<const void*>(&part), sizeof(Part));
+    return text;
+}
+
 /** A pointer's IECString target as the IECStringVar a VAR_IN_OUT binds (see iec_var_at in iec_var.hpp). */
 template<size_t MaxLen>
 inline IECStringVar<MaxLen>& iec_var_at(IECString<MaxLen>& target) noexcept {
