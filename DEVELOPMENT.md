@@ -2448,8 +2448,8 @@ refused when a pack was compiled with a declaration that another pack has otherw
 pack is compiled with that version, whose manifest records `internal`), `d9858c3b` (2026-12-25; fork #656-#658, no patch:
 two more TwinCAT switches, 119 ids; `ANY_TO_<type>` conversions and arrays without elements are accepted, a constant index
 outside an ARRAY's bounds is an error, and `__DELETE(THIS)` builds in g++), and `dda69343` (2026-12-26; fork #659-#669, no
-patch: one more TwinCAT switch, 120 ids; `__DELETE` runs the `FB_exit` of the block that was created, once its library is
-compiled with this commit or a newer one, and a bare name means the open declaration, not another library's INTERNAL one).
+patch: one more TwinCAT switch, 120 ids; `__DELETE` runs the `FB_exit` of the block that was created, whatever
+compiled its library, and a bare name means the open declaration, not another library's INTERNAL one).
 
 ### C++ generation and the g++ build (roadmap R13)
 
