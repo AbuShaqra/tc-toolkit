@@ -200,15 +200,20 @@ function fillType(local, stub, exported) {
             return { ...m, params: known.params, returnType: m.returnType || known.returnType, stub: true };
         });
     }
-    // No other source of the catalog says a member's access.
+    // No other source of the catalog says a member's access; it makes no row a stub's.
+    let marks = false;
     for (const list of ['methods', 'properties']) {
         const marked = new Map((stub[list] || []).map((m) => [m.name.toUpperCase(), copyModifiers(m)]));
         if (!(out[list] || []).some((m) => Object.keys(copyModifiers(m)).length === 0 && Object.keys(marked.get(String(m.name).toUpperCase()) || {}).length > 0)) continue;
         out[list] = out[list].map((m) => ({ ...(marked.get(String(m.name).toUpperCase()) || {}), ...m }));
-        filled = true;
+        marks = true;
     }
-    if (stub.abstract || stub.final) Object.assign(out, copyModifiers(stub));
-    return filled ? { ...out, kind: stub.kind, stub: 'part' } : local;
+    if (stub.abstract || stub.final) {
+        Object.assign(out, copyModifiers(stub));
+        marks = true;
+    }
+    if (filled) return { ...out, kind: stub.kind, stub: 'part' };
+    return marks ? out : local;
 }
 
 /**
@@ -226,7 +231,7 @@ function fillTypes(local, stubs, exported) {
         const stub = byName.get(key);
         byName.delete(key);
         const result = stub ? fillType(type, stub, exported) : type;
-        if (result !== type) filled++;
+        if (result.stub && result !== type) filled++;
         return result;
     });
     for (const stub of exported ? [] : byName.values()) {

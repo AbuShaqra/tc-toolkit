@@ -354,6 +354,7 @@ function stripNamespaces(text, namespaces) {
  *   `.tmc`'s may not be — a call naming a parameter it lacks is then filtered like a missing member).
  * @property {boolean} [abstract] An ABSTRACT function block.
  * @property {boolean} [final] A FINAL function block.
+ * @property {boolean} [packed] The stub pack of its own library completed it.
  * @property {Array<{name: string, returnType: string, params: RawMember[], visibility?: string, abstract?: boolean, final?: boolean, fromPack?: boolean}>} [methods]
  *   `visibility` is absent where no source says it.
  * @property {Array<{name: string, type: string, get: boolean, set: boolean, visibility?: string, getVisibility?: string, setVisibility?: string, abstract?: boolean, final?: boolean, fromPack?: boolean}>} [properties]
@@ -1053,6 +1054,8 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
     const given = new Map();
     /** @type {Set<string>} the `list.constant` a pack of the list's own library gives */
     const ownGiven = new Set();
+    /** @type {Array<[RawDecl, RawDecl]>} a block and the one of that name in a pack of another referenced library */
+    const twins = [];
     // A name in the project's code means a referenced library's
     for (const pack of [...packs].sort((a, b) => Number(b.referenced) - Number(a.referenced))) {
         if (fromArchive.some(d => same(d.library, pack.library))) continue;
@@ -1075,6 +1078,7 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
             }
             const own = same(had.library, pack.library) || same(had.namespace, pack.namespace);
             if (packOnly.has(key) && packOnly.get(key) === pack.referenced && !/^(?:fb|function|gvl)$/.test(d.kind)) joinTypes(had, d);
+            if (had.kind === 'fb' && d.kind === 'fb' && !own && pack.referenced) twins.push([had, d]);
             if (had.kind !== d.kind || had.origin === 'archive') continue;
             if (d.kind === 'gvl') {
                 const members = new Map((had.members || []).map(m => [m.name.toLowerCase(), m]));
@@ -1094,8 +1098,23 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
                 const lacking = (/** @type {Array<any>|undefined} */ list) => (list || []).filter(m => !names.has(m.name.toLowerCase())).map(m => ({ ...m, fromPack: true }));
                 had.methods = [...(had.methods || []), ...lacking(d.methods)];
                 had.properties = [...(had.properties || []), ...lacking(d.properties)];
+                Object.assign(had, { packed: true }, d.abstract ? { abstract: true } : {}, d.final ? { final: true } : {});
             }
         }
+    }
+    // The namespace is not written for the check, so a use may mean either block: only the modifiers both have count
+    for (const [had, other] of twins) {
+        const agreed = (/** @type {any} */ mine, /** @type {any} */ its) => {
+            const out = { ...mine };
+            for (const k of ['visibility', 'getVisibility', 'setVisibility', 'abstract', 'final']) if (out[k] && (!its || its[k] !== out[k])) delete out[k];
+            return out;
+        };
+        for (const list of /** @type {const} */ (['methods', 'properties'])) {
+            const its = new Map((/** @type {any[]} */ (other[list] || [])).map(m => [m.name.toLowerCase(), m]));
+            if (had[list]) had[list] = (/** @type {any[]} */ (had[list])).map(m => agreed(m, its.get(m.name.toLowerCase())));
+        }
+        if (!other.abstract) delete had.abstract;
+        if (!other.final) delete had.final;
     }
     // The other sources put the lists of one name (`Global_Variables`) of several libraries together, under one
     // library's name: there a constant takes the value all packs that have it agree on
@@ -1947,10 +1966,10 @@ function renderDeclaration(d, c) {
         const known = c.decls.get(i.toLowerCase());
         return !!known && known.kind === 'interface' && c.included.has(i.toLowerCase());
     }))].join(', ');
-    /** The interfaces a block implements, with their bases. */
-    const allInterfaces = () => {
+    /** The interfaces a block implements (`from`: with those of these blocks), with their bases. */
+    const allInterfaces = (/** @type {RawDecl[]} */ from = [d]) => {
         const all = new Set();
-        for (const queue = [d]; queue.length > 0;) for (const i of /** @type {RawDecl} */ (queue.pop()).implementsTypes || []) {
+        for (const queue = [...from]; queue.length > 0;) for (const i of /** @type {RawDecl} */ (queue.pop()).implementsTypes || []) {
             const known = c.decls.get(String(stripNamespaces(i, c.ns) || '').toLowerCase());
             if (known && known.kind === 'interface' && !all.has(known)) { all.add(known); queue.push(known); }
         }
@@ -1991,7 +2010,9 @@ function renderDeclaration(d, c) {
             const key = p.name.toLowerCase();
             if (!writable(p.name) || taken.has(key) || !p.type || changed(p.type) || !c.typeOk(p.type, 'property')) continue;
             taken.add(key);
-            out.push(`PROPERTY ${marks(p, asked.has(key))}${p.name} : ${c.typeText(p.type, 'property')}`);
+            // Nobody outside can provide an accessor that is closed to it
+            const closed = [p.getVisibility, p.setVisibility].some(v => /^(?:PRIVATE|INTERNAL)$/.test(v || ''));
+            out.push(`PROPERTY ${marks(closed ? { ...p, abstract: false } : p, asked.has(key))}${p.name} : ${c.typeText(p.type, 'property')}`);
             if (p.get) accessor('GET', p.getVisibility, asked.has(key));
             if (p.set) accessor('SET', p.setVisibility, asked.has(key));
             out.push('END_PROPERTY');
@@ -2022,10 +2043,12 @@ function renderDeclaration(d, c) {
                 if (!again(m, own)) inherited.add(key);
             }
         };
+        const chain = [d];
         let cursor = base ? base.toLowerCase() : '';
         for (let guard = 0; cursor && guard < 32; guard++) {
             const parent = c.decls.get(cursor);
             if (!parent || !c.included.has(cursor)) break;
+            chain.push(parent);
             for (const m of parent.io || []) inherited.add(m.name.toLowerCase());
             for (const m of parent.locals || []) inherited.add(m.name.toLowerCase());
             inherit((parent.methods || []).filter(m => !isFbInit(m)), d.methods || []);
@@ -2046,12 +2069,22 @@ function renderDeclaration(d, c) {
         // A block has every member of its interfaces: an accessor or a member its own entry leaves out is taken from
         // there, since the compiler refuses a block that lacks one.
         const required = implemented ? allInterfaces() : [];
-        const asked = new Set(required.flatMap(i => [...(i.methods || []), ...(i.properties || [])]).map(m => m.name.toLowerCase()));
+        const asked = new Set(allInterfaces(chain).flatMap(i => [...(i.methods || []), ...(i.properties || [])]).map(m => m.name.toLowerCase()));
         const properties = (d.properties || []).map(p => {
             const same = required.flatMap(i => i.properties || []).filter(q => q.name.toLowerCase() === p.name.toLowerCase());
             return { ...p, get: p.get || same.some(q => q.get), set: p.set || same.some(q => q.set) };
         });
         lines.push(...vars('VAR CONSTANT', locals.filter(m => m.constant)), ...vars('VAR', locals.filter(m => !m.constant)), ...memberLines(taken, { ...d, properties }, asked));
+        // What no pack or archive describes may have more members than its entry: it provides the ABSTRACT ones of its bases
+        if (d.origin !== 'archive' && d.origin !== 'pack' && !d.packed && !d.abstract) {
+            const left = (/** @type {'methods'|'properties'} */ list) => {
+                /** @type {Map<string, any>} the nearest base's */
+                const nearest = new Map();
+                for (const m of chain.slice(1).flatMap(x => /** @type {any[]} */ (x[list] || []))) if (!nearest.has(m.name.toLowerCase())) nearest.set(m.name.toLowerCase(), m);
+                return [...nearest.values()].filter(m => m.abstract).map(m => ({ ...m, abstract: false }));
+            };
+            lines.push(...memberLines(taken, { ...d, methods: left('methods'), properties: left('properties') }, asked));
+        }
         for (const name of inherited) taken.add(name);
         for (const i of required) lines.push(...memberLines(taken, i));
         for (const a of d.actions || []) {
@@ -2699,8 +2732,12 @@ function prepareLibraryCheck(o) {
             const name = (/'([^']+)'/.exec(s) || ['', ''])[1];
             const member = base && [...(base.methods || []), ...(base.properties || [])].find(x => is(x, name));
             const said = member && /** @type {any} */ (member)[/^GET/.test(m[1]) ? 'getVisibility' : /^SET/.test(m[1]) ? 'setVisibility' : 'visibility'];
-            return !!base && !said && base.origin !== 'archive';
+            // An INTERNAL one is written with another word than the library's
+            return !!base && (said === 'INTERNAL' || (!said && base.origin !== 'archive'));
         }
+        // A block may have an accessor of the name of one that its library base keeps to itself
+        m = /^[GS]ET of property '[^']+' of FUNCTION_BLOCK '[^']+' cannot override the one of '([^']+)', which is PRIVATE to it/.exec(s);
+        if (m) return !userNames.has(m[1].toLowerCase());
         m = /^VAR_IN_OUT '([^']+)' must be bound to a variable, not /.exec(s);
         if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => (d.io || []).some(p => p.anyConstant && is(p, m[1])));
         m = /^Cannot assign to CONSTANT variable '([A-Za-z_]\w*)'/.exec(s);
