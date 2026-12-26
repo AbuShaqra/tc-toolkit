@@ -1545,6 +1545,7 @@
     "@types/vscode": "^1.66.0",
     "eslint": "10.14.0",
     "globals": "^17.11.0",
+    "marked": "18.4.0",
     "typescript": "^7.0.2"
   },
   "dependencies": {
