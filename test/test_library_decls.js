@@ -1094,6 +1094,21 @@ function inputsOf(project) {
                 assert(!c.drops(m), `PACK: the project's own is reported: ${m}`);
             assert(c.drops("Method 'M' of 'FB_V' takes 1 argument, got 2"), 'PACK: what its block inherits from a pack is not');
 
+            // A member that replaces a library's with another access specifier
+            const HOOK = 'FUNCTION_BLOCK FB_H\nMETHOD Hook : BOOL\nEND_METHOD\nPROPERTY nProp : INT\nGET\nEND_GET\nEND_PROPERTY\nEND_FUNCTION_BLOCK\n';
+            const HOOKED = 'FUNCTION_BLOCK FB_U EXTENDS FB_H\nMETHOD PROTECTED Hook : BOOL\nEND_METHOD\nMETHOD PUBLIC Mine : BOOL\nEND_METHOD\nEND_FUNCTION_BLOCK';
+            const access = (/** @type {string} */ what, own = 'PROTECTED', base = 'FB_H') => `${what} of FUNCTION_BLOCK 'FB_U' is ${own}, the one of '${base}' it overrides is PUBLIC: give both the same access specifier`;
+            const hookBase = { kind: 'fb', name: 'FB_H', io: [], methods: [{ name: 'Hook', returnType: 'BOOL', params: [] }], properties: [{ name: 'nProp', type: 'INT', get: true, set: false }] };
+            for (const [from, h] of /** @type {Array<[string, any]>} */ ([['a pack', checkOf({ SynA: HOOK }, HOOKED)], ['the .tmc', checkOf({}, HOOKED, [hookBase])]])) {
+                for (const m of [access("Method 'Hook'"), access("Property 'nProp'"), access("GET of property 'nProp'"), access("Method 'Hook'", 'PROTECTED (it has no access specifier, which IEC 61131-3 reads as PROTECTED)')])
+                    assert(h.drops(m), `ACCESS: ${from} does not say a member's access, so a difference is not reported: ${m}`);
+                assert(!h.drops(access("Method 'Mine'", 'PROTECTED', 'FB_Mine')), `ACCESS: a difference from a project block is reported (${from})`);
+            }
+            c = checkOf({}, HOOKED, [{ ...hookBase, origin: 'archive' }]);
+            assert(!c.drops(access("Method 'Hook'")) && !c.drops(access("Property 'nProp'")), 'ACCESS: an installed library archive says it, so a difference is reported');
+            assert(c.drops(access("SET of property 'nProp'", 'PRIVATE')), 'ACCESS: but not the access of a GET or SET alone');
+            assert(!checkOf({ SynA: HOOK }, [HOOK, HOOKED]).drops(access("Method 'Hook'")), 'ACCESS: a project block with the name of a library\'s is the project\'s');
+
             // 6, 9: constants
             const level = (/** @type {any} */ row) => [{ kind: 'gvl', name: 'GVL_S', members: [{ name: 'nLevel', type: 'DINT', value: '', ...row }] }];
             c = checkOf({ SynB: listOf('GVL_S', '    nLevel : DINT := 3;') }, 'nLevel', level({}));

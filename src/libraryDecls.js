@@ -2646,7 +2646,8 @@ function prepareLibraryCheck(o) {
     const declaredByFile = new Map(inputs.map(i => [i.name, declaredNamesIn(blankCommentsAndStrings(i.unit.stText))]));
     /**
      * Whether an error rests on something only a stub pack says: a pack may be of another version of the library, with
-     * other values, parameters and accessors. Or on an in-out, written plain, of which no source says whether it is CONSTANT.
+     * other values, parameters and accessors. Or on an in-out, written plain, of which no source says whether it is CONSTANT,
+     * or on the access of a library member that no source gives.
      */
     const packDoubt = (/** @type {string} */ message, /** @type {string} */ file) => {
         const s = String(message || '');
@@ -2658,6 +2659,12 @@ function prepareLibraryCheck(o) {
             const [, name, owner] = m;
             if (ownMember(owner, name)) return false;
             return fromPack(owner) || libraryChain(libraryBase(owner) || '').some(d => [...(d.methods || []), ...(d.properties || [])].some(x => x.fromPack && is(x, name)));
+        }
+        // Only an archive says that a member is PROTECTED, and none says it of a GET or SET alone
+        m = /^(Method|Property|[GS]ET of property) '[^']+' of FUNCTION_BLOCK '[^']+' is .+, the one of '([^']+)' it overrides is \w+: give both the same access specifier/.exec(s);
+        if (m) {
+            const base = userNames.has(m[2].toLowerCase()) ? undefined : knowledge.decls.get(m[2].toLowerCase());
+            return !!base && (base.origin !== 'archive' || /^[GS]ET/.test(m[1]));
         }
         m = /^VAR_IN_OUT '([^']+)' must be bound to a variable, not /.exec(s);
         if (m) return !own.inOuts.has(m[1].toLowerCase()) && declaredDecls.some(d => (d.io || []).some(p => p.anyConstant && is(p, m[1])));
