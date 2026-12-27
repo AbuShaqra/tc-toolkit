@@ -95,8 +95,13 @@ async function exportProjectSources(project, tempDir) {
     const globalLists = [];
     /** The exported unit → the project object it came from, for per-object defines. */
     const inputs = [];
+    /** The names in use, so that two objects never share one. */
+    const taken = new Set();
     for (const { filePath, unit } of entries) {
-        const safe = String(unit.rootName).replace(/[^A-Za-z0-9_]/g, '_');
+        const plain = String(unit.rootName).replace(/[^A-Za-z0-9_]/g, '_');
+        let safe = plain;
+        for (let n = 2; taken.has(safe.toUpperCase()); n++) safe = `${plain}_${n}`;
+        taken.add(safe.toUpperCase());
         const out = path.join(tempDir, `${sources.length + 1}.st`);
         await fs.promises.writeFile(out, unit.stText, 'utf8');
         sources.push(out);
@@ -122,7 +127,7 @@ async function runCompiler(options, mode, control = {}) {
         '--dialect-file', options.dialectFile,
         ...(options.cxxFlags ? ['--cxx-flags', options.cxxFlags] : []),
         ...(options.defineArgs ?? []),
-        ...(options.gppPath ? ['--gpp', options.gppPath] : []),
+        ...(options.gppPath ? ['--gpp', /[\\/]/.test(options.gppPath) ? folder(options.gppPath) : options.gppPath] : []),
         ...(options.globalLists ?? []).flatMap((g) => ['--global-list', `${given(g.file)}=${g.name}`]),
         ...(options.libraryDirs ?? []).flatMap((d) => ['-L', folder(d)]),
         ...options.sources.map(given),
@@ -265,8 +270,11 @@ async function runProjectTests(project, testFiles, options) {
     try {
         const { sources, globalLists, inputs } = await exportProjectSources(project, temp);
         // The tests too: a large project has many
-        const tests = testFiles.map((_, i) => path.join(temp, `t${i + 1}.st`));
-        await Promise.all(testFiles.map((file, i) => fs.promises.copyFile(file, tests[i])));
+        const tests = await Promise.all(testFiles.map(async (file, i) => {
+            const copy = path.join(temp, `t${i + 1}.st`);
+            // One that cannot be read is the compiler's to report, under its own path
+            return fs.promises.copyFile(file, copy).then(() => copy, () => path.resolve(file));
+        }));
         const names = new Map([...inputs.map((i) => /** @type {[string, string]} */ ([path.basename(i.name), i.shown])),
             ...testFiles.map((file, i) => /** @type {[string, string]} */ ([path.basename(tests[i]), file]))]);
         // A local pack is made, or made again, with the compiler of this run
