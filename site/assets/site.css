@@ -4,9 +4,9 @@
 @font-face{font-family:"Host Grotesk";src:url(fonts/host-grotesk.woff2) format("woff2");font-weight:400 600;font-display:swap}
 @font-face{font-family:"Geist Mono";src:url(fonts/geist-mono.woff2) format("woff2");font-weight:400 500;font-display:swap}
 :root{color-scheme:light dark;
---bg:#fff;--band:#f3f3f3;--ink:#000;--soft:#565656;--line:#d9d9d9;--edge:#767676;--dot:#c9c9c9;--mark:#e2001a;--str:#cc0018;--sel:#ececec;--focus:#0a5fd0;
+--bg:#fff;--band:#f3f3f3;--ink:#000;--soft:#565656;--line:#d9d9d9;--edge:#767676;--win:#fff;--dot:#c9c9c9;--mark:#e2001a;--str:#cc0018;--sel:#ececec;--focus:#0a5fd0;
 --sans:"Host Grotesk",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;--mono:"Geist Mono","Cascadia Mono","SF Mono",Consolas,monospace;--pad:max(20px,3vw,env(safe-area-inset-left))}
-@media(prefers-color-scheme:dark){:root{--bg:#000;--band:#121212;--ink:#fff;--soft:#a8a8a8;--line:#303030;--edge:#8a8a8a;--dot:#3a3a3a;--mark:#ff3b2f;--str:#ff3b2f;--sel:#262626;--focus:#7db4ff}}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--band:#121212;--ink:#fff;--soft:#a8a8a8;--line:#303030;--edge:#8a8a8a;--win:#1f1f1f;--dot:#3a3a3a;--mark:#ff3b2f;--str:#ff3b2f;--sel:#262626;--focus:#7db4ff}}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html{scroll-padding-top:84px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}

@@ -205,6 +205,7 @@ async function stopServer(server) {
 module.exports = { prepare, startServer, stopServer, openWorkbench, raiseSplitter, play, TMP, WS, W, H, LIGHT };
 
 if (require.main === module) (async () => {
+    if (LIGHT) throw new Error('ide.png is the dark one; THEME=light is for capture-docs.js');
     prepare();
     const server = await startServer();
     try {
