@@ -241,7 +241,7 @@ try {
     // A bare name can resolve to a block of another library's pack (HANDOFF.md "Open / deferred"), and the example must run as shown
     none([...landing.matchAll(/: (?:MC_Power|AXIS_REF);/g)].map(m => m[0]).slice(1), 'the landing page\'s code names the library of each block it uses (the pack\'s own declaration aside)');
     // The script puts these classes on the header and the docs: a rule for a bare one would restyle them
-    none([...selectors.matchAll(/(?:^|[\s,}])\.(open|off)(?=[\s,{.])/g)].map(m => m[0].trim()).filter(x => x === '.open'), 'no style is given to .open alone');
+    none([...read('site/assets/site.css').matchAll(/(?<=[{},]\s*)\.open(?![\w-])[^{}]*/g)].map(m => m[0]), 'no style is given to .open alone');
     none(tools.filter(t => !server.includes(`name: '${t}'`)), 'the agent session on the landing page names real tools of the MCP server');
     assert(landing.indexOf('id="features"') < landing.indexOf('id="stubs"') && landing.indexOf('id="stubs"') < landing.indexOf('id="ai"') && !/agent/i.test((/<div class="hero"[\s\S]*?(?=<section)/.exec(landing) || ['agent'])[0]), 'the landing page opens with the editor; agents come after the features and the stubs');
     assert(landing.replace(/<\/?span>/g, '').includes('<code>code --install-extension a-abushaqra.twincat-plc-toolkit</code>'), 'the landing page has the install command');

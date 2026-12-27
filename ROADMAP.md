@@ -499,7 +499,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
-- **Website: a new look** (user, 2026-12-27): design "signal" with the current logo, black, white and a small red; the demo and every screenshot in the visitor's light or dark theme.
+- **Website: a new look** (user, 2026-12-27) - PR [#215](https://github.com/AbuShaqra/tc-toolkit/pull/215) into `dev`: design "signal" with the current logo, black, white and a small red; the demo and every screenshot in the visitor's light or dark theme.
 - **Website redesign and a clearer guide** (user, 2026-12-26) - PR [#209](https://github.com/AbuShaqra/tc-toolkit/pull/209) into `dev`: a new landing page with the library stubs and their use by AI agents as a main section, docs with search, page contents, light and dark, a 404 page and a sitemap; the user guide in short sections; every old address still works.
 - **A name two library lists share** (2026-12-24) - PR [#190](https://github.com/AbuShaqra/tc-toolkit/pull/190) into `dev`: a plain `PI` is checked as Tc2_System's when the other list is a system library's or VisuElemMeter's `CommonConstants`.
 - **Init arguments typed with a library alias** (2026-12-23) - PR [#188](https://github.com/AbuShaqra/tc-toolkit/pull/188) into `dev`: the signature dump written from `.library` archives carries an alias's base type and a constant's literal value, so Build Project checks `FB_Hash_Map(Initial_Bucket_Count := 0)` too. Run Update Library Definitions once more.

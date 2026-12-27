@@ -196,17 +196,20 @@
         let near = false;
         new IntersectionObserver(e => { near = e[e.length - 1].isIntersecting; }).observe($('.session'));
         // A screen reader keeps the whole request; only its picture is typed. The steps are hidden to the eye alone (.off)
-        const typed = document.createElement('span'), whole = document.createElement('span');
-        typed.setAttribute('aria-hidden', 'true');
+        // The part not typed yet keeps its place, so the page below never moves
+        const [shown, typed, rest, whole] = Array.from({ length: 4 }, () => document.createElement('span'));
+        shown.setAttribute('aria-hidden', 'true');
+        shown.append(typed, rest);
+        rest.style.visibility = 'hidden';
         typed.textContent = whole.textContent = text;
         whole.className = 'vh';
-        ask.replaceChildren(typed, whole);
+        ask.replaceChildren(shown, whole);
         const play = async () => {
             for (;;) {
                 await wait(5000);
                 if (!near || still.matches) continue;
                 [...steps, ...lines].forEach(el => el.classList.add('off'));
-                for (let i = 1; i <= text.length; i++) { typed.textContent = text.slice(0, i); await wait(26); }
+                for (let i = 1; i <= text.length; i++) { typed.textContent = text.slice(0, i); rest.textContent = text.slice(i); await wait(26); }
                 for (const step of steps) {
                     await wait(700);
                     step.classList.remove('off');

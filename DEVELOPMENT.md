@@ -165,7 +165,8 @@ every push to `main` that touches them (and by hand). None of it ships in the VS
   demo-only patches, applied by `patchOnce` (which fails if the code they target moved): Go Online connects to the
   in-memory PLC of `test/_fakeAds.js` with ticking values, and the code check reports that PLC as running the code
   on screen. So the values are simulated, as the page's caption says. Needs Playwright, Chromium and ffmpeg.
-  It runs on Windows too, with the release's `bin/code-server.cmd`.
+  It runs on Windows too, with the release's `bin/code-server.cmd`. Its VS Code has `tcToolkit.tests.libraryStubs` off (the
+  sample's tests call no library), so the time in the Test Explorer shot is one without stub packs.
   Re-run it when the UI changes, so the page does not show an old look.
 - **`scripts/landing-page/capture-docs.js`** — captures the user guide's screenshots (`docs/images/*.png`) with
   the same code-server setup (it requires `record-demo.js` for it): the PLC Objects tree, the two-pane editor,
