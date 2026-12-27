@@ -138,21 +138,23 @@
         const enable = (u) => mod(u) > 1 && mod(u) < 9 ? 1 : 0;
         const status = (u) => mod(u) > 1.8 && mod(u) < 9.4 ? 1 : 0;
         const position = (u) => ease((mod(u) - 2.4) / 4) - ease((mod(u) - 10) / 3);
-        const rows = [[enable, .13, .27], [status, .44, .58], [position, .73, .94]];
+        const rows = [[enable, .1, .25], [status, .42, .57], [position, .72, .94]];
         const draw = () => {
-            const step = w < 600 ? 9 : 13, scale = w < 600 ? 40 : 62;
+            const step = w < 300 ? 6 : w < 400 ? 7 : 9, scale = w < 400 ? 26 : 40;
+            // On a row of dots, or a line between two rows is two dots thick
+            const snap = (y) => Math.floor(y / step) * step + step / 2;
             g2.clearRect(0, 0, w, h);
             for (let i = 0; i <= w / step; i++) {
                 const x = i * step + step / 2, u = x / scale + now * .0009;
-                const lines = rows.map(([f, hi, lo]) => { const a = f(u), b = f(u - step / scale); return [(lo - (lo - hi) * Math.max(a, b)) * h, (lo - (lo - hi) * Math.min(a, b)) * h]; });
+                const lines = rows.map(([f, hi, lo]) => { const a = f(u), b = f(u - step / scale); return [snap((lo - (lo - hi) * Math.max(a, b)) * h), snap((lo - (lo - hi) * Math.min(a, b)) * h)]; });
                 for (let j = 0; j <= h / step; j++) {
                     const y = j * step + step / 2;
                     let near = Infinity, row = 0;
                     lines.forEach(([from, to], r) => { const d = y < from ? from - y : y > to ? y - to : 0; if (d < near) { near = d; row = r; } });
-                    const on = near < step * .62;
+                    const on = near < step * .45;
                     g2.fillStyle = on ? (row === 2 ? red : ink) : dot;
                     g2.beginPath();
-                    g2.arc(x, y, on ? step * .4 : step * (.1 + Math.max(0, 1 - near / (step * 4)) * .1), 0, 7);
+                    g2.arc(x, y, step * (on ? .38 : .1), 0, 7);
                     g2.fill();
                 }
             }

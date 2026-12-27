@@ -42,7 +42,7 @@ async function main() {
         const plcproj = path.join(root, 'Demo.plcproj');
         fs.writeFileSync(plcproj, '<Project />', 'utf8');
         const testFile = path.join(root, 'MAIN.test.st');
-        fs.writeFileSync(testFile, "TEST 'first'\n\tASSERT_TRUE(TRUE);\nEND_TEST\nTEST \"second\"\nEND_TEST\n", 'utf8');
+        fs.writeFileSync(testFile, "TEST 'first' VAR x : NoSuchType; END_VAR\n\tASSERT_TRUE(TRUE);\nEND_TEST\nTEST \"second\"\nEND_TEST\n", 'utf8');
 
         const project = { name: 'Demo', dir: root, plcprojPath: plcproj, objectFiles: [] };
         const discovery = { projects: [project], outsideProjects: 0 };
@@ -54,7 +54,7 @@ async function main() {
             configDir: () => path.join(root, '.no-config')
         });
 
-        // A project with no objects cannot be analysed: the listing falls back to the scanner, with the reason.
+        // A test file that does not compile cannot be analysed: the listing falls back to the scanner, with the reason.
         const listed = JSON.parse(await tool(testTools, 'list_tests', {}));
         const demo = listed.projects[0];
         assert(demo.project === 'Demo' && demo.source === 'scanner' && /could not list the tests/.test(demo.note || ''),

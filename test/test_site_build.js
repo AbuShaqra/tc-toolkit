@@ -217,6 +217,8 @@ try {
     assert(!/open.?vsx/i.test(all), 'the site does not send anyone to Open VSX, where the extension is not published');
     assert(!/8RG7TZtBV2cuupsrwWtknv|>[^<]*roadmap[^<]*<\/a>/i.test([...html].filter(([f]) => f !== 'docs/changelog.html').map(([, h]) => h).join('\n')), 'the site does not link the roadmap');
     const landing = html.get('index.html') || '';
+    const look = read('site/assets/site.css'), phone = look.slice(look.indexOf('@media(max-width:700px)'));
+    assert(/#signal\{position:static/.test(phone) && !/#signal\{[^}]*display:none/.test(look), 'the signals stand beside the headline, and on a phone under the install command (user, 2026-12-27)');
     assert(/<canvas id="signal"/.test(landing) && !/<video|\.gif"/.test([...html.values()].join('')), 'the landing page opens with the moving signals, and no page has a video (user, 2026-12-27)');
     // Light and dark follow the visitor's setting, the pictures of VS Code too
     const pictures = [...html].flatMap(([f, h]) => [...h.matchAll(/<button class="zoom[^>]*>([\s\S]*?)<\/button>/g)].map(m => ({ f, m: m[1] })));

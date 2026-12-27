@@ -911,8 +911,16 @@ TC Toolkit exports the project's objects to a temporary folder, compiles them wi
 generated C++ with g++ and runs it. The compiler's messages appear in the **TC Toolkit Tests** output. Look there when
 a run fails before any test starts. VS Code's **Test Results** panel shows a line per test and a summary.
 
+**When the project does not compile,** the tests run with only the objects they need: those the tests name and what these
+use in turn. An error in another object then does not stop them, and the output says how many objects were used. Start-up
+code in the others, such as `FB_init` of a global instance, does not run then, so a result can differ from that of the
+whole project.
+
+When the needed objects do not compile either, the output shows their errors and counts the others. Build Project shows
+them all.
+
 - `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default. A run that is repeated
-  with every library stub has the limit again.
+  has the limit again.
 - `tcToolkit.tests.enabled`: turn it off to hide the tests without touching the files.
 
 ## Compare TwinCAT XML as ST

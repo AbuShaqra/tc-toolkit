@@ -212,6 +212,7 @@ node test/test_test_runner_real.js    # R18 end to end through the compiler and 
 node test/test_large_project_run.js # a test run of 1500 objects fits Windows' command line, and its report has the known names
 node test/test_test_runner_timeout.js # R18: a timeout kills the compiler's own children (skipped on Windows)
 node test/test_stub_packs.js  # R23: library stub packs (index cache, SHA-256, dependencies, off/folder) and a stub run end to end (needs g++ for that part)
+node test/test_object_selection.js # the tests of a project that does not compile, run with only the objects they need
 node test/test_stub_selection.js # which stub packs a test run compiles, and the second run with all of them (a stand-in compiler, no g++)
 node test/test_stub_download_status.js # the status-bar indicator while stub packs download (texts, show/hide, concurrent runs)
 node test/test_stub_library.js # R24: a pack's declarations from docs, or the .stlib manifest + source; folder/cache/off modes; docs-only fetch
@@ -1195,6 +1196,11 @@ src/
                         background LSP stub load; Test Explorer passes the same scope factory through
                         `runProjectTests` for the stub-resolution step alone, via src/stubDownloadStatus.js
                         (below).
+    objectSelection     The objects the tests need, by name as in stubSelection, for a project that does not
+                        compile. runProjectTests always compiles the whole project first: an object nothing
+                        names can matter (FB_init of a global instance), so a choice made without need would
+                        change results silently. When both runs stop, the whole project's errors in the
+                        chosen objects and the tests are shown and the others counted.
     stubSelection       Which of those packs a test run compiles: the compiler writes every `.stlib` on `-L`
                         into the test's C++, used or not, and g++ takes over a minute for forty of them.
                         neededPacks takes a pack that declares a word of the sources or tests (comments,

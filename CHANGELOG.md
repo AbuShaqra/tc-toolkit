@@ -7,6 +7,7 @@
   `ADVANCE_TIME` and mocks. They run on your PC from the Test Explorer through the bundled compiler and g++, are
   never added to the `.plcproj`, and may read a POU's internal variables and call its non-public methods.
   **Run All Unit Tests**, **Run Unit Test File**, a start-page card, and output in the Test Results panel.
+  In a project that does not compile, the tests still run when the objects they need do.
   Test files are listed in PLC Objects. Settings `tcToolkit.tests.*`.
 - **Library stub packs.** A pack declares a vendor library's blocks, functions and types with empty bodies, so
   code that calls `MC_Power` or `AXIS_REF` compiles in a test run on a PC without TwinCAT. Packs for the
