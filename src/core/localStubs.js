@@ -808,7 +808,7 @@ function localDependencies(file) {
 }
 
 module.exports = {
-    LOCAL_STUB_NOTICE, STUB_REVISION, stubSource, docsForLocalStub, localDescription, ensureLocalStub, ensureLocalStubDocs,
+    compileStub, LOCAL_STUB_NOTICE, STUB_REVISION, stubSource, docsForLocalStub, localDescription, ensureLocalStub, ensureLocalStubDocs,
     findInstalledLibrary, findInstalledLibraryInfo, scanLocalStubs, localDependencies,
     localStubsDir, localStubDir, localStubFile, localMetaFile, localDocsFile, localDocsReady, localStubStale, defaultCacheDir
 };

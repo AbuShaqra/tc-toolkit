@@ -61,6 +61,8 @@ const PLCPROJ_SKIP_DIRS = PROJECT_SKIP_DIRS;
  * @property {string[]} namespaces EVERY `<Namespace>` in the block, in document order. libraries.js
  *           has always taken all of them; keeping both views is what lets one parse serve both
  *           consumers without changing either one's behaviour.
+ * @property {Array<{list: string, key: string, value: string}>} parameters The library parameters the project sets, each with
+ *           its list, as written (XAE writes the names in capitals).
  */
 
 /**
@@ -76,6 +78,11 @@ const refsCache = new Map();
 /** Only `<Namespace>` tags INSIDE a reference block count — the tag is generic enough that it also
  *  appears under `<Compile>`, and matching it document-wide would pick up unrelated settings. */
 const REFERENCE_BLOCK = /<(PlaceholderReference|LibraryReference)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+
+/** A library parameter the project sets: `<Parameter ListName="PARAM"><Key>CMAX</Key><Value>10</Value></Parameter>`. */
+const PARAMETER = /<Parameter\b[^>]*?\bListName\s*=\s*"([^"]*)"[^>]*>\s*<Key>([^<]*)<\/Key>\s*<Value>([^<]*)<\/Value>/g;
+
+const unescapeXml = (/** @type {string} */ text) => text.replace(/&(lt|gt|quot|apos|amp);/g, (_, n) => /** @type {any} */ ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[n]);
 
 /** A project's override of a placeholder: `<PlaceholderResolution Include="X"><Resolution>T, 1.0 (C)</Resolution>`. */
 const OVERRIDE_BLOCK = /<PlaceholderResolution\b[^>]*?\bInclude\s*=\s*"([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/PlaceholderResolution>)/g;
@@ -119,7 +126,8 @@ function parseLibraryReferences(xml) {
             resolution: resolution ? resolution[1] : '',
             namespace: first || '',
             system: /<SystemLibrary>\s*true\s*<\/SystemLibrary>/i.test(body.replace(/<!--[\s\S]*?-->/g, '')),
-            namespaces
+            namespaces,
+            parameters: [...body.replace(/<!--[\s\S]*?-->/g, '').matchAll(PARAMETER)].map(m => ({ list: unescapeXml(m[1]).trim(), key: unescapeXml(m[2]).trim(), value: unescapeXml(m[3]).trim() }))
         });
     }
     for (const [, name, body = ''] of xml.replace(/<!--[\s\S]*?-->/g, '').matchAll(OVERRIDE_BLOCK)) {

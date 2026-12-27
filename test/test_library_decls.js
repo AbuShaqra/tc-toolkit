@@ -1198,7 +1198,7 @@ function inputsOf(project) {
             assert(!/cP/.test(arch.text), 'PACK: a library an archive gives takes nothing from its pack');
             assert(/\[GVL_P\]/.test(checkOf({ DepA: listOf('GVL_P', '    cP : DINT := 1;') }, 'cP', [{ kind: 'gvl', name: 'GVL_X', library: 'SynX', namespace: 'SynX', members: [{ name: 'cP', type: 'DINT', value: '', constant: true }] }]).text), 'PACK: a name another source knows is declared from a library only another one needs');
             c = checkOf({}, 'GVL.cQ', [{ kind: 'gvl', name: 'GVL', qualifiedOnly: true, members: [{ name: 'cQ', type: 'DINT', value: '1', constant: true }] }], { name: 'GVL', text: 'VAR_GLOBAL\n\tnMine : INT;\nEND_VAR' });
-            assert(!/cQ/.test(c.text), 'LISTS: a list whose variables need its name gets no other');
+            assert(/\[\w+_GVL\] \{attribute 'qualified_only'\}\nVAR_GLOBAL CONSTANT\n\tcQ/.test(c.text), `LISTS: a list whose variables need its name is declared under another, and still needs it (${c.text})`);
         }
         // What a pack leaves out is no proof that the library does not have it
         const packCheck = ld.prepareLibraryCheck({ projectDir: project.projectDir, roots: [project.ws], inputs, compilerPath: BUNDLED, stubCacheDir: cache, knowledge: undefined });
