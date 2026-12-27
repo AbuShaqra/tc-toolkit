@@ -25,7 +25,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { parseLibraryReferences } = require('../lsp/plcprojRefs');
-const { maskXmlComments, referencedVersion } = require('./libraryReferences');
+const { maskXmlComments, referencedVersion, compareVersions } = require('./libraryReferences');
 const { ensureLocalStub, scanLocalStubs, localDependencies, localStubStale } = require('./localStubs');
 
 /** Where the packs are published (a public repository's latest release). */
@@ -172,6 +172,23 @@ function agreedVersions(pairs) {
     }
     for (const key of differing) versions.delete(key);
     return versions;
+}
+
+/**
+ * The versions a project uses on this machine: for a reference to the newest version (`*`), the newest installed.
+ * @param {Map<string, string>} versions Upper-cased library title → the version as the project writes it.
+ * @param {Array<{title?: string, version?: string, company?: string}>} installed The installed libraries, of every format.
+ * @returns {Map<string, string>} `*` stays where the library is not installed, or two companies have one of its name.
+ */
+function versionsInUse(versions, installed) {
+    const out = new Map(versions);
+    for (const [title, version] of versions) {
+        if (!/^(?:\*|newest)$/i.test(version)) continue;
+        const found = installed.filter((l) => l && String(l.title || '').trim().toUpperCase() === title && LIBRARY_VERSION.test(String(l.version || '')));
+        if (found.length === 0 || new Set(found.map((l) => String(l.company || '').trim().toUpperCase())).size > 1) continue;
+        out.set(title, found.map((l) => String(l.version)).sort(compareVersions)[0]);
+    }
+    return out;
 }
 
 /**
@@ -644,5 +661,5 @@ async function stubPackDirs(plcprojPath, options = {}) {
 
 module.exports = {
     stubPackDirs, stubPacksFor, referencedLibraries, defaultCacheDir, DEFAULT_INDEX_URL, STLIB_FORMATS, readablePack,
-    stubLibraryVersion, stubVersionRelation, projectVersions, agreedVersions, indexForVersions, loadIndex, packFolder, ensurePack, ensureDocs, readCachedIndex
+    stubLibraryVersion, stubVersionRelation, projectVersions, agreedVersions, versionsInUse, indexForVersions, loadIndex, packFolder, ensurePack, ensureDocs, readCachedIndex
 };
