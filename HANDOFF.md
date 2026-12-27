@@ -83,13 +83,13 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   search, 404 page, sitemap, light and dark, and the guide rewritten into short sections. `test/test_site_build.js` gates it.
   Live since the merge of `dev` into `main` on 2026-12-26 (user: "Merge it"), before the release of 0.14.0. **Decided by the user (2026-12-26):** write the site as for 0.14.0 before its
   release, with no "coming soon" and no version marks; no Open VSX publishing planned, so nothing a visitor reads names it (the
-  workflows stay); the demo plays by itself in a loop, without a pause control, also under reduced motion (it fails WCAG
-  2.2.2, a known trade-off); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
+  workflows stay); no VS Code recording on the landing page: the moving signals stand
+  alone at its top (user, 2026-12-27); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
   and their use by agents are a main feature of the page. **New look (2026-12-27, PRs [#215](https://github.com/AbuShaqra/tc-toolkit/pull/215) into `dev` and #216 into `main`, branch `feature/site-signal`):** the user chose design
   "signal" of four and kept the current logo: black, white and a small red, two fonts served by the site, a dot timing diagram,
   an agent session in its own grey section, light or dark like the rest (user, 2026-12-27, after it was black for everyone). User decisions with it: the agent (MCP) is a major feature but not the headline;
   the terminal install command stays under the buttons; no closing "Free and open source" panel, the GitHub link sits in the
-  footer; no pink background; a light visitor sees VS Code in its light theme (demo and screenshots). The page's example names the library of each block
+  footer; no pink background; a light visitor sees VS Code in its light theme (screenshots). The page's example names the library of each block
   (`Tc2_MC2.MC_Power`), because a bare name fails for a user today (see the stub-pack items in "Open / deferred"); it mocks the block, sets `Status` and checks the reaction, since a stub's outputs never change by themselves (user, 2026-12-27); check such
   an example through the MCP server's tools, not with the compiler alone, which hid this. **Found while writing (not fixed):** see "Open / deferred", the two
   stub-pack items. Contact address `hello@tctoolkit.dev` (a forward; never write the personal address). `package.json`
@@ -461,8 +461,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   no page has. After a change there, open the search and a screenshot, at 1440 and 390 px, and look.
 - **Playwright's browser install hangs on Node 26 (2026-12-26, ~10 min):** `playwright-core` 1.56.1 downloads the zip, then
   stops while unpacking, with no error. Stop it by its process id, take the address from `install --dry-run`, and unpack with
-  `C:\Windows\System32\tar.exe -xf`; WebKit also needs `winldd`. WebKit's Windows build does not load the demo's WebM and does
-  not repeat any video, also on a bare page: do not chase that in the site.
+  `C:\Windows\System32\tar.exe -xf`; WebKit also needs `winldd`.
 - **XAE drops a `LibraryReference` with `*` silently (user, 2026-12-12):** the latest version is spelled `newest` there; `*` is
   for a placeholder. Our tests checked our text, not XAE. Before writing a new `.plcproj` form, have a separate XAE write one
   and open ours (start and attach as `generate-library-signatures.ps1` does); the forms checked so are in the R25 spec.
@@ -512,7 +511,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   keep record commits flowing into `dev` (a records PR) rather than letting them pile up on a branch. Again
   2026-12-12: the live page matched `1a62bdf` (S20 item 100), which only open PR #136 held. Before publishing, compare
   the live file's SHA-256 (`list_files`) with `git show <commit>:docs/roadmap.html` over `git log --all`.
-- **Recording the IDE demo in code-server (2026-12-07):** (1) starting code-server was refused by this harness's
+- **Running the extension in code-server for pictures (2026-12-07):** (1) starting code-server was refused by this harness's
   auto-mode check until the user approved it on a card — ask first; (2) a fresh Playwright context lands in
   Restricted Mode (workspace trust is kept in the browser) and the extension never activates: use a persistent
   context and click "Yes, I trust the authors"; (3) online values said "Code differs" because the sample has no

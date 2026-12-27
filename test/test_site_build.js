@@ -217,8 +217,7 @@ try {
     assert(!/open.?vsx/i.test(all), 'the site does not send anyone to Open VSX, where the extension is not published');
     assert(!/8RG7TZtBV2cuupsrwWtknv|>[^<]*roadmap[^<]*<\/a>/i.test([...html].filter(([f]) => f !== 'docs/changelog.html').map(([, h]) => h).join('\n')), 'the site does not link the roadmap');
     const landing = html.get('index.html') || '';
-    const video = (/<video[^>]*>/.exec(landing) || [''])[0];
-    assert(['autoplay', 'muted', 'loop', 'playsinline', 'poster='].every(a => video.includes(a)) && !video.includes('controls'), 'the demo plays by itself, muted, in a loop, with a poster and no controls');
+    assert(/<canvas id="signal"/.test(landing) && !/<video|\.gif"/.test([...html.values()].join('')), 'the landing page opens with the moving signals, and no page has a video (user, 2026-12-27)');
     // Light and dark follow the visitor's setting, the pictures of VS Code too
     const pictures = [...html].flatMap(([f, h]) => [...h.matchAll(/<button class="zoom[^>]*>([\s\S]*?)<\/button>/g)].map(m => ({ f, m: m[1] })));
     assert(pictures.length > 10, `the pages show screenshots (${pictures.length})`);
@@ -230,7 +229,6 @@ try {
         };
         return !light || light === dark || size(light) !== size(dark);
     }).map(({ f, m }) => `${f}: ${m.slice(0, 120)}`), 'every screenshot has a light one of the same size, for a visitor whose system is light');
-    assert(/<source src="assets\/demo-light\.mp4" type="video\/mp4" media="\(prefers-color-scheme: light\)">/.test(landing) && /<source src="assets\/demo\.mp4" type="video\/mp4">/.test(landing), 'the demo has a light recording');
     const part = (/** @type {string} */ id) => (new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(landing) || [''])[0];
     assert(['docs/library-stubs.html#test-a-block-that-calls-a-library', 'docs/library-stubs.html"', 'docs/plc-libraries-explorer.html'].every(x => part('stubs').includes(x)), 'the landing page has a section on the library stubs, with its docs pages');
     const agent = part('ai');
@@ -244,6 +242,7 @@ try {
     none([...read('site/assets/site.css').matchAll(/(?<=[{},]\s*)\.open(?![\w-])[^{}]*/g)].map(m => m[0]), 'no style is given to .open alone');
     const css = read('site/assets/site.css');
     none([...css.matchAll(/([^{}]*)\{[^{}]*--bg:/g)].map(m => m[1].trim()).filter(s => s !== ':root'), 'no part of the page keeps its own colours: all of it follows the visitor\'s theme');
+    none([...new Set([...css.matchAll(/var\((--[\w-]+)/g)].map(m => m[1]))].filter(v => !css.includes(`${v}:`)), 'every variable the styles use is set');
     none([...html].filter(([, h]) => /Edit this page/i.test(h)).map(([f]) => f), 'no page asks its reader to edit it (user, 2026-12-27)');
     none([...css.matchAll(/\.cmd[^{}]*\{[^{}]*nowrap[^{}]*\}/g)].map(m => m[0]), 'the install command can always wrap (it was cut on phones of 360 px)');
     none(tools.filter(t => !server.includes(`name: '${t}'`)), 'the agent session on the landing page names real tools of the MCP server');
