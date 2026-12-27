@@ -79,6 +79,7 @@ function selection() {
     assert(pick('Set := Idle;') === '', `a word is not matched with a virtual library's enumeration values, nor with packs only it needs (${pick('Set := Idle;')})`);
     assert(pick('fb : FB_Move;', ['LibOld']) === '', 'nor with a pack the project does not reference');
     assert(pick('// FB_Move\n(* FB_Else (* FB_Old *) FB_Local *) /* FB_Move */ a := 1;') === '', 'comments name nothing');
+    assert(pick("s := 'it$'s FB_Local (* T_Virtual'; w := \"FB_Old\"; fb : FB_Move;") === 'LIBBASE LIBMOTION', 'nor do strings, and what follows one is read');
     for (const text of ["(* a (* b *) don't *) fb : FB_Move; (* it's *)", "/* don't */ fb : FB_Move; /* it's */", "{warning don't}\nfb : FB_Move;\n{warning 'x'}", "// don't\r\nfb : FB_Move; // it's"]) {
         assert(pick(text) === 'LIBBASE LIBMOTION', `an apostrophe in a comment or pragma hides no code (${JSON.stringify(text)}: ${pick(text)})`);
     }

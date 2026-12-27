@@ -10,8 +10,9 @@
  * with every pack.
  *
  * A name that several packs declare can mean another one than with every pack: the compiler takes the first pack's,
- * which may be a pack that only a virtual library needs and the project could not name in XAE. What is left is the
- * declaration of a library the project references, or of one that library needs.
+ * which may be a pack that only a virtual library needs and the project could not name in XAE. Without it the name is
+ * that of a library the project references, or of one that library needs, unless the code names something of that
+ * virtual library too.
  */
 
 'use strict';
@@ -72,8 +73,7 @@ function packNames(name, file) {
 }
 
 /**
- * The words of ST sources, upper-cased, outside comments and pragmas. Words in strings count: a pack too many costs
- * time only, while a string read wrongly could hide code.
+ * The words of ST sources, upper-cased, outside comments, pragmas and strings.
  * @param {string[]} texts
  * @returns {{names: Set<string>, bare: Set<string>, qualified: Set<string>}} `bare`: the words not behind a dot;
  *   `qualified`: `A.X` for each word `X` behind an `A.`, and for the first word of a longer chain.
@@ -81,7 +81,7 @@ function packNames(name, file) {
 function usedWords(texts) {
     const [names, bare, qualified] = [new Set(), new Set(), new Set()];
     for (const text of texts) {
-        for (const [chain] of blankComments(text, { pragmas: true }).matchAll(/[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*/g)) {
+        for (const [chain] of blankComments(text, { pragmas: true, strings: true }).matchAll(/[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*/g)) {
             const parts = chain.toUpperCase().split('.').map((part) => part.trim());
             bare.add(parts[0]);
             parts.forEach((part, i) => {
