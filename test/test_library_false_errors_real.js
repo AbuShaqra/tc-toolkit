@@ -152,7 +152,7 @@ let made = 0;
     const ownPut = fb('FB_Put', 'METHOD Put : BOOL\nVAR_INPUT\nv : INT;\nEND_VAR\nEND_METHOD');
     accepts('ARGUMENT: beside a method of the project of that name', changed('2.0.0.0'), ownPut + main('f : FB_Arg; s : STRING;', 'f.Put(s);'));
     accepts('ARGUMENT: an inherited method', changed('2.0.0.0'), fb('FB_My EXTENDS FB_Arg', 'VAR s : STRING; END_VAR', 'Put(s);'));
-    const over = fb('FB_My EXTENDS FB_Arg', 'VAR s : STRING; n : INT; END_VAR', 'CALL', 'METHOD Put : BOOL\nVAR_INPUT\nv : INT;\nEND_VAR\nEND_METHOD');
+    const over = fb('FB_My EXTENDS FB_Arg', 'VAR s : STRING; n : INT; END_VAR', 'METHOD Put : BOOL\nVAR_INPUT\nv : INT;\nEND_VAR\nEND_METHOD', 'CALL');
     accepts('ARGUMENT: SUPER^ means the library\'s method', changed('2.0.0.0'), over.replace('CALL', 'SUPER^.Put(s);'));
     refuses('ARGUMENT: THIS^ the project\'s own', /Cannot assign STRING to INT/i, changed('2.0.0.0'), over.replace('CALL', 'THIS^.Put(s);'));
     refuses('ARGUMENT: a method of the project', /Cannot assign STRING to INT/i, changed('2.0.0.0'), ownPut + main('f : FB_Put; g : FB_Arg; s : STRING;', 'f.Put(s);'));
