@@ -29,6 +29,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 const SITE = 'https://tctoolkit.dev/';
 const GH = 'https://github.com/AbuShaqra/tc-toolkit';
 const GH_BLOB = GH + '/blob/main/';
+const MARKET = 'https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit';
 const NODE_NEED = 'Node.js 22 or newer. VS Code\'s own runtime is enough when it is Node.js 22+.';
 
 /**
@@ -128,11 +129,14 @@ const codeBlock = (/** @type {string} */ text, /** @type {boolean} */ st) =>
 /** Text a tool answered (HTML-escaped): its long lines wrap, and there is nothing to copy. */
 const answer = (/** @type {string} */ html) => `<pre class="answer" tabindex="0"><code>${html}</code></pre>\n`;
 
-/** A screenshot that opens at full size. They are captured at 2x, so they are shown at half their pixel size. */
-function screenshot(/** @type {string} */ file, /** @type {string} */ src, /** @type {string} */ alt, caption = '') {
+/**
+ * A screenshot that opens at full size. They are captured at 2x, so they are shown at half their pixel size. A visitor
+ * whose system is light gets the one of the same name in site/assets/light/.
+ */
+function screenshot(/** @type {string} */ file, /** @type {string} */ src, /** @type {string} */ alt, caption = '', root = '') {
     const png = fs.readFileSync(file);
     const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];
-    return `<figure><button class="zoom${w > 1190 ? ' big' : ''}" type="button" title="Show at full size"><img src="${esc(src)}" alt="${esc(alt)}" width="${Math.round(w / 2)}" height="${Math.round(h / 2)}" loading="lazy"></button>${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
+    return `<figure><button class="zoom${w > 1190 ? ' big' : ''}" type="button" title="Show at full size"><picture><source media="(prefers-color-scheme: light)" srcset="${esc(root)}assets/light/${path.basename(src)}"><img src="${esc(src)}" alt="${esc(alt)}" width="${Math.round(w / 2)}" height="${Math.round(h / 2)}" loading="lazy"></picture></button>${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
 }
 
 /**
@@ -210,7 +214,7 @@ function buildSite(options = {}) {
                 code: ({ text, lang }) => lang === 'text' ? answer(esc(text)) : codeBlock(text, /^st$/i.test(lang || '') || (!lang && /:=|=>/.test(text)) || /^FUNCTION_BLOCK /m.test(text)),
                 image({ href, text }) {
                     const name = path.posix.basename(href);
-                    return screenshot(path.join(REPO, 'docs', 'images', name), prefix + 'images/' + name, text);
+                    return screenshot(path.join(REPO, 'docs', 'images', name), prefix + 'images/' + name, text, '', '../');
                 },
                 paragraph({ tokens }) {
                     const html = this.parser.parseInline(tokens);
@@ -243,11 +247,13 @@ function buildSite(options = {}) {
 
     // ── Templates ───────────────────────────────────────────────────────────────────────────────
     const MAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
+    // The logo's "TC" and square (media/marketplace-icon.png) without the tile: the letters take the text's colour
+    const MARK = '<svg class="mark" viewBox="0 0 23 14" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6"><path d="M.6 2.3H8.6M4.6 2.3V13.2"/><path d="M19.3 3.6A5.1 5.1 0 1 0 19.3 10.4"/></g><path class="sq" d="M18.9 5.6h2.9v2.9h-2.9z"/></svg>';
     const header = (/** @type {string} */ root, current = '') => {
         const link = (/** @type {string} */ href, /** @type {string} */ text, /** @type {string} */ name) => `<a href="${root}${href}"${name && name === current ? ' aria-current="true"' : ''}>${text}</a>`;
-        return `<header class="top"><a class="skip" href="#content">Skip to content</a><div class="in"><a class="brand" href="${root || './'}"><img src="${root}assets/marketplace-icon.png" width="34" height="34" alt="">TC Toolkit</a><button class="find" type="button" aria-label="Search the docs">${MAG}<span>Search docs</span></button><button class="burger" type="button" aria-expanded="false" aria-controls="ui-menu"><span>Menu</span></button><nav id="ui-menu" aria-label="Main">${link('#features', 'Features', '')}${link('#stubs', 'Library stubs', '')}${link('docs/', 'Docs', 'docs')}${link('docs/changelog.html', 'Changelog', 'changelog')}<a href="${GH}">GitHub</a><a class="btn red" href="${root}docs/get-started.html">Get started</a></nav></div></header>`;
+        return `<header class="top"><a class="skip" href="#content">Skip to content</a><div class="in"><a class="brand" href="${root || './'}">${MARK}TC Toolkit</a><button class="find" type="button" aria-label="Search the docs">${MAG}<span>Search docs</span></button><button class="burger" type="button" aria-expanded="false" aria-controls="ui-menu"><span>Menu</span></button><nav id="ui-menu" aria-label="Main">${link('#features', 'Features', '')}${link('#stubs', 'Library stubs', '')}${link('docs/', 'Docs', 'docs')}${link('docs/changelog.html', 'Changelog', 'changelog')}<a href="${GH}">GitHub</a><a class="btn p" href="${MARKET}">Install</a></nav></div></header>`;
     };
-    const footer = (/** @type {string} */ root) => `<footer class="foot"><div class="in"><p>Built by <a href="https://www.linkedin.com/in/aabushaqra/">A. AbuShaqra</a>. TC Toolkit is an independent project, not affiliated with, endorsed by, or sponsored by Beckhoff Automation GmbH &amp; Co. KG. TwinCAT is a registered trademark of Beckhoff Automation GmbH, used here only to describe compatibility.</p><ul><li><a href="${root}docs/">Docs</a></li><li><a href="${GH}">GitHub</a></li><li><a href="${GH_BLOB}LICENSE">License</a></li><li><a href="https://www.linkedin.com/in/aabushaqra/">LinkedIn</a></li><li><a href="mailto:hello@tctoolkit.dev">hello@tctoolkit.dev</a></li></ul></div></footer>
+    const footer = (/** @type {string} */ root) => `<footer class="foot"><div class="in"><ul><li><a href="${GH}">GitHub</a></li><li><a href="${root}docs/">Docs</a></li><li><a href="${root}docs/changelog.html">Changelog</a></li><li><a href="${GH}/issues">Report an issue</a></li><li><a href="${GH_BLOB}LICENSE">License</a></li><li><a href="https://www.linkedin.com/in/aabushaqra/">LinkedIn</a></li><li><a href="mailto:hello@tctoolkit.dev">hello@tctoolkit.dev</a></li></ul><p class="legal">Built by <a href="https://www.linkedin.com/in/aabushaqra/">A. AbuShaqra</a>. TC Toolkit is an independent project, not affiliated with, endorsed by, or sponsored by Beckhoff Automation GmbH &amp; Co. KG. TwinCAT is a registered trademark of Beckhoff Automation GmbH, used here only to describe compatibility.</p></div></footer>
 <dialog id="ui-search" aria-label="Search the docs"><form><label for="ui-q">Search the docs<input id="ui-q" type="search" autocomplete="off"></label><button class="x" type="button">Close</button></form><p id="ui-count" role="status"></p><ul id="ui-hits"></ul></dialog>
 <dialog id="ui-big" aria-label="Screenshot at full size"><div class="bar"><span></span><button class="x" type="button">Close</button></div><div class="pan" tabindex="0"><img alt=""></div></dialog>`;
     // The styles and the script carry their content's hash: a browser keeps a file for ten minutes, and a new page with old
@@ -266,7 +272,9 @@ ${file ? `<link rel="canonical" href="${url}">
 <meta property="og:url" content="${url}">
 <meta property="og:image" content="${SITE}${image}">
 <meta name="twitter:card" content="summary_large_image">` : '<meta name="robots" content="noindex">'}
-<meta name="theme-color" content="#1b1b1c">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="${root}assets/fonts/host-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/png" href="${root}assets/marketplace-icon.png">
 <link rel="stylesheet" href="${root}${asset('site.css')}">
 <script src="${root}${asset('site.js')}" defer></script>`;
@@ -353,19 +361,23 @@ ${footer('../')}${movedMap(MOVED_HOME)}`
 
     // The landing page: site/index.html with the shared parts filled in, and its links into the guide rewritten.
     const home = { id: '', source: 'README.md', lift: 0 };
-    const needsTable = (/^\| To do this[\s\S]*?\n(?!\|)/m.exec(install.md) || [''])[0];
-    if (!needsTable) throw new Error('README.md\'s Install section has no "To do this" table');
+    /** The landing page's code by its class: `st` is a block to copy, `decl` only to read, `lines` one element per line (the
+     *  agent session shows them one by one), anything else a tool's answer. */
+    const codeOf = (/** @type {string} */ lang, /** @type {string} */ text) => lang === 'st' ? codeBlock(unesc(text), true)
+        : lang === 'decl' ? `<pre class="decl" tabindex="0"><code>${highlightSt(unesc(text))}</code></pre>`
+            : lang === 'lines' ? highlightSt(unesc(text)).split('\n').map(l => `<span class="ln">${l || ' '}</span>`).join('')
+                : answer(text);
     /** @type {Record<string, (arg: string) => string>} */
     const parts = {
         head: arg => { const [title, desc] = arg.split('|').map(s => s.trim()); return head({ title, desc, file: 'index.html', root: '' }); },
         header: () => header(''),
         footer: () => footer(''),
-        needs: () => render(needsTable, home, [], 'docs/'),
         shot: arg => { const [src, alt, caption] = arg.split('|').map(s => s.trim()); return screenshot(path.join(REPO, src.startsWith('assets/') ? 'site/' + src : src), src, alt, caption); }
     };
     const landing = read('site/index.html')
         .replace(/<!--#(\w+)([\s\S]*?)-->/g, (_, name, arg) => { if (!parts[name]) throw new Error(`site/index.html: unknown part "${name}"`); return parts[name](arg); })
-        .replace(/<pre><code class="language-(\w+)">([\s\S]*?)<\/code><\/pre>/g, (_, lang, text) => lang === 'st' ? codeBlock(unesc(text), true) : answer(text))
+        .replace(/<pre><code class="language-(\w+)">([\s\S]*?)<\/code><\/pre>/g, (_, lang, text) => codeOf(lang, text))
+        .replace(/(<pre id="written")><code class="language-lines">([\s\S]*?)<\/code>/, (_, pre, text) => `${pre} tabindex="0"><code>${codeOf('lines', text)}</code>`)
         .replace(/href="(https:\/\/github\.com\/AbuShaqra\/tc-toolkit\/blob\/main\/docs\/user-guide\.md[^"]*)"/g, (_, href) => `href="${rewriteHref(href, home, 'docs/')}"`);
     write('index.html', landing);
 

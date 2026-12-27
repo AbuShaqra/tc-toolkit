@@ -1,7 +1,7 @@
 /**
  * @file site/assets/site.js
  * @description The website's only script, on every page: the menu, the docs menu on small screens, search, copy buttons,
- * full-size screenshots, the settings filter, and anchors that moved to another page. Pages read without it.
+ * full-size screenshots, the settings filter, the landing page's diagram and agent session, and anchors that moved to another page. Pages read without it.
  */
 {
     const $ = (s, r = document) => r.querySelector(s);
@@ -52,11 +52,26 @@
         setTimeout(() => { b.textContent = 'Copy'; }, 2000);
     }));
 
+    // The demo in the visitor's theme. The page's <source media> picks it, but older browsers take the first one listed
+    const demo = $('.demo video'), light = matchMedia('(prefers-color-scheme: light)');
+    const pick = () => {
+        const name = light.matches ? 'demo-light' : 'demo';
+        demo.poster = `assets/${name}-poster.png`;
+        if (demo.currentSrc && !demo.currentSrc.includes(`/${name}.`)) demo.src = `assets/${name}.mp4`;
+    };
+    if (demo) {
+        pick();
+        demo.addEventListener('loadedmetadata', pick);
+        light.addEventListener('change', pick);
+    }
+
     // Screenshots at full size
     const big = $('#ui-big');
     $$('.zoom').forEach(b => b.addEventListener('click', () => {
         const from = $('img', b), to = $('img', big);
-        to.src = from.src;
+        // A lazy picture has no currentSrc before it loads: take the one the browser would
+        const other = $('source', b);
+        to.src = from.currentSrc || (other && matchMedia(other.media).matches ? other.srcset : from.src);
         to.alt = from.alt;
         $('.bar span', big).textContent = from.alt;
         big.showModal();
@@ -124,6 +139,87 @@
         e.preventDefault();
         open();
     });
+
+    // The landing page's timing diagram, in dots: an enable request, the drive's status and the axis position
+    const canvas = $('#signal');
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    if (canvas) {
+        const g2 = canvas.getContext('2d');
+        let w = 0, h = 0, dot = '', ink = '', red = '', now = 0, shown = 0, seen = true;
+        const PERIOD = 14, mod = (u) => ((u % PERIOD) + PERIOD) % PERIOD;
+        const ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+        const enable = (u) => mod(u) > 1 && mod(u) < 9 ? 1 : 0;
+        const status = (u) => mod(u) > 1.8 && mod(u) < 9.4 ? 1 : 0;
+        const position = (u) => ease((mod(u) - 2.4) / 4) - ease((mod(u) - 10) / 3);
+        const rows = [[enable, .13, .27], [status, .44, .58], [position, .73, .94]];
+        const draw = () => {
+            const step = w < 600 ? 9 : 13, scale = w < 600 ? 40 : 62;
+            g2.clearRect(0, 0, w, h);
+            for (let i = 0; i <= w / step; i++) {
+                const x = i * step + step / 2, u = x / scale + now * .0009;
+                const lines = rows.map(([f, hi, lo]) => { const a = f(u), b = f(u - step / scale); return [(lo - (lo - hi) * Math.max(a, b)) * h, (lo - (lo - hi) * Math.min(a, b)) * h]; });
+                for (let j = 0; j <= h / step; j++) {
+                    const y = j * step + step / 2;
+                    let near = Infinity, row = 0;
+                    lines.forEach(([from, to], r) => { const d = y < from ? from - y : y > to ? y - to : 0; if (d < near) { near = d; row = r; } });
+                    const on = near < step * .62;
+                    g2.fillStyle = on ? (row === 2 ? red : ink) : dot;
+                    g2.beginPath();
+                    g2.arc(x, y, on ? step * .4 : step * (.1 + Math.max(0, 1 - near / (step * 4)) * .1), 0, 7);
+                    g2.fill();
+                }
+            }
+        };
+        const fit = () => {
+            const style = getComputedStyle(document.documentElement), px = Math.min(devicePixelRatio || 1, 2);
+            [dot, ink, red] = ['--dot', '--ink', '--mark'].map(v => style.getPropertyValue(v).trim());
+            w = canvas.clientWidth; h = canvas.clientHeight;
+            canvas.width = w * px; canvas.height = h * px;
+            g2.setTransform(px, 0, 0, px, 0, 0);
+            draw();
+        };
+        new ResizeObserver(fit).observe(canvas);
+        new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; }).observe(canvas);
+        matchMedia('(prefers-color-scheme: dark)').addEventListener('change', fit);
+        const tick = (t) => {
+            if (seen && !still.matches && t - shown > 32) { now += Math.min(t - shown, 60); shown = t; draw(); }
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    }
+
+    // The landing page's agent session: complete when the page loads, then it plays again and again while it is in view
+    const ask = $('#ask');
+    if (ask) {
+        const text = ask.textContent, steps = $$('#log li'), lines = $$('#written .ln');
+        const wait = (/** @type {number} */ ms) => new Promise(r => setTimeout(r, ms));
+        let near = false;
+        new IntersectionObserver(e => { near = e[e.length - 1].isIntersecting; }).observe($('.session'));
+        // A screen reader keeps the whole request; only its picture is typed. The steps are hidden to the eye alone (.off)
+        // The part not typed yet keeps its place, so the page below never moves
+        const [shown, typed, rest, whole] = Array.from({ length: 4 }, () => document.createElement('span'));
+        shown.setAttribute('aria-hidden', 'true');
+        shown.append(typed, rest);
+        rest.style.visibility = 'hidden';
+        typed.textContent = whole.textContent = text;
+        whole.className = 'vh';
+        ask.replaceChildren(shown, whole);
+        const play = async () => {
+            for (;;) {
+                await wait(5000);
+                if (!near || still.matches) continue;
+                [...steps, ...lines].forEach(el => el.classList.add('off'));
+                for (let i = 1; i <= text.length; i++) { typed.textContent = text.slice(0, i); rest.textContent = text.slice(i); await wait(26); }
+                for (const step of steps) {
+                    await wait(700);
+                    step.classList.remove('off');
+                    // The code appears with the step that creates the object
+                    if (step.textContent.includes('create_object')) for (const line of lines) { line.classList.remove('off'); await wait(75); }
+                }
+            }
+        };
+        play();
+    }
 
     const filter = $('#ui-setf');
     if (filter) filter.addEventListener('input', () => {

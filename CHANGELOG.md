@@ -43,11 +43,11 @@
   enabled, the variant and group names.
 - **Event Logger names in Build Project.** `TC_EVENTS.<class>.<event>` and `TC_EVENT_CLASSES.<class>` are
   declared from the event classes of the solution's `.tsproj` and `.tmc`, so code that uses them is checked.
-- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 120 features:
+- **A newer bundled compiler.** The `twincat3` profile grows from 32 to 121 features:
   - Now accepted, among others: omitted named arguments, trailing commas in calls and enums, short-circuit boolean
     operators, statement labels, `S=`/`R=` assignments, integer operations on enums, arrays of arrays, `VAR_STAT`, `BIT`
     variables, arguments on ACTION calls, `VAR_IN_OUT CONSTANT`, `ANY_TO_<type>` conversions and arrays without elements
-    (`ARRAY[1..0]`).
+    (`ARRAY[1..0]`), and an assignment inside an expression (`IF (a := b) = 0 THEN`).
   - Now an error: a constant index outside an array's bounds, and a method or property that replaces an inherited one with
     another access specifier.
   - Now a warning, as in TwinCAT: an integer stored into a pointer, and an error in a block no PROGRAM uses. Build Project

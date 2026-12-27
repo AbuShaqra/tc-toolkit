@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-26 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
+**Last updated:** 2026-12-27 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -424,6 +424,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
+- **Faster unit tests with stub packs (2026-12-27):** the sample's tests take 3.9 s without the packs and 67 s with them, because every run compiles the code of all of them (HANDOFF.md "Open / deferred").
 - **Stub packs, two follow-ups of the website work (2026-12-26):** in a test run a bare `MC_Power` can resolve to a dependency's block instead of the referenced library's; and whether `tcToolkit.tests.libraryStubs: off` should also keep cached packs out of Build Project (HANDOFF.md "Open / deferred").
 - **Scheduled next (user, 2026-12-25), in this order:** after stub packs 0.11.0, Compile Project takes a library's declarations from its stub pack before the signature dump when the pack is of the version the project uses; the rare false errors left by the library declarations ("Known limits" of PR #196 in HANDOFF.md), then an option on the MCP tool `compile` that also tries the C++ generation and reports where it stops, then the C++ generation with library types (below).
 - **`qualified_only_attribute` is on since 2026-12-24 (PR #192): the library declarations write the mark for the lists the `.tmc` marks. A bare use of such a list's variable is reported with the name to write (PR #193). History - compiler gap found in pin 51b76e7:** `{attribute 'qualified_only'}` on `VAR_GLOBAL` is honored (fork #562) but a method call through a qualified member (`GVL.f.M()`) is reported as `Undeclared variable 'GVL.f'`, breaking the sample's `GVL_System.fbCylinder.Cyclic()`; so the feature stayed out of `resources/dialects/twincat3.json` until the fork fixed it (pin 39b9762).
@@ -498,6 +499,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **Website: a new look** (user, 2026-12-27) - PR [#215](https://github.com/AbuShaqra/tc-toolkit/pull/215) into `dev`: design "signal" with the current logo, black, white and a small red; the demo and every screenshot in the visitor's light or dark theme.
 - **Website redesign and a clearer guide** (user, 2026-12-26) - PR [#209](https://github.com/AbuShaqra/tc-toolkit/pull/209) into `dev`: a new landing page with the library stubs and their use by AI agents as a main section, docs with search, page contents, light and dark, a 404 page and a sitemap; the user guide in short sections; every old address still works.
 - **A name two library lists share** (2026-12-24) - PR [#190](https://github.com/AbuShaqra/tc-toolkit/pull/190) into `dev`: a plain `PI` is checked as Tc2_System's when the other list is a system library's or VisuElemMeter's `CommonConstants`.
 - **Init arguments typed with a library alias** (2026-12-23) - PR [#188](https://github.com/AbuShaqra/tc-toolkit/pull/188) into `dev`: the signature dump written from `.library` archives carries an alias's base type and a constant's literal value, so Build Project checks `FB_Hash_Map(Initial_Bucket_Count := 0)` too. Run Update Library Definitions once more.
@@ -508,6 +510,7 @@ Newest first; details are in each PR.
 - **Local stubs for a project's own blocks** (2026-12-23) - PR [#181](https://github.com/AbuShaqra/tc-toolkit/pull/181) into `dev`: local stubs carry what a project's blocks use of a library, and are rebuilt when a pack changes.
 - **Stub packs of the library version a project uses** (2026-12-25) - PR [#200](https://github.com/AbuShaqra/tc-toolkit/pull/200) into `dev`: a project that pins an older version of a library gets that version's pack where the index has one (from packs 0.11.0 on), else the newest with a note.
 - **Access modifiers of library members** (2026-12-26) - PR [#206](https://github.com/AbuShaqra/tc-toolkit/pull/206) into `dev`: PRIVATE, PROTECTED, INTERNAL, ABSTRACT and FINAL from stub packs (0.11.0 on) and installed `.library` archives. Completion offers what the code at that place can use, the Libraries view shows the modifier, and Build Project reports a wrong use.
+- **Compiler pinned at fork `755534ba`** (2026-12-27) - PR [#214](https://github.com/AbuShaqra/tc-toolkit/pull/214) into `dev`: fork #687, no patch. `IF (a := b) = 0 THEN` is accepted, a wrong argument names the function and its parameter, a `POINTER TO ARRAY` is an address for `MEMCPY` (121 profile ids).
 - **Compiler pinned at fork `762ca6e9`** (2026-12-26) - PR [#208](https://github.com/AbuShaqra/tc-toolkit/pull/208) into `dev`: fork #676-#686, no patch. The standard blocks and string functions are TwinCAT's own (`LEN(STR)`, `CONCAT` of two texts, `CTU` counting past `PV`), and `MEMCPY` takes TwinCAT's parameter names, a `WORD` count and a `BYTE` fill (120 profile ids).
 - **Compiler pinned at fork `396844c8`** (2026-12-26) - PR [#207](https://github.com/AbuShaqra/tc-toolkit/pull/207) into `dev`: fork #673-#675, no patch. An ABSTRACT block that passes an interface's ABSTRACT member on builds in g++, and one error at the block names a library that is not loaded, in place of errors about its members (120 profile ids).
 - **Compiler pinned at fork `19731d97`** (2026-12-26) - PR [#205](https://github.com/AbuShaqra/tc-toolkit/pull/205) into `dev`: fork #670-#672, no patch. A library whose blocks provide an interface's member as `INTERNAL` builds again, a redeclared member with another access specifier is reported without `OVERRIDE` too, and names shared with a library's namespace resolve the same in every build (120 profile ids).
