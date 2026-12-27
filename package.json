@@ -1100,7 +1100,7 @@
             "default": 120000,
             "minimum": 1000,
             "scope": "window",
-            "markdownDescription": "Timeout in milliseconds for one project's test run (compile, build and execute). The run is cancelled and its tests marked errored."
+            "markdownDescription": "Timeout in milliseconds for one project's test run (compile, build and execute). The run is cancelled and its tests marked errored. A run that is repeated with every library stub has the limit again."
           },
           "tcToolkit.tests.gppPath": {
             "type": "string",

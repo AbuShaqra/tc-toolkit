@@ -8,11 +8,16 @@
  * The choice is by name, not by meaning: a pack is taken when it declares a word the sources or tests use. It may
  * take a pack too many. When it takes one too few the run stops before the tests, and `runProjectTests` repeats it
  * with every pack.
+ *
+ * A name that several packs declare can mean another one than with every pack: the compiler takes the first pack's,
+ * which may be a pack that only a virtual library needs and the project could not name in XAE. What is left is the
+ * declaration of a library the project references, or of one that library needs.
  */
 
 'use strict';
 
 const fs = require('fs');
+const { blankComments } = require('../stComments');
 
 const VIRTUAL_PACK = /^TC3_GLOBALTYPES_/;
 
@@ -67,21 +72,21 @@ function packNames(name, file) {
 }
 
 /**
- * The words of ST sources, upper-cased, outside comments and strings. Pragmas count: a condition can ask for a type.
+ * The words of ST sources, upper-cased, outside comments and pragmas. Words in strings count: a pack too many costs
+ * time only, while a string read wrongly could hide code.
  * @param {string[]} texts
  * @returns {{names: Set<string>, bare: Set<string>, qualified: Set<string>}} `bare`: the words not behind a dot;
- *   `qualified`: `A.X` for each word `X` behind an `A.`, also with parts between them.
+ *   `qualified`: `A.X` for each word `X` behind an `A.`, and for the first word of a longer chain.
  */
 function usedWords(texts) {
     const [names, bare, qualified] = [new Set(), new Set(), new Set()];
     for (const text of texts) {
-        const code = text.replace(/\(\*[\s\S]*?\*\)|\/\/[^\r\n]*|'(?:\$[\s\S]|[^'$])*'|"(?:\$[\s\S]|[^"$])*"/g, ' ');
-        for (const [chain] of code.matchAll(/[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*/g)) {
+        for (const [chain] of blankComments(text, { pragmas: true }).matchAll(/[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*/g)) {
             const parts = chain.toUpperCase().split('.').map((part) => part.trim());
             bare.add(parts[0]);
             parts.forEach((part, i) => {
                 names.add(part);
-                for (const before of parts.slice(0, i)) qualified.add(`${before}.${part}`);
+                if (i > 0) qualified.add(`${parts[i - 1]}.${part}`).add(`${parts[0]}.${part}`);
             });
         }
     }

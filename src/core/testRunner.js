@@ -167,7 +167,7 @@ async function runCompiler(options, mode, control = {}) {
     return { exitCode, report, stderr, outcome: run.outcome };
 }
 
-/** Whether a run ended before its tests (or their list): the sources, the tests or the C++ did not compile, or it crashed. */
+/** Whether a run ended before its tests (or their list): the sources, the tests or the C++ did not compile, or it gave no report. */
 function stoppedBeforeTests({ exitCode, report, outcome }) {
     return outcome === 'exit' && exitCode !== 0 && !(report && Array.isArray(report.files) && report.files.length > 0);
 }
@@ -295,13 +295,16 @@ async function runProjectTests(project, testFiles, options) {
         // A folder of the user's own packs is one directory of all of them: passed as it is.
         let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...sources, ...testFiles]);
         let result = await compile(passed.dirs);
+        /** @type {string[]} */
+        const repeated = [];
         // The packs were chosen by name: what stopped the run may be one that was left out.
         if (passed.dirs.length < stubs.dirs.length && stoppedBeforeTests(result) && !options.signal?.aborted) {
             passed = stubs;
+            repeated.push('The run did not compile with the library stubs the code names: it ran again with every library stub of the project.');
             result = await compile(passed.dirs);
         }
         const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
-        return { result, inputs, notes: [...stubs.notes, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
+        return { result, inputs, notes: [...stubs.notes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }

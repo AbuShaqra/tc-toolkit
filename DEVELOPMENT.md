@@ -1197,10 +1197,12 @@ src/
     stubSelection       Which of those packs a test run compiles: the compiler writes every `.stlib` on `-L`
                         into the test's C++, used or not, and g++ takes over a minute for forty of them.
                         neededPacks takes a pack that declares a word of the sources or tests (comments and
-                        strings aside), with the libraries its chunks use (a local pack lists every pack of
+                        pragmas aside), with the libraries its chunks use (a local pack lists every pack of
                         its compile). A `Tc3_GlobalTypes_*` pack only for a name the referenced libraries do
                         not declare, or one written with its namespace. It goes by names, so it can miss one:
-                        runProjectTests then repeats the run with every pack
+                        the run then stops before the tests and runProjectTests repeats it with every pack. A
+                        name of several packs can mean another one than with every pack (the compiler takes
+                        the first): the one of a referenced library, not of a pack only a virtual one needs
     accessModifiers     PRIVATE/PROTECTED/INTERNAL, ABSTRACT and FINAL of a stub pack's manifest (`access`, `getAccess`,
                         `setAccess`, `abstract`, `final` on a view's or registry's type and member) and their text
     stubCatalog         The "PLC Libraries" view's stub definitions: stlibTypes turns a `.stlib` manifest

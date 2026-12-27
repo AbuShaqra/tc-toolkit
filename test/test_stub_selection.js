@@ -78,12 +78,18 @@ function selection() {
     assert(pick('v : T_Virtual;') === 'LIBHIDDEN TC3_GLOBALTYPES_X', `a type only a virtual library has takes that library (${pick('v : T_Virtual;')})`);
     assert(pick('Set := Idle;') === '', `a word is not matched with a virtual library's enumeration values, nor with packs only it needs (${pick('Set := Idle;')})`);
     assert(pick('fb : FB_Move;', ['LibOld']) === '', 'nor with a pack the project does not reference');
-    assert(pick('// FB_Move\n(* FB_Else *) s := \'it$\'s FB_Local\'; w := "FB_Old";') === '', 'comments and strings name nothing');
+    assert(pick('// FB_Move\n(* FB_Else (* FB_Old *) FB_Local *) /* FB_Move */ a := 1;') === '', 'comments name nothing');
+    for (const text of ["(* a (* b *) don't *) fb : FB_Move; (* it's *)", "/* don't */ fb : FB_Move; /* it's */", "{warning don't}\nfb : FB_Move;\n{warning 'x'}", "// don't\r\nfb : FB_Move; // it's"]) {
+        assert(pick(text) === 'LIBBASE LIBMOTION', `an apostrophe in a comment or pragma hides no code (${JSON.stringify(text)}: ${pick(text)})`);
+    }
     assert(pick("s := 'a'; fb : FB_Move;") === 'LIBBASE LIBMOTION', 'what follows a string is read');
 
     fs.writeFileSync(/** @type {string} */ (files.get('LIBUNUSED')), 'no JSON');
     assert(pick('a : INT;') === 'LIBUNUSED', `a pack that cannot be read is kept: the compiler says what is wrong with it (${pick('a : INT;')})`);
-    assert(usedWords(['{IF defined (type: T_Base)}']).names.has('T_BASE'), 'a name in a pragma counts: a condition can ask for it');
+    const started = Date.now();
+    usedWords([`${'a.'.repeat(20000)}b`, '(*'.repeat(20000)]);
+    assert(Date.now() - started < 2000, `odd input is read in time (${Date.now() - started} ms)`);
+    assert(pick("{warning don't}\ns := '(*'; fb : FB_Move;") === 'LIBBASE LIBMOTION', 'nor does one in a pragma make a string of what follows');
 }
 
 const POU = (body) => `<?xml version="1.0" encoding="utf-8"?>
@@ -146,6 +152,7 @@ async function retries() {
     const second = await run('fb : FB_Used;', [stopped('first'), passed]);
     assert(second.runs.join('|') === 'LibUsed|LibUsed LibOther' && second.result.exitCode === 0 && second.notes.includes('Library stubs: LibUsed, LibOther.'),
         `a run that stops before the tests is repeated with every pack (${second.runs.join('|')}; ${second.notes})`);
+    assert(second.notes.some((n) => /again with every library stub/.test(n)) && !used.notes.some((n) => /again/.test(n)), 'and the notes say that it was');
     const both = await run('fb : FB_Used;', [stopped('first'), stopped('second')]);
     assert(both.runs.length === 2 && both.result.report.diagnostics[0].message === 'second', 'the messages are those of the run with every pack');
     const silent = await run('fb : FB_Used;', [{ code: 1 }, passed]);
@@ -154,6 +161,10 @@ async function retries() {
     assert(every.runs.join('|') === 'LibUsed LibOther', `a run that had every pack is not repeated (${every.runs.join('|')})`);
     const late = await run('fb : FB_Used;', [{ code: 0, hang: true }, passed], { timeoutMs: 1500 });
     assert(late.runs.length === 1 && late.result.outcome === 'timeout', 'a run that timed out is not repeated');
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 1000);
+    const cancelled = await run('fb : FB_Used;', [{ code: 0, hang: true }, passed], { signal: abort.signal });
+    assert(cancelled.runs.length <= 1 && cancelled.result.outcome === 'cancelled', 'a cancelled run is not repeated');
     const listed = await run('fb : FB_Used;', [{ code: 0, report: { files: [{ path: 'a', tests: [] }] } }], { mode: ['--list-tests'] });
     assert(listed.runs.join('|') === 'LibUsed', 'listing the tests takes the same packs');
 
