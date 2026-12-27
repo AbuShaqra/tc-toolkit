@@ -729,7 +729,8 @@ async function runCheck(o) {
             durationMs: Date.now() - started
         };
     } finally {
-        if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* best effort */ } }
+        // A stopped compiler may hold its folder for a moment longer
+        if (dir) { try { await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } catch (e) { /* best effort */ } }
     }
 }
 

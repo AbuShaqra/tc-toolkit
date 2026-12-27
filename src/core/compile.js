@@ -12,15 +12,19 @@
  * compiler reports comes back placed on its file, component, pane and pane line (compileCheck's
  * `CompileDiagnostic`).
  *
- * C++ generation and the g++ build (roadmap R13) stay in the command file: they run after a check
- * with no errors, from the `compilerRun` this module returns, and are not part of the MCP surface.
+ * With `generateCpp`, compileProject also tries the C++ generation after a check with no errors and says
+ * where it stops; the C++ is not kept. Writing it into the project and the g++ build (roadmap R13) stay
+ * in the command file, which runs them from the `compilerRun` this module returns.
  */
 
 'use strict';
 
+const os = require('os');
 const path = require('path');
 const { parseTwinCatXml } = require('../xmlParser');
 const { checkSetup, buildCheckInputs, runCheck, summarize } = require('../compileCheck');
+const { mapUnitPosition } = require('../checkUnit');
+const { runGenerate, libraryCoverage } = require('../cppGenerate');
 const { prepareLibraryCheck } = require('../libraryDecls');
 const { installedLibraryKnowledge } = require('./libraryReferences');
 const { projectDefineArgs, fileDefineArgs } = require('../compilerDefines');
@@ -211,6 +215,78 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
     return notes;
 }
 
+/** A message without the path of the run's temporary folder. */
+const withoutTempFolder = (/** @type {string} */ text) => text.split(os.tmpdir()).join('').replace(/[^\s'"`]*twincat-compile-\w+[\\/]?/g, '');
+
+/**
+ * The errors of a C++ generation, from what the compiler printed.
+ * @param {string} log
+ * @param {{inputs: import('../compileCheck').CheckInput[], extraFiles?: import('../compileCheck').ExtraInput[]}} run
+ * @returns {{problems: import('../compileCheck').CompileDiagnostic[], other: string[]}} `problems`: on their file,
+ *   component, pane and pane line. `other`: in a library's declaration, or without a place.
+ */
+function placeGenerateErrors(log, run) {
+    const byName = new Map(run.inputs.map(i => [i.name.toLowerCase(), i]));
+    const libraryFiles = new Map((run.extraFiles || []).map(f => [f.name.toLowerCase(), f]));
+    /** @type {import('../compileCheck').CompileDiagnostic[]} */
+    const problems = [];
+    /** @type {string[]} */
+    const other = [];
+    const seen = new Set();
+    for (const text of String(log || '').split(/\r?\n/)) {
+        // `1.st:2:5: error: …`, `1.st: error: …`, `[library] error: …` or `error: …`; not an excerpt of the source (`  2 | …`)
+        const found = /^\s*(?:(\[[^\]]+\])\s*)?(?:(.+?)(?::(\d+):(\d+))?:\s*)?error:\s*(\S.*)$/i.exec(/^\s*\d*\s*\||^[^']*?\bwarning:/i.test(text) ? '' : text);
+        if (!found) continue;
+        const m = ['', found[2] || '', found[3], found[4], `${found[1] ? `${found[1]} ` : ''}${withoutTempFolder(found[5])}`];
+        const key = [path.basename(m[1]), m[2], m[3], m[4]].join(':');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const name = path.basename(m[1] || '').toLowerCase();
+        const input = byName.get(name);
+        const library = libraryFiles.get(name);
+        if (input) {
+            const at = mapUnitPosition(input.unit, { line: Number(m[2]), column: Number(m[3]) });
+            problems.push({ filePath: input.filePath, componentId: at.componentId, pane: at.pane, line: at.line, column: at.column, endLine: at.endLine, endColumn: at.endColumn, severity: 'error', message: m[4], exact: at.exact });
+        } else if (library) {
+            // A file may hold several declarations: the last that starts at or before the error
+            const before = library.text.split('\n').slice(0, Number(m[2]) || 1).join('\n');
+            const heads = [...before.matchAll(/^\s*(?:TYPE|FUNCTION_BLOCK|FUNCTION|INTERFACE)\s+(?:(?:PUBLIC|INTERNAL|ABSTRACT|FINAL)\s+)*(\w+)/gim)];
+            const symbol = library.globalListName || (m[2] && heads.length > 0 ? heads[heads.length - 1][1] : '');
+            other.push(`in the declaration of ${symbol ? `the library symbol ${symbol}` : 'a library symbol'}: ${m[4]}`);
+        } else other.push(m[4]);
+    }
+    return { problems, other };
+}
+
+/**
+ * @typedef {Object} CppTrial Whether the project's C++ can be generated.
+ * @property {'skipped'|'done'|'failed'|'timeout'} status `skipped`: the check has errors.
+ * @property {string} message Why not, when it failed.
+ * @property {number} lines Of the generated `.cpp` and `.hpp`.
+ * @property {import('../compileCheck').CompileDiagnostic[]} problems Where it stopped.
+ * @property {string[]} other Errors in a library's declaration, or without a place.
+ * @property {import('../cppGenerate').LibraryCoverage[]} libraries Library code the C++ does not contain.
+ * @property {number} durationMs
+ */
+
+/**
+ * Generates the C++ of a checked project and throws it away.
+ * @param {CheckOutcome} outcome A finished check.
+ * @returns {Promise<CppTrial|null>} null when cancelled.
+ */
+async function tryGenerateCpp({ result, library, compilerRun }) {
+    /** @type {CppTrial} */
+    const trial = { status: 'skipped', message: '', lines: 0, problems: [], other: [], libraries: [], durationMs: 0 };
+    if (result.errors > 0 || !library) return trial;
+    const libraries = libraryCoverage({
+        declaredSymbols: library.declaredSymbols, compilerSubstitutes: library.compilerSubstitutes, undeclared: library.undeclaredUses(result.filteredLibrary)
+    });
+    const gen = await runGenerate({ ...compilerRun, stem: 'project' });
+    if (gen.status === 'cancelled') return null;
+    const lines = [gen.cppText, gen.hppText].reduce((n, t) => n + (t ? t.split('\n').length : 0), 0);
+    return { ...trial, status: gen.status, message: withoutTempFolder(gen.message), lines, libraries, durationMs: gen.durationMs, ...(gen.status === 'failed' ? placeGenerateErrors(gen.log, compilerRun) : {}) };
+}
+
 /**
  * @typedef {Object} CompileProjectResult The whole check of one project, for a caller with no UI.
  * @property {boolean} ok True when the check ran to its end (its problems may include errors).
@@ -223,11 +299,12 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
  * @property {string[]} [notes]
  * @property {string} [summary] One paragraph: the counts, then the notes.
  * @property {CompileDefines|null} [defines]
+ * @property {CppTrial} [cpp] With `generateCpp`.
  * @property {number} [durationMs]
  */
 
 /**
- * Setup check, check and summary in one call (no C++): what a caller without VS Code runs.
+ * Setup check, check, summary and, when asked, a trial of the C++ generation in one call: what a caller without VS Code runs.
  * @param {Object} o
  * @param {CompileProject} o.project
  * @param {string} o.projectName For the summary.
@@ -246,6 +323,8 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
  * @param {string} [o.definesWhere] Where the defines' notes go (default: the result's `defines`).
  * @param {string} [o.dumpHintText] The library-definitions hint in this caller's words (default
  *   {@link LIBRARY_DUMP_HINT}, which names the VS Code command).
+ * @param {boolean} [o.generateCpp] Also try the C++ generation after a check with no errors.
+ * @param {() => void} [o.onGenerate] Told when it starts.
  * @returns {Promise<CompileProjectResult>}
  */
 async function compileProject(o) {
@@ -263,10 +342,13 @@ async function compileProject(o) {
     const { result } = outcome;
     if (result.status !== 'done') return { ok: false, reason: result.status, message: result.message };
     const notes = checkNotes(outcome, { definesWhere: o.definesWhere || 'the result\'s defines', dumpHint: needsLibraryDumpHint(outcome.library), dumpHintText: o.dumpHintText });
+    if (o.generateCpp && result.errors === 0 && o.onGenerate) o.onGenerate();
+    const cpp = o.generateCpp ? await tryGenerateCpp(outcome) : undefined;
+    if (cpp === null) return { ok: false, reason: 'cancelled' };
     return {
         ok: true, errors: result.errors, warnings: result.warnings, problems: result.diagnostics.slice(), notes,
-        summary: [summarize(result, o.projectName), ...notes].join(' '), defines: outcome.defines, durationMs: result.durationMs
+        summary: [summarize(result, o.projectName), ...notes].join(' '), defines: outcome.defines, durationMs: result.durationMs, ...(cpp ? { cpp } : {})
     };
 }
 
-module.exports = { checkCompileSetup, runProjectCheck, checkNotes, needsLibraryDumpHint, compileProject, readInstalledLibraries, LIBRARY_DUMP_HINT };
+module.exports = { checkCompileSetup, runProjectCheck, checkNotes, needsLibraryDumpHint, compileProject, placeGenerateErrors, readInstalledLibraries, LIBRARY_DUMP_HINT };

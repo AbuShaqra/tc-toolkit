@@ -601,7 +601,7 @@ async function runGenerate(o) {
         if (run.outcome === 'timeout') return ended('timeout', `The C++ generation did not finish within ${Math.round(timeoutMs / 1000)} seconds and was stopped.`, log);
         if (run.outcome === 'spawn-error') return ended('failed', `The compiler could not be started: ${run.error}`, log);
         if (run.code !== 0) {
-            const firstError = (/^.*\berror\b.*$/im.exec(run.stderr || '') || [])[0] || String(run.stderr || '').trim().split(/\r?\n/).slice(-1)[0] || '';
+            const firstError = (/^\w*Error: .*$/m.exec(run.stderr || '') || /^.*\berror\b.*$/im.exec(run.stderr || '') || [])[0] || String(run.stderr || '').trim().split(/\r?\n/).slice(-1)[0] || '';
             return ended('failed', `The compiler could not generate C++ (exit code ${run.code === null ? 'none' : run.code})${firstError ? `: ${firstError.trim().slice(0, 300)}` : '.'}`, log);
         }
         let cppText;
@@ -614,7 +614,8 @@ async function runGenerate(o) {
         }
         return { status: 'done', message: '', cppText, hppText, log, durationMs: Date.now() - started };
     } finally {
-        if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { /* best effort */ } }
+        // A stopped compiler may hold its folder for a moment longer
+        if (dir) { try { await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } catch (e) { /* best effort */ } }
     }
 }
 

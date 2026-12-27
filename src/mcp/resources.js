@@ -42,7 +42,7 @@ const INSTRUCTIONS = [
     '- Remove a library reference from a project with remove_library_reference (its Include, title, placeholder or namespace): removes its PlaceholderReference or LibraryReference, a matching PlaceholderResolution override, and an ItemGroup left empty; reload the project in XAE afterwards.',
     '- Rename is not available here. A rename is never a find-and-replace: it reaches visualizations, task configs and other projects.',
     '- Run diagnostics after a change. Its findings are advisory: the compiler check decides.',
-    '- Run compile (the bundled compiler\'s language check; no C++, nothing built) before you say a change is done, and fix the errors it reports.',
+    '- Run compile (the bundled compiler\'s language check; nothing built) before you say a change is done, and fix the errors it reports. Its option generateCpp also says whether the project\'s C++ can be generated, for a user who needs that.',
     '- Build with XAE Shell (xae_build) only when the user asks for one: it is off unless the user turned on its setting, and it runs on Windows with TwinCAT XAE only. Never turn the setting on yourself. Where TC Toolkit or your client can ask, the user confirms each build: in a dialog in their VS Code window, otherwise in a "Build now" checkbox; if a build comes back not confirmed or declined, tell the user they can confirm it when asked, or turn off tcToolkit.mcp.confirmXaeBuild in their VS Code user settings; never change that one yourself either.',
     '- create_project makes a new solution with one PLC project from the bundled templates; install_agent_guide and install_build_script copy the project guide and the headless build script into the project. None of them overwrites a file.',
     '',
