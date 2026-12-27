@@ -17,6 +17,7 @@ const { runChild } = require('../compileCheck');
 const { projectDefineArgs, fileDefineArgs } = require('../compilerDefines');
 const { stubPackDirs } = require('./stubPacks');
 const { neededPacks } = require('./stubSelection');
+const { neededObjects } = require('./objectSelection');
 
 const TEST_FILE = /\.test\.st$/i;
 
@@ -111,7 +112,7 @@ async function exportProjectSources(project, tempDir) {
         const out = path.join(tempDir, `${sources.length + 1}.st`);
         await fs.promises.writeFile(out, unit.stText, 'utf8');
         sources.push(out);
-        inputs.push({ filePath, name: out, shown: path.join(tempDir, `${safe}.st`) });
+        inputs.push({ filePath, name: out, shown: path.join(tempDir, `${safe}.st`), unit });
         // `--global-list` names must be identifiers
         if (unit.rootType === 'GVL') globalLists.push({ file: out, name: /^[A-Za-z_]\w*$/.test(unit.rootName) ? unit.rootName : free(/^[0-9]/.test(plain) ? `_${plain}` : plain, listNames) });
     }
@@ -205,6 +206,27 @@ async function neededStubs(stubs, files) {
     const needed = new Set(neededPacks(stubs.files, stubs.referenced, texts));
     const kept = [...stubs.used.keys()].filter((i) => needed.has(stubs.used[i].toUpperCase()));
     return { dirs: kept.map((i) => stubs.dirs[i]), used: kept.map((i) => stubs.used[i]) };
+}
+
+/** The `--file-define <file>=NAME` arguments of these files. */
+function definesOf(/** @type {string[]} */ args, /** @type {string[]} */ files) {
+    const names = new Set(files.map((file) => path.basename(file)));
+    return args.filter((_, i) => names.has(args[i - (i % 2) + 1].split('=')[0]));
+}
+
+/**
+ * A report with the errors of these files alone; the whole report when none of them has one.
+ * @param {any} report
+ * @param {Set<string>} files
+ * @returns {{report: any, others: number}} `others`: the errors left out.
+ */
+function errorsOf(report, files) {
+    const all = report && Array.isArray(report.diagnostics) ? report.diagnostics.filter(Boolean) : [];
+    const isError = (/** @type {any} */ d) => d.severity !== 'warning';
+    // One without a file is of the whole run
+    const mine = all.filter((/** @type {any} */ d) => !d.file || files.has(d.file));
+    if (!mine.some(isError)) return { report, others: 0 };
+    return { report: { ...report, diagnostics: mine }, others: all.filter(isError).length - mine.filter(isError).length };
 }
 
 /** Warnings shown of one run: a project can have hundreds. */
@@ -303,7 +325,12 @@ async function runProjectTests(project, testFiles, options) {
         }
         const projectDefines = projectDefineArgs(project.plcprojPath);
         const objectDefines = fileDefineArgs(projectDefines.objects, inputs.map((i) => ({ ...i, name: path.basename(i.name) })), project.plcprojPath);
-        const compile = async (/** @type {string[]} */ libraryDirs) => withShownNames(await runCompiler(
+        // Only the objects the tests need: an error in another one does not stop them
+        const testTexts = await Promise.all(tests.map((file) => fs.promises.readFile(file, 'utf8').catch(() => '')));
+        const chosen = neededObjects(inputs.map((i) => i.unit), testTexts).map((i) => sources[i]);
+        const noObject = path.join(temp, '0.st');
+        await fs.promises.writeFile(noObject, '\n');
+        const compile = async (/** @type {string[]} */ objects, /** @type {string[]} */ libraryDirs) => withShownNames(await runCompiler(
             {
                 workDir: temp,
                 compilerPath: options.compilerPath,
@@ -313,10 +340,11 @@ async function runProjectTests(project, testFiles, options) {
                 // MinGW's COFF assembler stops at 32k sections when a test build includes many library stub packs;
                 // -mbig-obj raises the limit (GNU as on PE targets only).
                 cxxFlags: `-I "${path.join(options.extensionRoot, 'resources', 'compiler', 'include')}"${process.platform === 'win32' ? ' -Wa,-mbig-obj' : ''}`,
-                defineArgs: [...projectDefines.args, ...objectDefines.args],
+                defineArgs: [...projectDefines.args, ...definesOf(objectDefines.args, objects)],
                 gppPath: options.gppPath,
-                sources,
-                globalLists,
+                // The compiler wants a source, also for tests that need none of the project's objects
+                sources: objects.length ? objects : [noObject],
+                globalLists: globalLists.filter((g) => objects.includes(g.file)),
                 libraryDirs,
                 testFiles: tests
             },
@@ -324,15 +352,22 @@ async function runProjectTests(project, testFiles, options) {
             { signal: options.signal, timeoutMs: options.timeoutMs }
         ), names);
         // A folder of the user's own packs is one directory of all of them: passed as it is.
-        let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...sources, ...testFiles]);
-        let result = await compile(passed.dirs);
+        let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...chosen, ...tests]);
+        let result = await compile(chosen, passed.dirs);
         /** @type {string[]} */
         const repeated = [];
-        // The packs were chosen by name: what stopped the run may be one that was left out.
-        if (passed.dirs.length < stubs.dirs.length && stoppedBeforeTests(result) && !options.signal?.aborted) {
+        if (chosen.length < sources.length) repeated.push(`Compiled ${chosen.length} of the project's ${sources.length} objects: those the tests need.`);
+        // Both were chosen by name: what stopped the run may be something that was left out.
+        const [fewerObjects, fewerStubs] = [chosen.length < sources.length, passed.dirs.length < stubs.dirs.length];
+        if ((fewerObjects || fewerStubs) && stoppedBeforeTests(result) && !options.signal?.aborted) {
             passed = stubs;
-            repeated.push('The run did not compile with the library stubs the code names: it ran again with every library stub of the project.');
-            result = await compile(passed.dirs);
+            const every = [fewerObjects ? 'every object' : '', fewerStubs ? 'every library stub' : ''].filter(Boolean).join(' and ');
+            repeated.push(`The run did not compile with only what the tests and the code name: it ran again with ${every} of the project.`);
+            result = await compile(sources, passed.dirs);
+            const own = new Set([...inputs.filter((i) => chosen.includes(i.name)).map((i) => i.shown), ...testFiles, ...tests]);
+            const { report, others } = stoppedBeforeTests(result) ? errorsOf(result.report, own) : { report: result.report, others: 0 };
+            if (others) repeated.push(`${others} more error${others > 1 ? 's' : ''} in objects the tests do not need. Build Project shows them.`);
+            result = { ...result, report };
         }
         const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
         return { result, inputs: inputs.map(({ filePath, shown }) => ({ filePath, name: shown })), notes: [...stubs.notes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };

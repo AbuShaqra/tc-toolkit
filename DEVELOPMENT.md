@@ -212,6 +212,7 @@ node test/test_test_runner_real.js    # R18 end to end through the compiler and 
 node test/test_large_project_run.js # a test run of 1500 objects fits Windows' command line, and its report has the known names
 node test/test_test_runner_timeout.js # R18: a timeout kills the compiler's own children (skipped on Windows)
 node test/test_stub_packs.js  # R23: library stub packs (index cache, SHA-256, dependencies, off/folder) and a stub run end to end (needs g++ for that part)
+node test/test_object_selection.js # which objects a test run compiles, and the second run with all of them
 node test/test_stub_selection.js # which stub packs a test run compiles, and the second run with all of them (a stand-in compiler, no g++)
 node test/test_stub_download_status.js # the status-bar indicator while stub packs download (texts, show/hide, concurrent runs)
 node test/test_stub_library.js # R24: a pack's declarations from docs, or the .stlib manifest + source; folder/cache/off modes; docs-only fetch
@@ -1195,6 +1196,12 @@ src/
                         background LSP stub load; Test Explorer passes the same scope factory through
                         `runProjectTests` for the stub-resolution step alone, via src/stubDownloadStatus.js
                         (below).
+    objectSelection     Which of the project's objects a test run compiles, by name as in stubSelection: what the
+                        tests name and what that names in turn. An instance no one names matters when its
+                        start-up code touches a list or VAR_STAT the tests use: startCode follows FB_init,
+                        call_after_… methods and first values, and only what these call (an interface: every
+                        block that has it). A run that stops before the tests is repeated with every object;
+                        then the errors in the chosen ones and the tests are shown and the others counted.
     stubSelection       Which of those packs a test run compiles: the compiler writes every `.stlib` on `-L`
                         into the test's C++, used or not, and g++ takes over a minute for forty of them.
                         neededPacks takes a pack that declares a word of the sources or tests (comments,

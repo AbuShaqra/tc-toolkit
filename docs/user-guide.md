@@ -907,12 +907,17 @@ the project references, where there is one. See [Library stubs](#library-stubs).
 
 ### How a test run works
 
-TC Toolkit exports the project's objects to a temporary folder, compiles them with the bundled compiler, builds the
-generated C++ with g++ and runs it. The compiler's messages appear in the **TC Toolkit Tests** output. Look there when
+TC Toolkit exports the project's objects to a temporary folder, compiles those your tests need with the bundled
+compiler, builds the generated C++ with g++ and runs it. The compiler's messages appear in the **TC Toolkit Tests** output. Look there when
 a run fails before any test starts. VS Code's **Test Results** panel shows a line per test and a summary.
 
+**Only the objects the tests need are compiled:** those the tests name, what these use in turn, and any program or
+variable list whose start-up code (`FB_init` and what it calls) works on the same variables. An error in another object
+does not stop the tests; Build Project still shows it. When a run does not compile this way, it is repeated once with
+every object and every library stub, and shows the errors of the objects your tests need first.
+
 - `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default. A run that is repeated
-  with every library stub has the limit again.
+  has the limit again.
 - `tcToolkit.tests.enabled`: turn it off to hide the tests without touching the files.
 
 ## Compare TwinCAT XML as ST

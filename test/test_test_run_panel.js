@@ -121,7 +121,7 @@ registerTestCommands(context, { getProjectMap: () => projectMap });
     assert(recorded.filter((r) => /^PASSED {2}/.test(r.text) && r.item).length === 18,
         'one PASSED line per test, attached to its test item');
     assert(/^18 passed, 0 failed, 0 skipped\r\n$/m.test(text), 'the run closes with its summary');
-    assert(/Pragma ignored/.test(text), "the compiler's warnings reach the run, not only the output channel");
+    assert(/Compiled \d+ of the project's \d+ objects/.test(text), 'what the run says about itself reaches the panel, not only the output channel');
     if (errors > 0) {
         console.error(`\n${errors} test-run panel assertion(s) failed.`);
         process.exit(1);
