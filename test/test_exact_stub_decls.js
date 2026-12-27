@@ -10,7 +10,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { applyPackDeclarations, gatherLibraryKnowledge } = require('../src/libraryDecls');
+const cc = require('../src/compileCheck');
+const { applyPackDeclarations, gatherLibraryKnowledge, prepareLibraryCheck, EMPTY_KNOWLEDGE } = require('../src/libraryDecls');
 const { packRecords } = require('../src/core/stubPackDecls');
 const { versionsInUse } = require('../src/core/stubPacks');
 
@@ -41,12 +42,14 @@ function merge() {
         io: [row('a', 'INT', { scope: 'VAR_INPUT', optional: true }), row('old', 'INT', { scope: 'VAR_INPUT' }), row('q', 'BOOL', { scope: 'VAR_OUTPUT' })],
         methods: [{ name: 'M', returnType: 'BOOL', params: [] }, { name: 'Own', returnType: 'INT', params: [] }], properties: [] };
     const fb = after(block, FB);
-    assert(shown(fb.io) === 'a:LREAL=2 old:INT q:BOOL c:INT', `a block's parameters take the pack's types; the ones it lacks stay, in their order (${shown(fb.io)})`);
-    assert(fb.io[0].optional === true && fb.ioComplete === true && fb.origin === 'sig', 'what the dump knows of them stays: a complete list, an input that may be left out');
+    assert(shown(fb.io) === 'a:LREAL=2 c:INT q:BOOL', `a pack with a parameter the dump lacks is newer: its list counts (${shown(fb.io)})`);
+    assert(fb.io[0].optional === true && fb.ioComplete === false && fb.origin === 'pack', 'an input the dump knows may be left out stays so; a list without one the dump has is in doubt');
+    const same = after(block, 'FUNCTION_BLOCK FB_T\nVAR_INPUT\n    old : LREAL;\nEND_VAR\nVAR_OUTPUT\n    q : BOOL;\nEND_VAR\nEND_FUNCTION_BLOCK\n');
+    assert(shown(same.io) === 'a:INT old:LREAL q:BOOL' && same.ioComplete === true, `one with nothing new gives the types; what it lacks stays, in its place (${shown(same.io)})`);
     assert(fb.extendsType === 'FB_Base' && fb.actions.join() === 'Go', `the base comes from the pack, the actions stay (${fb.extendsType}; ${fb.actions})`);
     const m = Object.fromEntries(fb.methods.map((x) => [x.name, x]));
     assert(m.M.returnType === 'LREAL' && shown(m.M.params) === 'x:INT' && m.Own.returnType === 'INT' && m.Hidden.visibility === 'PRIVATE', `so do methods, with their access (${JSON.stringify(fb.methods)})`);
-    assert(m.M.fromPack === true, 'a method of the pack is marked: it may lack a parameter');
+    assert(m.M.fromPack === true && !m.Own.fromPack, 'a method whose parameters are the pack\'s is marked: it may lack one');
     assert(fb.callables.length === 1 && shown(fb.callables[0].io) === shown(fb.io), `the block a call means has the same parameters (${shown(fb.callables[0].io)})`);
 
     const loose = after(block, FB, { exact: false });
@@ -55,12 +58,15 @@ function merge() {
     assert(shown(after({ ...block, origin: 'archive' }, FB).io) === shown(block.io), 'an installed .library archive goes before the pack');
 
     const struct = after({ kind: 'struct', name: 'ST_T', members: [row('a', 'INT'), row('z', 'INT')] }, 'TYPE ST_T :\nSTRUCT\n    a : DINT;\n    b : REAL;\nEND_STRUCT\nEND_TYPE\n');
-    assert(shown(struct.members) === 'a:DINT z:INT b:REAL', `a structure takes the pack's fields (${shown(struct.members)})`);
+    assert(shown(struct.members) === 'a:DINT b:REAL z:INT', `a structure takes the pack's fields (${shown(struct.members)})`);
     const empty = after({ kind: 'struct', name: 'ST_T', members: [row('a', 'INT')] }, 'TYPE ST_T :\nSTRUCT\nEND_STRUCT\nEND_TYPE\n');
     assert(shown(empty.members) === 'a:INT', 'a pack that knows no fields says nothing');
     const enumeration = after({ kind: 'enum', name: 'E_T', origin: 'sig', baseType: '', values: [{ name: 'eA', value: '' }, { name: 'eZ', value: '' }] }, 'TYPE E_T :\n(eA := 4, eB := 5) UINT;\nEND_TYPE\n');
-    assert(shown(enumeration.values) === 'eA:=4 eZ: eB:=5' && enumeration.baseType === 'UINT', `an enumeration takes the pack's values and base (${shown(enumeration.values)}; ${enumeration.baseType})`);
-    assert(after({ kind: 'alias', name: 'T_T', baseType: 'STRING(10)' }, 'TYPE T_T : STRING(23);\nEND_TYPE\n').baseType === 'STRING(23)', 'an alias takes the pack\'s type');
+    assert(shown(enumeration.values) === 'eA:=4 eB:=5 eZ:' && enumeration.baseType === 'UINT', `an enumeration takes the pack's values and base (${shown(enumeration.values)}; ${enumeration.baseType})`);
+    assert(after({ kind: 'alias', name: 'T_T', baseType: 'DWORD' }, 'TYPE T_T : STRING(23);\nEND_TYPE\n').baseType === 'STRING(23)', 'an alias takes the pack\'s type');
+    const typed = (was, now) => after({ kind: 'alias', name: 'T_T', baseType: was }, `TYPE T_T : ${now};\nEND_TYPE\n`).baseType;
+    assert(typed('STRING(10)', 'STRING(23)') === 'STRING(10)' && typed('STRING', 'STRING(23)') === 'STRING(23)' && typed('ARRAY[1..5] OF SynA.T_X', 'ARRAY[1..9] OF T_X') === 'ARRAY[1..5] OF SynA.T_X' && typed('ARRAY[1..5] OF INT', 'ARRAY[1..5, 1..2] OF INT') === 'ARRAY[1..5, 1..2] OF INT',
+        'a size stays as the project has it, where nothing else differs');
     const fn = after({ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'INT', io: [row('a', 'INT', { scope: 'VAR_INPUT' })] }, 'FUNCTION F_T : LREAL\nVAR_INPUT\n    a : LREAL;\nEND_VAR\nEND_FUNCTION\n');
     assert(fn.returnType === 'LREAL' && shown(fn.io) === 'a:LREAL', `a function takes the pack's (${fn.returnType} ${shown(fn.io)})`);
     assert(after({ kind: 'struct', name: 'X_T', members: [row('a', 'INT')] }, 'TYPE X_T : INT;\nEND_TYPE\n').kind === 'struct', 'a type of another kind stays what it is');
@@ -107,11 +113,63 @@ function gathered() {
     }
 }
 
-merge();
-versions();
-gathered();
-if (errors > 0) {
-    console.error(`\n${errors} failure(s)`);
-    process.exit(1);
+/** Correct code against a pack that writes less than the library has: through the bundled compiler. */
+async function compiled() {
+    const setup = await cc.checkSetup({ compilerPath: process.env.TWINCAT_COMPILER_BUNDLE || '', nodePath: process.env.TWINCAT_COMPILER_NODE || '' });
+    if (!setup.ok) {
+        console.log(`[SKIP] with the real compiler: ${setup.problems.map((p) => p.message).join(' ')}`);
+        return;
+    }
+    const dialectFile = path.join(__dirname, '..', 'resources', 'dialects', 'twincat3.json');
+    /** The errors of a program with these variables and this body. */
+    const check = async (known, pack, vars, body, exact = true) => {
+        const decls = new Map(known.map((d) => [d.name.toLowerCase(), { topLevel: true, library: 'SynA', namespace: 'SynA', origin: 'tmc', methods: [], properties: [], actions: [], extendsType: '', ...JSON.parse(JSON.stringify(d)) }]));
+        const names = new Set([...decls.values()].flatMap((d) => [d.name, ...[d.io, d.members, d.values, d.methods].flatMap((l) => (l || []).map((x) => x.name))]).map((n) => n.toLowerCase()));
+        const callables = new Map();
+        applyPackDeclarations([{ library: 'SynA', namespace: 'SynA', referenced: true, exact, records: packRecords(pack, 'SynA_Globals') }], /** @type {any} */ (decls), names, callables);
+        for (const d of decls.values()) for (const n of [d.name, ...[d.io, d.members, d.values, d.methods].flatMap((l) => (l || []).map((x) => x.name))]) names.add(n.toLowerCase());
+        const st = `PROGRAM Main\nVAR ${vars} END_VAR\n${body}\nEND_PROGRAM\n`;
+        const lines = st.split('\n');
+        const inputs = [{ name: 'u0.st', filePath: 'u0.st', unit: { stText: st, lines, origins: lines.map((_, n) => ({ componentId: 'x', pane: 'impl', line: n + 1 })) } }];
+        const lib = prepareLibraryCheck({ projectDir: os.tmpdir(), inputs: /** @type {any} */ (inputs), compilerPath: setup.compilerPath, knowledge: /** @type {any} */ ({ ...EMPTY_KNOWLEDGE, namespaces: new Set(['syna']), decls, knownNames: names, callables, stats: { ms: 0 } }) });
+        const r = await cc.runCheck(/** @type {any} */ ({ nodeCommand: setup.nodeCommand, nodeEnv: setup.nodeEnv, compilerPath: setup.compilerPath, dialectFile, inputs: lib.inputs, extraFiles: lib.extraFiles, libraryFilter: lib.filter, libraryReclassify: lib.reclassify }));
+        return r.status === 'done' ? [...r.diagnostics, ...r.general, ...r.libraryMessages].filter((d) => d.severity === 'error').map((d) => d.message) : [`status ${r.status} ${r.message}`];
+    };
+    const cases = /** @type {Array<[string, any[], string, string, string]>} */ ([
+        ['an array sized by a library parameter keeps the size the project gives it', [{ kind: 'struct', name: 'ST_T', members: [row('a', 'ARRAY[1..200] OF INT')] }],
+            'TYPE ST_T :\nSTRUCT\n    a : ARRAY[1..100] OF INT;\nEND_STRUCT\nEND_TYPE\n', 's : ST_T; b : ARRAY[1..200] OF INT;', 's.a[150] := 1; b := s.a;'],
+        ['a method keeps the parameter the pack left out', [{ kind: 'fb', name: 'FB_T', io: [], methods: [{ name: 'Send', returnType: 'BOOL', params: [row('a', 'INT', { scope: 'VAR_INPUT' }), row('h', 'STRING', { scope: 'VAR_INPUT' }), row('b', 'INT', { scope: 'VAR_INPUT' })] }] }],
+            'FUNCTION_BLOCK FB_T\nMETHOD Send : BOOL\nVAR_INPUT\n    a : INT;\n    b : INT;\nEND_VAR\nEND_METHOD\nEND_FUNCTION_BLOCK\n', 'f : FB_T; s : STRING;', 'f.Send(1, s, 3);'],
+        ['so does FB_init', [{ kind: 'fb', name: 'FB_T', origin: 'sig', ioComplete: true, io: [], methods: [{ name: 'FB_init', returnType: 'BOOL', params: [row('nSize', 'INT', { scope: 'VAR_INPUT' }), row('itf', 'INT', { scope: 'VAR_INPUT' })] }] }],
+            'FUNCTION_BLOCK FB_T\nMETHOD FB_init : BOOL\nVAR_INPUT\n    nSize : INT;\nEND_VAR\nEND_METHOD\nEND_FUNCTION_BLOCK\n', 'f : FB_T(nSize := 3, itf := 4);', 'f();'],
+        ['a variable only the pack has does not make a value ambiguous', [{ kind: 'gvl', name: 'GVL_S', origin: 'sig', members: [row('cA', 'INT', { value: '1', constant: true })] }, { kind: 'enum', name: 'E_U', baseType: 'INT', values: [{ name: 'Busy', value: '1' }] }],
+            '(* Global list: GVL_S *)\nVAR_GLOBAL\n    Busy : BOOL;\nEND_VAR\n(* Global list: GVL_S *)\nVAR_GLOBAL CONSTANT\n    cA : INT := 1;\nEND_VAR\n', 'u : E_U; n : INT;', 'u := Busy; n := cA;'],
+        ['nor does a value only the pack has', [{ kind: 'enum', name: 'E_T', baseType: 'INT', values: [{ name: 'eA', value: '1' }] }, { kind: 'enum', name: 'E_U', library: 'SynB', namespace: 'SynB', baseType: 'INT', values: [{ name: 'eNew', value: '3' }] }],
+            'TYPE E_T :\n(eA := 1, eNew := 2) INT;\nEND_TYPE\n', 't : E_T; u : E_U;', 't := eA; u := eNew;'],
+        ['an input the dump does not call required is not', [{ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'BOOL', io: [row('a', 'INT', { scope: 'VAR_INPUT' }), row('p', 'INT', { scope: 'VAR_INPUT' })] }],
+            'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : INT;\n    p : INT;\nEND_VAR\nEND_FUNCTION\n', 'b : BOOL;', 'b := F_T(a := 1);'],
+        ['a dump of an older build gives way to the pack\'s list and order', [{ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'BOOL', io: [row('a', 'INT', { scope: 'VAR_INPUT' }), row('c', 'STRING', { scope: 'VAR_INPUT' })] }],
+            'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : INT;\n    b : INT;\n    c : STRING;\nEND_VAR\nEND_FUNCTION\n', 'b : BOOL;', "b := F_T(1, 2, 'x');"]
+    ]);
+    const got = await Promise.all(cases.map(([, known, pack, vars, body]) => check(known, pack, vars, body)));
+    cases.forEach(([what], i) => assert(got[i].length === 0, `COMPILED: ${what} (${got[i].join(' | ')})`));
+    const sub = await check([{ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'BOOL', io: [row('a', 'INT (0..9)', { scope: 'VAR_INPUT' })] }], 'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : INT;\nEND_VAR\nEND_FUNCTION\n', 'b : BOOL;', 'b := F_T(12);');
+    assert(sub.some((m) => /outside the subrange/.test(m)), `COMPILED: a subrange the pack does not write is still checked (${sub.join(' | ')})`);
+    const wrong = await check([{ kind: 'struct', name: 'ST_T', members: [row('a', 'INT')] }], 'TYPE ST_T :\nSTRUCT\n    a : INT;\n    s : STRING;\nEND_STRUCT\nEND_TYPE\n', 't : ST_T; n : INT;', 'n := t.s;');
+    assert(wrong.length === 1 && /STRING/.test(wrong[0]), `COMPILED: a wrong use of a field only the pack has is reported (${wrong.join(' | ')})`);
 }
-console.log('\nAll exact stub declaration checks passed.');
+
+(async () => {
+    merge();
+    versions();
+    gathered();
+    await compiled();
+    if (errors > 0) {
+        console.error(`\n${errors} failure(s)`);
+        process.exit(1);
+    }
+    console.log('\nAll exact stub declaration checks passed.');
+})().catch((e) => {
+    console.error(e);
+    process.exit(1);
+});

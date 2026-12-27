@@ -490,7 +490,7 @@ Do not use it on a real controller, and check the library vendor's terms before 
 - Set `tcToolkit.tests.libraryStubsFolder` to a folder of your own `.stlib` files to use those instead.
 - Set `tcToolkit.tests.libraryStubs` to `off` to use no packs in test runs, in PLC Libraries, in completion
   and in the live checks. The agent's library tools then use only what is already cached. **Build Project still
-  uses packs that were already downloaded**, for what no other source describes.
+  uses packs that were already downloaded**.
 
 ### Limits of the stubs
 

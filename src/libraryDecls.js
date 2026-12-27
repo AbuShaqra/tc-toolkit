@@ -1100,34 +1100,87 @@ function withOwnListNames(knowledge, userNames) {
 }
 
 /**
+ * The type to use of two that another source and a pack of the same version give. A pack writes the library parameters in
+ * an array's bounds and a string's length as their default numbers, and no subrange: where only that differs the other
+ * source's stays, which has them as the project sets them.
+ * @param {string|undefined} other
+ * @param {string|undefined} pack
+ */
+function exactType(other, pack) {
+    if (!pack || !other) return pack || other || '';
+    const shape = (/** @type {string} */ type) => {
+        let text = type.toLowerCase().replace(/\[[^\]]*\]/g, bounds => `[${bounds.replace(/[^,]/g, '')}]`);
+        for (let before = ''; before !== text;) { before = text; text = text.replace(/\([^()]*\)/g, ''); }
+        return text.replace(/\b(w?string)\s*\[\]/g, '$1').replace(/\b\w+\s*\.\s*(?=[a-z_])/g, '').replace(/\s+/g, '');
+    };
+    return shape(other) === shape(pack) && (other.includes('(') || !pack.includes('(')) ? other : pack;
+}
+
+/**
+ * The parameters of a block, a function or a method of which a pack of the same version has a list too. A pack may leave
+ * one out, so the other source's list and order stay when the pack has nothing it lacks. When it has, the other source is
+ * of an older build and the pack's list counts.
+ * @param {RawMember[]|undefined} other
+ * @param {RawMember[]|undefined} pack
+ * @returns {{rows: RawMember[], fromPack: boolean, dropped: boolean}} `fromPack`: the list is the pack's; `dropped`: without
+ *   one that the other source has.
+ */
+function exactParams(other, pack) {
+    const by = (/** @type {RawMember[]|undefined} */ rows) => new Map((rows || []).map(r => [r.name.toLowerCase(), r]));
+    const [before, now] = [by(other), by(pack)];
+    const made = (/** @type {RawMember|undefined} */ old, /** @type {RawMember|undefined} */ row) => {
+        if (!old || !row) return /** @type {RawMember} */ (old || row);
+        // Only a default that the pack writes says something of whether a call may leave the input out
+        const { optional, ...rest } = { ...old, ...row, type: exactType(old.type, row.type), value: row.value || old.value || '' };
+        const known = old.optional !== undefined ? old.optional : (row.optional === true ? true : undefined);
+        return known === undefined ? rest : { ...rest, optional: known };
+    };
+    const newer = [...now.keys()].some(name => !before.has(name));
+    return { rows: newer ? (pack || []).map(r => made(before.get(r.name.toLowerCase()), r)) : (other || []).map(r => made(r, now.get(r.name.toLowerCase()))),
+        fromPack: newer, dropped: newer && [...before.keys()].some(name => !now.has(name)) };
+}
+
+/**
  * Puts what a pack of the very version the project uses says of a symbol in place of what the `.tmc` or the dump says:
  * the `.tmc` may be of an older build, and the dump writes no fields, methods, properties or base types. A pack may lack
- * a member, so one that only they have stays, and so does what they know of a parameter (a complete list, a default).
+ * something, so what only they have stays (exactType, exactParams), and what only the pack has is marked `fromPack`.
  * @param {RawDecl} had Changed. Of the pack's own library, and of its kind.
  * @param {RawDecl} d The pack's.
  */
 function takeExact(had, d) {
-    /** The other source's rows, each as the pack has it, and then the pack's further ones. */
-    const joined = (/** @type {any[]|undefined} */ old, /** @type {any[]|undefined} */ rows, /** @type {(row: any, before?: any) => any} */ made) => {
-        const own = new Map((rows || []).map(r => [r.name.toLowerCase(), r]));
-        const names = new Set((old || []).map(r => r.name.toLowerCase()));
-        return [...(old || []).map(r => { const from = own.get(r.name.toLowerCase()); return from ? made(from, r) : r; }),
-            ...(rows || []).filter(r => !names.has(r.name.toLowerCase())).map(r => made(r))];
+    /** The pack's rows, each with what the other source knows of it, and then those only the other source has. */
+    const joined = (/** @type {any[]|undefined} */ old, /** @type {any[]|undefined} */ rows, /** @type {(row: any, before: any) => any} */ made) => {
+        const before = new Map((old || []).map(r => [r.name.toLowerCase(), r]));
+        const names = new Set((rows || []).map(r => r.name.toLowerCase()));
+        return [...(rows || []).map(r => { const o = before.get(r.name.toLowerCase()); return o ? made(r, o) : { ...r, fromPack: true }; }),
+            ...(old || []).filter(r => !names.has(r.name.toLowerCase()))];
     };
-    if (d.kind === 'fb' || d.kind === 'function') had.io = joined(had.io, d.io, (p, old) => ({ ...old, ...p, value: p.value || (old && old.value) || '', ...(old && old.optional !== undefined ? { optional: old.optional } : {}) }));
-    if (d.kind === 'function' && d.returnType) had.returnType = d.returnType;
+    if (d.kind === 'fb' || d.kind === 'function') {
+        const { rows, fromPack, dropped } = exactParams(had.io, d.io);
+        had.io = rows;
+        if (fromPack && had.kind === 'fb') had.ioComplete = false;
+        // One that is gone may be one the pack left out: the declaration is the pack's now, with the doubt that brings
+        if (dropped) had.origin = 'pack';
+    }
+    if (d.kind === 'function') had.returnType = exactType(had.returnType, d.returnType);
     if (d.kind === 'fb' || d.kind === 'interface') {
-        had.methods = joined(had.methods, d.methods, m => ({ ...m, fromPack: true }));
-        had.properties = joined(had.properties, d.properties, p => ({ ...p, fromPack: true }));
+        had.methods = joined(had.methods, d.methods, (m, old) => {
+            const { rows, fromPack } = exactParams(old.params, m.params);
+            return { ...old, ...m, returnType: exactType(old.returnType, m.returnType), params: rows, ...(fromPack || old.fromPack ? { fromPack: true } : {}) };
+        });
+        had.properties = joined(had.properties, d.properties, (p, old) => ({ ...old, ...p, type: exactType(old.type, p.type), get: !!(p.get || old.get), set: !!(p.set || old.set) }));
         had.implementsTypes = [...new Map([...(had.implementsTypes || []), ...(d.implementsTypes || [])].map(n => [n.toLowerCase(), n])).values()];
         Object.assign(had, { packed: true }, d.abstract ? { abstract: true } : {}, d.final ? { final: true } : {});
     }
-    if (d.kind === 'struct') Object.assign(had, { members: joined(had.members, d.members, m => m) }, d.union ? { union: true } : {});
-    if (d.kind === 'enum') Object.assign(had, { values: joined(had.values, d.values, (v, old) => ({ ...v, value: v.value || (old && old.value) || '' })) }, d.qualifiedOnly ? { qualifiedOnly: true } : {});
-    if ((d.kind === 'enum' || d.kind === 'alias') && d.baseType) had.baseType = d.baseType;
+    if (d.kind === 'struct') Object.assign(had, { members: joined(had.members, d.members, (m, old) => ({ ...m, type: exactType(old.type, m.type) })) }, d.union ? { union: true } : {});
+    if (d.kind === 'enum') Object.assign(had, { values: joined(had.values, d.values, (v, old) => ({ ...v, value: v.value || old.value || '' })) }, d.qualifiedOnly ? { qualifiedOnly: true } : {});
+    if (d.kind === 'enum' || d.kind === 'alias') had.baseType = exactType(had.baseType, d.baseType);
     if (d.extendsType) had.extendsType = d.extendsType;
     // The .tmc has a constant's effective value: as the project sets a library parameter
-    if (d.kind === 'gvl') had.members = joined(had.members, d.members, (m, old) => ({ ...m, value: (had.origin === 'tmc' && old && old.value) || m.value || (old && old.value) || '' }));
+    if (d.kind === 'gvl') {
+        had.members = joined(had.members, d.members, (m, old) => ({ ...m, type: exactType(old.type, m.type), constant: !!(m.constant || old.constant),
+            value: (had.origin === 'tmc' && old.value) || m.value || old.value || '', ...(old.fromPack || (m.constant && !old.constant) ? { fromPack: true } : {}) }));
+    }
 }
 
 /**
