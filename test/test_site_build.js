@@ -242,12 +242,14 @@ try {
     none([...landing.matchAll(/: (?:MC_Power|AXIS_REF);/g)].map(m => m[0]).slice(1), 'the landing page\'s code names the library of each block it uses (the pack\'s own declaration aside)');
     // The script puts these classes on the header and the docs: a rule for a bare one would restyle them
     none([...read('site/assets/site.css').matchAll(/(?<=[{},]\s*)\.open(?![\w-])[^{}]*/g)].map(m => m[0]), 'no style is given to .open alone');
+    const css = read('site/assets/site.css');
+    none([...css.matchAll(/([^{}]*)\{[^{}]*--bg:/g)].map(m => m[1].trim()).filter(s => s !== ':root'), 'no part of the page keeps its own colours: all of it follows the visitor\'s theme');
+    none([...css.matchAll(/\.cmd[^{}]*\{[^{}]*nowrap[^{}]*\}/g)].map(m => m[0]), 'the install command can always wrap (it was cut on phones of 360 px)');
     none(tools.filter(t => !server.includes(`name: '${t}'`)), 'the agent session on the landing page names real tools of the MCP server');
     assert(landing.indexOf('id="features"') < landing.indexOf('id="stubs"') && landing.indexOf('id="stubs"') < landing.indexOf('id="ai"') && !/agent/i.test((/<div class="hero"[\s\S]*?(?=<section)/.exec(landing) || ['agent'])[0]), 'the landing page opens with the editor; agents come after the features and the stubs');
     assert(landing.replace(/<\/?span>/g, '').includes('<code>code --install-extension a-abushaqra.twincat-plc-toolkit</code>'), 'the landing page has the install command');
 
     // ── Nothing comes from another host: no visitor's address goes to a font or script service ─────
-    const css = read('site/assets/site.css');
     none([...css.matchAll(/url\(["']?([^"')]+)/g)].map(m => m[1]).filter(u => !files.includes('assets/' + u)), 'every file site.css asks for is on the site');
     none([...html].flatMap(([f, h]) => [...h.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\s(?:src|href|poster)="(https?:[^"]*)"/g)].filter(m => !/rel="canonical"/.test(m[0])).map(m => `${f}: ${m[1]}`)), 'no page loads anything from another host');
     none(files.filter(f => f.endsWith('.woff2') && !files.includes(f.replace('.woff2', '-OFL.txt'))), 'every font has its licence beside it');
