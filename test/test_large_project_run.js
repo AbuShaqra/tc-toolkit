@@ -80,6 +80,10 @@ console.log(JSON.stringify({ version: 2, files: tests.map((t) => ({ path: t, tes
         const out = fs.mkdtempSync(path.join(dir, 'out-'));
         const exported = await exportProjectSources({ dir, objectFiles: twins }, out);
         assert(new Set(exported.globalLists.map((g) => g.name)).size === 2 && new Set(exported.inputs.map((i) => i.shown)).size === 2, `they stay two lists and two files (${exported.globalLists.map((g) => g.name)})`);
+        // Two lists of one name are an error the compiler explains: they keep it
+        const real = new Map(['GVL_\u00e4', 'GVL__', 'gvl__'].map((name, i) => { const file = path.join(dir, `real${i}.TcGVL`); fs.writeFileSync(file, object(name, true)); return [file, file]; }));
+        const lists2 = (await exportProjectSources({ dir, objectFiles: real }, fs.mkdtempSync(path.join(dir, 'out-')))).globalLists.map((g) => g.name).join();
+        assert(lists2 === 'GVL___2,GVL__,gvl__', `a list keeps its name when nothing in it had to change (${lists2})`);
         assert(/FB_AnObjectWithARatherLongName_1\.st:3:1: error/.test(result.stderr), `so does what g++ says (${result.stderr.trim()})`);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });

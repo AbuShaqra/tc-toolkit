@@ -95,19 +95,25 @@ async function exportProjectSources(project, tempDir) {
     const globalLists = [];
     /** The exported unit → the project object it came from, for per-object defines. */
     const inputs = [];
-    /** The names in use, so that two objects never share one. */
+    /** The names in use, so that no two files are shown under one. */
     const taken = new Set();
+    /** The lists' names. Two that are really the same stay so: the compiler explains that error. */
+    const listNames = new Set(entries.filter(({ unit }) => unit.rootType === 'GVL').map(({ unit }) => String(unit.rootName).toUpperCase()));
+    const free = (/** @type {string} */ name, /** @type {Set<string>} */ used) => {
+        let out = name;
+        for (let n = 2; used.has(out.toUpperCase()); n++) out = `${name}_${n}`;
+        used.add(out.toUpperCase());
+        return out;
+    };
     for (const { filePath, unit } of entries) {
         const plain = String(unit.rootName).replace(/[^A-Za-z0-9_]/g, '_');
-        let safe = plain;
-        for (let n = 2; taken.has(safe.toUpperCase()); n++) safe = `${plain}_${n}`;
-        taken.add(safe.toUpperCase());
+        const safe = free(plain, taken);
         const out = path.join(tempDir, `${sources.length + 1}.st`);
         await fs.promises.writeFile(out, unit.stText, 'utf8');
         sources.push(out);
         inputs.push({ filePath, name: out, shown: path.join(tempDir, `${safe}.st`) });
         // `--global-list` names must be identifiers
-        if (unit.rootType === 'GVL') globalLists.push({ file: out, name: /^[0-9]/.test(safe) ? `_${safe}` : safe });
+        if (unit.rootType === 'GVL') globalLists.push({ file: out, name: /^[A-Za-z_]\w*$/.test(unit.rootName) ? unit.rootName : free(/^[0-9]/.test(plain) ? `_${plain}` : plain, listNames) });
     }
     return { sources, globalLists, inputs };
 }
