@@ -60,13 +60,13 @@ async function runs() {
         const testFile = (name, text) => { const f = path.join(temp, name); fs.writeFileSync(f, text); return f; };
         const good = testFile('Good.test.st', "TEST 'good'\n    VAR g : FB_Good; END_VAR\n    g();\n    ASSERT_EQ(g.n, 1);\nEND_TEST\n");
         const log = path.join(temp, 'runs.json');
-        const standIn = async (answers, test = good) => {
+        const standIn = async (answers, timeoutMs = 30000) => {
             fs.writeFileSync(log, '[]');
             const compiler = path.join(temp, 'compiler.js');
             fs.writeFileSync(compiler, `const fs = require('fs'); const a = process.argv.slice(2); const runs = JSON.parse(fs.readFileSync(${JSON.stringify(log)}));
 const own = a.filter((x, i) => /^\\d+\\.st$/.test(x) && !/^--/.test(a[i - 1])); runs.push({ own, defines: a.filter((x, i) => a[i - 1] === '--file-define') }); fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(runs));
-const x = ${JSON.stringify(answers)}[runs.length - 1]; console.log(JSON.stringify({ version: 2, files: x ? [] : [{ path: 't1.st', tests: [{ name: 'good', status: 'passed' }] }], diagnostics: (x || []).map(([file, message]) => ({ file, line: 1, severity: 'error', message })) })); process.exitCode = x ? 2 : 0;`);
-            const got = await runProjectTests(project, [test], { extensionRoot: ROOT, compilerPath: compiler, timeoutMs: 30000 });
+const x = ${JSON.stringify(answers)}[runs.length - 1]; if (x === 'hang') { setTimeout(() => {}, 60000); return; } if (x === 'g++') { console.error('g++ failed'); process.exitCode = 1; return; } console.log(JSON.stringify({ version: 2, files: x ? [] : [{ path: 't1.st', tests: [{ name: 'good', status: 'passed' }] }], diagnostics: (x || []).map(([file, message]) => ({ file, line: 1, severity: 'error', message })) })); process.exitCode = x ? 2 : 0;`);
+            const got = await runProjectTests(project, [good], { extensionRoot: ROOT, compilerPath: compiler, timeoutMs });
             return { ...got, runs: JSON.parse(fs.readFileSync(log, 'utf8')) };
         };
         const own = (r) => r.runs.map((run) => run.own.length).join();
@@ -80,6 +80,15 @@ const x = ${JSON.stringify(answers)}[runs.length - 1]; console.log(JSON.stringif
         assert(both.notes.some((n) => /1 more error/.test(n)), `and the notes count the others (${both.notes})`);
         const other = await standIn([[['2.st', 'elsewhere']], [['1.st', 'an object was missed']]]);
         assert(other.result.report.diagnostics.map((d) => d.message).join() === 'elsewhere', 'the project\'s own errors, when none is in what the tests need');
+
+        assert(other.notes.some((n) => /did not compile either: an object was missed/.test(n)), `and the notes say why the smaller run did not help (${other.notes})`);
+        const hung = await standIn([[['2.st', 'elsewhere']], 'hang'], 3000);
+        assert(own(hung) === '3,1' && hung.result.outcome === 'exit' && hung.result.report.diagnostics[0].message === 'elsewhere', `a smaller run that times out does not replace the errors (${hung.result.outcome})`);
+        assert(hung.notes.some((n) => /timed out/.test(n)) && !hung.notes.some((n) => /tests ran with/.test(n)), `and the notes say that it did (${hung.notes})`);
+        const gpp = await standIn(['g++']);
+        assert(own(gpp) === '3' && /g\+\+ failed/.test(gpp.result.stderr), `a failure without an error in an object is not repeated (${own(gpp)})`);
+        const inTest = await standIn([[['t1.st', 'in the test']]]);
+        assert(own(inTest) === '3', 'nor is one with errors in the tests alone');
 
         const setup = await checkCompileSetup({ compilerPath: '', nodePath: '' }, { extensionRoot: ROOT });
         if (!setup.ok) return console.log('[SKIP] with the bundled compiler: no Node.js for it');

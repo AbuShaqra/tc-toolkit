@@ -229,6 +229,15 @@ function errorsOf(report, files) {
     return { report: { ...report, diagnostics: mine }, others: all.filter(isError).length - mine.filter(isError).length };
 }
 
+/** Why a run did not get to its tests, to follow "A second run …". */
+function whyStopped(/** @type {any} */ run) {
+    if (run.outcome === 'timeout') return 'timed out.';
+    if (run.outcome === 'cancelled') return 'was cancelled.';
+    const first = (run.report?.diagnostics || []).find((/** @type {any} */ d) => d && d.severity !== 'warning');
+    const why = String(first?.message || run.stderr || '').trim().split(/\r?\n/)[0];
+    return `did not compile either${why ? `: ${why}` : '.'}`;
+}
+
 /** Warnings shown of one run: a project can have hundreds. */
 const MAX_WARNINGS = 20;
 
@@ -360,22 +369,25 @@ async function runProjectTests(project, testFiles, options) {
             repeated.push('The run did not compile with the library stubs the code names: it ran again with every library stub of the project.');
             result = await compile(sources, passed.dirs);
         }
-        // The project does not compile: the objects the tests need may
-        if (stopped()) {
+        // An object does not compile: those the tests need may. Not for a failure of g++, which the smaller run would hide
+        const objects = new Set(inputs.map((i) => i.shown));
+        const inObject = (result.report?.diagnostics || []).some((/** @type {any} */ d) => d && d.severity !== 'warning' && objects.has(d.file));
+        if (stopped() && inObject) {
             const testTexts = await Promise.all(tests.map((file) => fs.promises.readFile(file, 'utf8').catch(() => '')));
             const chosen = neededObjects(inputs.map((i) => i.unit), testTexts).map((i) => sources[i]);
-            const own = new Set([...inputs.filter((i) => chosen.includes(i.name)).map((i) => i.shown), ...testFiles, ...tests]);
-            const { report, others } = errorsOf(result.report, own);
             const fewer = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...chosen, ...tests]);
-            const again = chosen.length < sources.length ? await compile(chosen, fewer.dirs) : result;
-            if (stoppedBeforeTests(again)) {
-                // The errors of the whole project's run: the smaller one can miss an object
-                if (others) repeated.push(`${others} more error${others > 1 ? 's' : ''} in objects the tests do not need. Build Project shows them.`);
-                result = { ...result, report };
-            } else {
+            const again = chosen.length < sources.length ? await compile(chosen, fewer.dirs) : undefined;
+            if (again && again.outcome === 'exit' && !stoppedBeforeTests(again)) {
                 passed = fewer;
                 repeated.push(`The project does not compile, so the tests ran with only the ${chosen.length} of its ${sources.length} objects they need. Start-up code in the others, such as FB_init of a global instance, did not run. Build Project shows the errors.`);
                 result = again;
+            } else {
+                // The errors of the whole project's run: the smaller one can miss an object
+                const own = new Set([...inputs.filter((i) => chosen.includes(i.name)).map((i) => i.shown), ...testFiles, ...tests]);
+                const { report, others } = errorsOf(result.report, own);
+                if (others) repeated.push(`${others} more error${others > 1 ? 's' : ''} in objects the tests do not need. Build Project shows them.`);
+                if (again) repeated.push(`A second run with only the ${chosen.length} objects the tests need ${whyStopped(again)}`);
+                result = { ...result, report };
             }
         }
         const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
