@@ -19,6 +19,7 @@
 
 'use strict';
 
+const os = require('os');
 const path = require('path');
 const { parseTwinCatXml } = require('../xmlParser');
 const { checkSetup, buildCheckInputs, runCheck, summarize } = require('../compileCheck');
@@ -215,7 +216,7 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
 }
 
 /** A message without the path of the run's temporary folder. */
-const withoutTempFolder = (/** @type {string} */ text) => text.replace(/(?:[A-Za-z]:)?[\\/][^:*?"<>|\n]*?twincat-compile-\w+[\\/]/g, '');
+const withoutTempFolder = (/** @type {string} */ text) => text.split(os.tmpdir()).join('').replace(/[^\s'"`]*twincat-compile-\w+[\\/]?/g, '');
 
 /**
  * The errors of a C++ generation, from what the compiler printed.
@@ -234,7 +235,7 @@ function placeGenerateErrors(log, run) {
     const seen = new Set();
     for (const text of String(log || '').split(/\r?\n/)) {
         // `1.st:2:5: error: …`, `1.st: error: …`, `[library] error: …` or `error: …`; not an excerpt of the source (`  2 | …`)
-        const found = /^\s*(?:(\[[^\]]+\])\s*)?(?:(.+?)(?::(\d+):(\d+))?:\s*)?error:\s*(\S.*)$/i.exec(/^\s*\d*\s*\|/.test(text) ? '' : text);
+        const found = /^\s*(?:(\[[^\]]+\])\s*)?(?:(.+?)(?::(\d+):(\d+))?:\s*)?error:\s*(\S.*)$/i.exec(/^\s*\d*\s*\||^[^']*?\bwarning:/i.test(text) ? '' : text);
         if (!found) continue;
         const m = ['', found[2] || '', found[3], found[4], `${found[1] ? `${found[1]} ` : ''}${withoutTempFolder(found[5])}`];
         const key = [path.basename(m[1]), m[2], m[3], m[4]].join(':');
@@ -250,8 +251,8 @@ function placeGenerateErrors(log, run) {
             // A file may hold several declarations: the last that starts at or before the error
             const before = library.text.split('\n').slice(0, Number(m[2]) || 1).join('\n');
             const heads = [...before.matchAll(/^\s*(?:TYPE|FUNCTION_BLOCK|FUNCTION|INTERFACE)\s+(?:(?:PUBLIC|INTERNAL|ABSTRACT|FINAL)\s+)*(\w+)/gim)];
-            const symbol = library.globalListName || (heads.length > 0 ? heads[heads.length - 1][1] : '(not known)');
-            other.push(`in the declaration of the library symbol ${symbol}: ${m[4]}`);
+            const symbol = library.globalListName || (m[2] && heads.length > 0 ? heads[heads.length - 1][1] : '');
+            other.push(`in the declaration of ${symbol ? `the library symbol ${symbol}` : 'a library symbol'}: ${m[4]}`);
         } else other.push(m[4]);
     }
     return { problems, other };

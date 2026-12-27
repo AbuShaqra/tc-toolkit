@@ -38,6 +38,9 @@ function placing() {
         /** @type {any} */ ({ inputs: [input], extraFiles: [{ name: 'lib-3.st', text: 'TYPE ST_A :\nSTRUCT\nEND_STRUCT\nEND_TYPE\nFUNCTION_BLOCK FB_B\nVAR\nEND_VAR\nEND_FUNCTION_BLOCK\nTYPE ST_C :\nSTRUCT\nEND_STRUCT\nEND_TYPE', globalListName: null }] }));
     assert(rest.problems.length === 1 && rest.problems[0].filePath === input.filePath && rest.problems[0].line === 1 && rest.problems[0].message === 'no line', `PLACE: an error with a file and no line is on that object (${JSON.stringify(rest.problems)})`);
     assert(rest.other.join('|') === '[iec-std] of a library|in the declaration of the library symbol FB_B: in the second|Cannot write project.cpp', `PLACE: the library named, the nearest declaration of a shared file, no temp folder, no source line (${rest.other.join('|')})`);
+    const odd = placeGenerateErrors(["1.st:2:5: warning: text 'a: error: b' is odd", 'lib-4.st: error: no line', "error: Cannot copy a/b to '/tmp/twincat-compile-x/1.st'", `error: mkdtemp '${path.join(os.tmpdir(), 'twincat-compile-XXXXXX')}'`].join('\n'),
+        /** @type {any} */ ({ inputs: [input], extraFiles: [{ name: 'lib-4.st', text: 'TYPE ST_A :\nSTRUCT\nEND_STRUCT\nEND_TYPE\nFUNCTION_BLOCK FB_B\nEND_FUNCTION_BLOCK', globalListName: null }] }));
+    assert(odd.problems.length === 0 && odd.other.join('|') === "in the declaration of a library symbol: no line|Cannot copy a/b to '1.st'|mkdtemp ''", `PLACE: no warning, no guessed symbol, only the temp folder cut (${JSON.stringify(odd.problems)} ${odd.other.join('|')})`);
 }
 
 (async () => {
@@ -114,7 +117,7 @@ function placing() {
 
         // A compiler that checks and then crashes
         const crash = path.join(temp, 'crash.cjs');
-        fs.writeFileSync(crash, `if (process.argv.includes('--check')) require(${JSON.stringify(path.resolve(__dirname, '..', 'resources', 'compiler', 'compiler.cjs'))}); else { console.error('x.cjs:1\\n\\nRangeError: Maximum call stack size exceeded\\n    at f\\n\\nNode.js v1'); process.exit(1); }`);
+        fs.writeFileSync(crash, `if (process.argv.includes('--check')) require(${JSON.stringify(path.resolve(__dirname, '..', 'resources', 'compiler', 'compiler.cjs'))}); else { console.error('x.cjs:1\\n  throw new Error(error)\\n\\nRangeError: Maximum call stack size exceeded\\n    at f\\n\\nNode.js v1'); process.exit(1); }`);
         crashing = crash;
         const crashed = await run({ project, generateCpp: true });
         assert(/C\+\+ generation: did not finish\. .*RangeError: Maximum call stack/.test(crashed), `CRASH: the reason, not the last line (${crashed.split('\n').filter((l) => /C\+\+ gen/.test(l))})`);
