@@ -424,7 +424,6 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
-- **Unit tests in a large project on Windows (2026-12-27):** from about 400 objects on, the compiler's command line is too long and no test starts (HANDOFF.md "Open / deferred").
 - **Stub packs, two follow-ups of the website work (2026-12-26):** in a test run a bare `MC_Power` can resolve to a dependency's block instead of the referenced library's; and whether `tcToolkit.tests.libraryStubs: off` should also keep cached packs out of Build Project (HANDOFF.md "Open / deferred").
 - **Scheduled next (user, 2026-12-25), in this order:** the rare false errors left by the library declarations ("Known limits" of PR #196 in HANDOFF.md), then an option on the MCP tool `compile` that also tries the C++ generation and reports where it stops, then the C++ generation with library types (below).
 - **`qualified_only_attribute` is on since 2026-12-24 (PR #192): the library declarations write the mark for the lists the `.tmc` marks. A bare use of such a list's variable is reported with the name to write (PR #193). History - compiler gap found in pin 51b76e7:** `{attribute 'qualified_only'}` on `VAR_GLOBAL` is honored (fork #562) but a method call through a qualified member (`GVL.f.M()`) is reported as `Undeclared variable 'GVL.f'`, breaking the sample's `GVL_System.fbCylinder.Cyclic()`; so the feature stayed out of `resources/dialects/twincat3.json` until the fork fixed it (pin 39b9762).
@@ -499,6 +498,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **Unit tests in large projects on Windows** (user, 2026-12-27) - branch `fix/large-project-tests` into `dev`: from about 400 objects on no test started, because the compiler's command line was too long.
 - **Library stubs first in Compile Project** (user, 2026-12-25) - branch `feature/exact-stub-first` into `dev`: a stub pack of the version the project uses goes before the signature dump and the `.tmc`; for a reference to the newest version that is the newest installed.
 - **Faster unit tests with stub packs** (user, 2026-12-27) - PR [#219](https://github.com/AbuShaqra/tc-toolkit/pull/219) into `dev`: a test run compiles only the packs its code names, and all of them only when that does not compile. The sample's tests take 10 s instead of 73 s.
 - **Website: a new look** (user, 2026-12-27) - PR [#215](https://github.com/AbuShaqra/tc-toolkit/pull/215) into `dev`: design "signal" with the current logo, black, white and a small red; the demo and every screenshot in the visitor's light or dark theme.

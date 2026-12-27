@@ -210,6 +210,7 @@ node test/test_mcp_connect.js # config.json, settings precedence, the launcher, 
 node test/test_pending_conflict.js   # pending edits kept as a conflict after an outside write
 node test/test_test_runner.js # R18: sidecar discovery, project export as compiler input, reportSummary
 node test/test_test_runner_real.js    # R18 end to end through the compiler and g++, incl. every assertion, ADVANCE_TIME and the mocks
+node test/test_large_project_run.js # a test run of 1500 objects fits Windows' command line, and its report has the known names
 node test/test_test_runner_timeout.js # R18: a timeout kills the compiler's own children (skipped on Windows)
 node test/test_stub_packs.js  # R23: library stub packs (index cache, SHA-256, dependencies, off/folder) and a stub run end to end (needs g++ for that part)
 node test/test_stub_selection.js # which stub packs a test run compiles, and the second run with all of them (a stand-in compiler, no g++)
