@@ -10,7 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { runProjectTests } = require('../src/core/testRunner');
+const { exportProjectSources, runProjectTests } = require('../src/core/testRunner');
 
 const ROOT = path.resolve(__dirname, '..');
 const WINDOWS_LIMIT = 32767;
@@ -70,6 +70,16 @@ console.log(JSON.stringify({ version: 2, files: tests.map((t) => ({ path: t, tes
         assert(path.basename(source.file) === 'FB_AnObjectWithARatherLongName_1.st' && /in .*FB_AnObjectWithARatherLongName_2\.st$/.test(source.message), `a message names the object (${source.file}: ${source.message})`);
         assert(inputs.some((i) => path.resolve(i.name) === path.resolve(source.file)), 'and is known as one on an exported file');
         assert(test.file === tests[0], `one on a test names the test file (${test.file})`);
+        // A test file that is gone is the compiler's to report, and does not stop the others
+        const gone = path.join(dir, 'Gone.test.st');
+        await runProjectTests({ dir, plcprojPath: plcproj, objectFiles: new Map([...objectFiles].slice(0, 2)) }, [tests[0], gone], { extensionRoot: ROOT, compilerPath: compiler, timeoutMs: 60000 }).catch((e) => assert(false, `a missing test file does not end the run (${e.message})`));
+        const { args: withGone } = JSON.parse(fs.readFileSync(seen, 'utf8'));
+        assert(withGone.filter((a, i) => withGone[i - 1] === '--test').join() === `t1.st,${gone}`, 'a missing test file is passed under its own path');
+        // Names that are the same in the characters a name may have
+        const twins = new Map(['GVL_\u00e4', 'GVL_\u00f6'].map((name, i) => { const file = path.join(dir, `twin${i}.TcGVL`); fs.writeFileSync(file, object(name, true)); return [file, file]; }));
+        const out = fs.mkdtempSync(path.join(dir, 'out-'));
+        const exported = await exportProjectSources({ dir, objectFiles: twins }, out);
+        assert(new Set(exported.globalLists.map((g) => g.name)).size === 2 && new Set(exported.inputs.map((i) => i.shown)).size === 2, `they stay two lists and two files (${exported.globalLists.map((g) => g.name)})`);
         assert(/FB_AnObjectWithARatherLongName_1\.st:3:1: error/.test(result.stderr), `so does what g++ says (${result.stderr.trim()})`);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
