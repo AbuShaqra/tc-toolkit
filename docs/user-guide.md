@@ -914,8 +914,10 @@ a run fails before any test starts. VS Code's **Test Results** panel shows a lin
 **When the project does not compile,** the tests run with only the objects they need: those the tests name and what these
 use in turn. An error in another object then does not stop them, and the output says how many objects were used. Start-up
 code in the others, such as `FB_init` of a global instance, does not run then, so a result can differ from that of the
-whole project. When the needed objects do not compile either, the output shows their errors and counts the others. Build
-Project shows them all.
+whole project.
+
+When the needed objects do not compile either, the output shows their errors and counts the others. Build Project shows
+them all.
 
 - `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default. A run that is repeated
   has the limit again.
