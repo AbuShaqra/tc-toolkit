@@ -443,7 +443,6 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 - **MCP discovery under a broad implicit root (R16 follow-up):** the implicit-root *check* is bounded, but once a
   working directory passes it (e.g. a large `~/src` with a `.plcproj` within 6 levels) project discovery walks
   that whole tree, again each 30 s cache window. Paths stay confined; cost only. `--root` avoids it.
-- **Compile Project does not use the stub packs** (measured 2026-12-23): the check takes its library declarations from the signature dump, the `.tmc` and the installed archives (`libraryDecls`), and by design (R30) none from a pack; a pack only says which names a library has. On a real project with 12 referenced libraries the check gave 222 errors, 2 of them real: the rest are members, base blocks and enumeration values those sources do not record. The compiler alone, given the same project with every library's pack (`-L`, local packs included), gave the 2. Proposed: pass the packs the check already knows about to the compiler and keep the declarations for libraries without one. Large: name clashes between a pack and the project, packs of another version than the installed library, and the check without packs (setting `off`) each need a rule. The user decides.
 - **Library declarations, found on the same project:** the values of an enumeration that the signature dump lists only as constants (`VarGlobal`) are lost; library namespaces are blanked out of the source, so a value name two libraries share is ambiguous.
 - **Windows checks owed (v0.11.0):** the Start/Stop PLC toggle, the ADS DLL path settings and the new editor header;
   a run of `test-activation-target.ps1` plus one real stale-target refusal (`b5b2544`); the NetId-trust PowerShell test script (`c95d52b`).
@@ -498,6 +497,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **Tests in a project that does not compile** (user, 2026-12-27) - PR [#223](https://github.com/AbuShaqra/tc-toolkit/pull/223) into `dev`: when an object has an error, the tests run with only the objects they need, and the run says so.
 - **Compiler pinned at fork `fc11f627`** (2026-12-27) - PR [#221](https://github.com/AbuShaqra/tc-toolkit/pull/221) into `dev`: fork #688-#689, no patch. A unit test can choose what a library's function returns (`MOCK_FUNCTION Library.F RETURNS v;`).
 - **Unit tests in large projects on Windows** (user, 2026-12-27) - PR [#221](https://github.com/AbuShaqra/tc-toolkit/pull/221) into `dev`: from about 400 objects on no test started, because the compiler's command line was too long.
 - **Library stubs first in Compile Project** (user, 2026-12-25) - PR [#220](https://github.com/AbuShaqra/tc-toolkit/pull/220) into `dev`: a stub pack of the version the project uses goes before the signature dump and the `.tmc`; for a reference to the newest version that is the newest installed.
