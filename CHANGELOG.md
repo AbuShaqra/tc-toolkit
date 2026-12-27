@@ -41,6 +41,8 @@
   `tcToolkit.mcp.allowTestRun` is on), diff tools (`list_st_changes`, `st_diff`) and library tools
   (`list_libraries`, `find_library_symbol`, `get_library`, `get_library_symbol`, `suggest_libraries`,
   `add_library_reference`, `remove_library_reference`).
+- **An agent can try the C++ generation.** The MCP tool `compile` takes `generateCpp`: after a check with no errors it also
+  generates the project's C++ and reports that it works, or each file and line it stops at. Nothing is kept.
 - **Compiler defines from the System Manager configuration.** Build Project also reads the solution's
   `_Config/PLC/*.xti`: the active `CompilerDefines`, the active variant's defines and, when *Implicit* is
   enabled, the variant and group names.

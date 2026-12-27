@@ -1415,7 +1415,7 @@ the edit rules and the Structured Text facts that most often trip tools up) and 
 | Read and navigate | `list_projects`, `list_objects`, `read_object`, `find_symbol`, `references`, `hover` | List the PLC projects and their object trees; read a component's declaration and implementation with the editor's pane line numbers; find where a project symbol is declared and every use of it. |
 | Look up libraries | `suggest_libraries`, `list_libraries`, `find_library_symbol`, `get_library`, `get_library_symbol` | Find the library for a task, and read a block's real inputs, outputs and types from its [stub pack](#library-stubs). See [Library tools](#library-tools). |
 | Change library references | `add_library_reference`, `remove_library_reference` | Add an installed library to a `.plcproj`, or remove a reference. See [Library tools](#library-tools). |
-| Check | `diagnostics`, `compile` | The language checks the editor shows, and the bundled compiler's full check of a project. Details below. |
+| Check | `diagnostics`, `compile` | The language checks the editor shows, and the bundled compiler's full check of a project, which can also try its C++ generation. Details below. |
 | Tests | `write_test`, `list_tests`, `run_tests` | Create or replace a sidecar `*.test.st` file, list a project's test cases, or compile the project and run them with g++. The first two never add anything to the `.plcproj`. `run_tests` is **off unless you [allow it](#test-runs-by-an-agent)**. |
 | Review diffs | `list_st_changes`, `st_diff` | The repository's changed TwinCAT objects, and one object's Structured Text on two sides (HEAD, a revision or the index against the working tree) with the XML metadata stripped: the same view as **Compare with Git (ST)**. Read-only. |
 | Write | `write_object`, `create_object`, `create_member`, `create_folder`, `delete` | Replace a declaration or implementation; create function blocks, programs, functions, interfaces, GVLs and structures, methods, properties (Get and/or Set) and actions, physical and virtual folders; delete any of them. |
@@ -1431,7 +1431,12 @@ Both checks read the files **as saved on disk**.
 
 - **`diagnostics`** runs the editor's language checks. They are advisory. It works without the library stubs, so a
   library this machine has no data for is reported as unknown here.
-- **`compile`** is the same check as **Build Project**, without C++ or g++.
+- **`compile`** is the same check as **Build Project**.
+- **`compile` with `generateCpp`** also tries to generate the project's C++ once the check has no errors. The agent learns
+  that it works, or gets every place where it stops: the file, the component, the line and the reason, and which library
+  symbols have no declaration on this PC. Ask for it when the project should run as C++: a clean check alone does not
+  promise that. The C++ is only a trial: nothing is written into your project. To keep the files, turn on
+  [*Generate C++*](#generate-c) for **Build Project**.
 
 A write is refused, with the reason:
 
@@ -1448,7 +1453,6 @@ Each write says what it changed, and `write_object` returns the file's language 
   server has no rename tool yet. Rename in VS Code (PLC Objects → *Rename*), or tell the agent to leave it to you.
 - **Activate a configuration, go online, write values or start/stop a PLC.** The agent never touches a running machine;
   `xae_build` only builds.
-- **Generate C++ or build with g++.** `compile` is the language check only.
 - **Edit anything but Structured Text objects**: no visualizations, task configurations, `.tsproj` or I/O, and no
   implementation in a language other than Structured Text. The `.plcproj` changes only as a side effect of a create or
   delete, or through the two library reference tools.
@@ -1924,7 +1928,7 @@ unflagged.
 
 ### AI agents
 
-- Through the **MCP server** an agent cannot rename, activate, go online, generate C++ or edit anything but Structured Text objects
+- Through the **MCP server** an agent cannot rename, activate, go online or edit anything but Structured Text objects
   and library references, and its deletes are permanent. See [what an agent cannot do](#what-an-agent-cannot-do).
 - The MCP server's **unsaved-edit protection does not reach a remote window** (WSL, SSH or a dev container). The extension then runs
   on the remote machine, with its own home folder and process ids, so a server on your own machine cannot see its list. Save before
