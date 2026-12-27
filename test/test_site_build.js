@@ -219,8 +219,38 @@ try {
     const landing = html.get('index.html') || '';
     const video = (/<video[^>]*>/.exec(landing) || [''])[0];
     assert(['autoplay', 'muted', 'loop', 'playsinline', 'poster='].every(a => video.includes(a)) && !video.includes('controls'), 'the demo plays by itself, muted, in a loop, with a poster and no controls');
-    const stubs = (/<section[^>]*id="stubs"[\s\S]*?<\/section>/.exec(landing) || [''])[0];
-    assert(['suggest_libraries', 'find_library_symbol', 'get_library_symbol', 'docs/library-stubs.html', 'docs/library-tools.html'].every(x => stubs.includes(x)), 'the landing page has a section on the library stubs, with the agent tools and both docs pages');
+    // Light and dark follow the visitor's setting, the pictures of VS Code too
+    const pictures = [...html].flatMap(([f, h]) => [...h.matchAll(/<button class="zoom[^>]*>([\s\S]*?)<\/button>/g)].map(m => ({ f, m: m[1] })));
+    assert(pictures.length > 10, `the pages show screenshots (${pictures.length})`);
+    none(pictures.filter(({ f, m }) => {
+        const [, light, dark] = /<picture><source media="\(prefers-color-scheme: light\)" srcset="([^"]+)"><img src="([^"]+)"/.exec(m) || [];
+        const size = (/** @type {string} */ src) => {
+            const file = path.join(out, path.posix.join(path.posix.dirname(f), src));
+            return fs.existsSync(file) ? fs.readFileSync(file).subarray(16, 24).toString('hex') : `no ${src}`;
+        };
+        return !light || light === dark || size(light) !== size(dark);
+    }).map(({ f, m }) => `${f}: ${m.slice(0, 120)}`), 'every screenshot has a light one of the same size, for a visitor whose system is light');
+    assert(/<source src="assets\/demo-light\.mp4" type="video\/mp4" media="\(prefers-color-scheme: light\)">/.test(landing) && /<source src="assets\/demo\.mp4" type="video\/mp4">/.test(landing), 'the demo has a light recording');
+    const part = (/** @type {string} */ id) => (new RegExp(`<section[^>]*id="${id}"[\\s\\S]*?</section>`).exec(landing) || [''])[0];
+    assert(['docs/library-stubs.html#test-a-block-that-calls-a-library', 'docs/library-stubs.html"', 'docs/plc-libraries-explorer.html'].every(x => part('stubs').includes(x)), 'the landing page has a section on the library stubs, with its docs pages');
+    const agent = part('ai');
+    const tools = [...agent.matchAll(/<li><div><code>(\w+)<\/code>/g)].map(m => m[1]);
+    const server = fs.readdirSync(path.join(REPO, 'src', 'mcp')).map(f => read('src/mcp/' + f)).join('\n');
+    assert(tools.length >= 5 && ['find_library_symbol', 'get_library_symbol', 'docs/library-tools.html', 'docs/ai-agents-mcp-server.html'].every(x => agent.includes(x)), `the landing page has a section on AI agents, with a session (${tools.join(', ')}) and its docs pages`);
+    assert(['create_object', 'write_test', 'compile', 'run_tests'].every((t, i, a) => tools.includes(t) && (!i || tools.indexOf(a[i - 1]) < tools.indexOf(t))), 'the agent session writes the test it runs');
+    // A bare name can resolve to a block of another library's pack (HANDOFF.md "Open / deferred"), and the example must run as shown
+    none([...landing.matchAll(/: (?:MC_Power|AXIS_REF);/g)].map(m => m[0]).slice(1), 'the landing page\'s code names the library of each block it uses (the pack\'s own declaration aside)');
+    // The script puts these classes on the header and the docs: a rule for a bare one would restyle them
+    none([...selectors.matchAll(/(?:^|[\s,}])\.(open|off)(?=[\s,{.])/g)].map(m => m[0].trim()).filter(x => x === '.open'), 'no style is given to .open alone');
+    none(tools.filter(t => !server.includes(`name: '${t}'`)), 'the agent session on the landing page names real tools of the MCP server');
+    assert(landing.indexOf('id="features"') < landing.indexOf('id="stubs"') && landing.indexOf('id="stubs"') < landing.indexOf('id="ai"') && !/agent/i.test((/<div class="hero"[\s\S]*?(?=<section)/.exec(landing) || ['agent'])[0]), 'the landing page opens with the editor; agents come after the features and the stubs');
+    assert(landing.replace(/<\/?span>/g, '').includes('<code>code --install-extension a-abushaqra.twincat-plc-toolkit</code>'), 'the landing page has the install command');
+
+    // ── Nothing comes from another host: no visitor's address goes to a font or script service ─────
+    const css = read('site/assets/site.css');
+    none([...css.matchAll(/url\(["']?([^"')]+)/g)].map(m => m[1]).filter(u => !files.includes('assets/' + u)), 'every file site.css asks for is on the site');
+    none([...html].flatMap(([f, h]) => [...h.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\s(?:src|href|poster)="(https?:[^"]*)"/g)].filter(m => !/rel="canonical"/.test(m[0])).map(m => `${f}: ${m[1]}`)), 'no page loads anything from another host');
+    none(files.filter(f => f.endsWith('.woff2') && !files.includes(f.replace('.woff2', '-OFL.txt'))), 'every font has its licence beside it');
     assert(/library-tools\.html/.test(html.get('docs/library-stubs.html') || '') && /library-stubs\.html/.test(html.get('docs/library-tools.html') || ''), 'Library stubs and the agent\'s library tools link each other');
 
     // ── The guide as one Markdown file (GitHub, VS Code) ────────────────────────────────────────

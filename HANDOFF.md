@@ -83,7 +83,11 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   release, with no "coming soon" and no version marks; no Open VSX publishing planned, so nothing a visitor reads names it (the
   workflows stay); the demo plays by itself in a loop, without a pause control, also under reduced motion (it fails WCAG
   2.2.2, a known trade-off); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
-  and their use by agents are a main feature of the page. **Found while writing (not fixed):** see "Open / deferred", the two
+  and their use by agents are a main feature of the page. **New look (2026-12-27, branch `feature/site-signal`):** the user chose design
+  "signal" of four and kept the current logo: black, white and a small red, two fonts served by the site, a dot timing diagram,
+  an agent session in its own black section. User decisions with it: the agent (MCP) is a major feature but not the headline;
+  the terminal install command stays under the buttons; no closing "Free and open source" panel, the GitHub link sits in the
+  footer; no pink background; a light visitor sees VS Code in its light theme (demo and screenshots). **Found while writing (not fixed):** see "Open / deferred", the two
   stub-pack items. Contact address `hello@tctoolkit.dev` (a forward; never write the personal address). `package.json`
   `homepage` stays on GitHub (`test_start_contributions.js` pins it). Not captured for the guide: the Start Page (its paths
   show the capture's temp folder).

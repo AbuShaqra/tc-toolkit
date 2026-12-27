@@ -2,6 +2,8 @@
  * @file scripts/landing-page/record-demo.js
  * @description Records the landing page's IDE demo and screenshot in a real VS Code (code-server):
  *   site/assets/demo.mp4, demo.webm, demo-poster.png (the video) and ide.png (the full-window screenshot).
+ * With THEME=light VS Code runs in its light theme and the files are demo-light.mp4, demo-light.webm and
+ * demo-light-poster.png (no ide.png): the website shows them to a visitor whose system is light.
  *
  * The demo: open MAIN from PLC Objects, type with an IF snippet and completion of a global variable
  * list and its member, then TC Toolkit: Go Online, and live values appear next to every variable.
@@ -19,6 +21,8 @@
  *
  *     CODE_SERVER=/opt/code-server/bin/code-server node scripts/landing-page/record-demo.js
  *
+ * On Windows CODE_SERVER is the release's bin/code-server.cmd.
+ *
  * code-server is started bound to 127.0.0.1 only, without a password, for the length of the run.
  */
 
@@ -34,6 +38,8 @@ const OUT_DIR = path.join(REPO, 'site', 'assets');
 const CODE_SERVER = process.env.CODE_SERVER;
 const PORT = Number(process.env.DEMO_PORT || 8090);
 const W = 1600, H = 900;
+const LIGHT = process.env.THEME === 'light';
+const COLOR_THEME = LIGHT ? 'Default Light Modern' : 'Default Dark Modern';
 
 const { chromium } = require('playwright');
 
@@ -47,7 +53,7 @@ const PROFILE = path.join(TMP, 'browser');
 
 /** Replaces exactly one occurrence, or fails loudly: a patch that silently stops applying would record the real ADS path. */
 function patchOnce(file, from, to) {
-    const text = fs.readFileSync(file, 'utf8');
+    const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); // a Windows checkout
     const at = text.indexOf(from);
     if (at < 0 || text.indexOf(from, at + 1) >= 0) throw new Error(`demo patch no longer applies to ${path.relative(EXT, file)}: ${from.slice(0, 60)}`);
     fs.writeFileSync(file, text.slice(0, at) + to + text.slice(at + from.length));
@@ -93,9 +99,13 @@ module.exports = { createClient: plc.createClient };
 
     fs.mkdirSync(path.join(USER_DATA, 'User'), { recursive: true });
     fs.writeFileSync(path.join(USER_DATA, 'User', 'settings.json'), JSON.stringify({
-        'workbench.colorTheme': 'Default Dark Modern',
+        'workbench.colorTheme': COLOR_THEME,
         'workbench.startupEditor': 'none',
         'workbench.tips.enabled': false,
+        'workbench.secondarySideBar.defaultVisibility': 'hidden',
+        'chat.disableAIFeatures': true,
+        'security.workspace.trust.enabled': false,
+        'tcToolkit.tests.libraryStubs': 'off', // the sample's tests call no library, and packs make each run a minute longer
         'editor.minimap.enabled': false,
         'extensions.ignoreRecommendations': true
     }, null, 2));
@@ -115,11 +125,24 @@ async function openWorkbench(o = {}) {
     const ctx = await chromium.launchPersistentContext(PROFILE, { viewport: { width: o.width || W, height: H }, deviceScaleFactor: o.dsf || 1,
         ...(o.videoDir ? { recordVideo: { dir: o.videoDir, size: { width: W, height: H } } } : {}) });
     const p = ctx.pages()[0] || await ctx.newPage();
-    await p.goto(`http://127.0.0.1:${PORT}/?folder=${encodeURIComponent(WS)}`);
+    // The status bar names the keyboard's layout: without the browser's map it is the default, not this machine's
+    await p.addInitScript(() => { Object.defineProperty(navigator, 'keyboard', { value: undefined }); });
+    await p.goto(`http://127.0.0.1:${PORT}/?folder=${encodeURIComponent(WS.replace(/^([a-z]):/i, '/$1:').replace(/\\/g, '/'))}`);
     await p.waitForTimeout(7000);
     const trust = p.getByRole('button', { name: 'Yes, I trust the authors' });
     if (await trust.count()) { await trust.click(); await p.waitForTimeout(6000); }
     return { ctx, p };
+}
+
+/** A shorter declaration pane: drags the splitter of the open editor (in its webview's frame) up to `y`. */
+async function raiseSplitter(p, y) {
+    for (let tries = 0; tries < 30; tries++, await p.waitForTimeout(1000)) for (const f of p.frames()) { // the first editor of a run opens slowly
+        const at = await f.locator('#pane-splitter').first().boundingBox({ timeout: 500 }).catch(() => null);
+        if (!at) continue;
+        await p.mouse.move(1000, at.y + at.height / 2); await p.mouse.down(); await p.mouse.move(1000, y, { steps: 16 }); await p.mouse.up();
+        return p.waitForTimeout(800);
+    }
+    throw new Error('no splitter on screen');
 }
 
 /** The scripted session. Returns the time (ms since epoch) the part worth keeping began. */
@@ -135,8 +158,7 @@ async function play(p) {
     const began = Date.now();
     await w(600);
     await row('Program — MAIN').click(); await w(5000);
-    // A shorter declaration pane: drag the splitter up.
-    await p.mouse.move(1000, 505); await p.mouse.down(); await p.mouse.move(1000, 330, { steps: 16 }); await p.mouse.up(); await w(800);
+    await raiseSplitter(p, 330);
     // Type at the end of the implementation.
     await p.mouse.click(900, 800); await w(400);
     await p.keyboard.press('Control+End'); await w(500);
@@ -167,13 +189,25 @@ async function startServer() {
         console.error('Set CODE_SERVER to the code-server binary (bin/code-server of a release).');
         process.exit(2);
     }
-    const server = spawn(CODE_SERVER, ['--bind-addr', `127.0.0.1:${PORT}`, '--auth', 'none', '--user-data-dir', USER_DATA,
+    // On Windows the release's .cmd only starts its own Node on the release folder; a .cmd cannot be spawned directly
+    const release = path.resolve(path.dirname(CODE_SERVER), '..');
+    const [file, first] = /\.cmd$/i.test(CODE_SERVER) ? [path.join(release, 'lib', 'node.exe'), [release]] : [CODE_SERVER, []];
+    const server = spawn(file, [...first, '--bind-addr', `127.0.0.1:${PORT}`, '--auth', 'none', '--user-data-dir', USER_DATA,
         '--extensions-dir', EXT_DIR, '--disable-telemetry', '--disable-update-check', WS], { stdio: 'ignore' });
     await waitForServer(`http://127.0.0.1:${PORT}/`, 30000);
     return server;
 }
 
-module.exports = { prepare, startServer, openWorkbench, play, TMP, WS, W, H };
+/** Stops the server with the processes it started (Windows leaves those running) and removes the temp folder. */
+async function stopServer(server) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
+    else server.kill();
+    await new Promise(r => setTimeout(r, 1500));
+    try { await fs.promises.rm(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); }
+    catch (e) { console.error(`not removed: ${TMP} (${e.code})`); } // must not hide the error that ended the run
+}
+
+module.exports = { prepare, startServer, stopServer, openWorkbench, raiseSplitter, play, TMP, WS, W, H, LIGHT };
 
 if (require.main === module) (async () => {
     prepare();
@@ -183,9 +217,10 @@ if (require.main === module) (async () => {
 
         // 1. The video.
         let { ctx, p } = await openWorkbench({ videoDir: path.join(TMP, 'video') });
+        const name = LIGHT ? 'demo-light' : 'demo';
         const began = await play(p);
         const ended = Date.now();
-        await p.screenshot({ path: path.join(OUT_DIR, 'demo-poster.png') });
+        await p.screenshot({ path: path.join(OUT_DIR, `${name}-poster.png`) });
         const video = p.video();
         await ctx.close();
         const raw = await video.path();
@@ -193,21 +228,22 @@ if (require.main === module) (async () => {
         // The recording starts when the browser opens; keep the scripted part only.
         const start = Math.max(0, duration - (ended - began) / 1000 - 0.3).toFixed(2);
         const ff = (args) => { const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' }); if (r.status !== 0) throw new Error('ffmpeg failed'); };
-        ff(['-ss', start, '-i', raw, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '27', '-preset', 'slow', '-movflags', '+faststart', path.join(OUT_DIR, 'demo.mp4')]);
-        ff(['-ss', start, '-i', raw, '-an', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '40', '-row-mt', '1', path.join(OUT_DIR, 'demo.webm')]);
+        ff(['-ss', start, '-i', raw, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '27', '-preset', 'slow', '-movflags', '+faststart', path.join(OUT_DIR, `${name}.mp4`)]);
+        ff(['-ss', start, '-i', raw, '-an', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '40', '-row-mt', '1', path.join(OUT_DIR, `${name}.webm`)]);
 
         // 2. The full-window screenshot at 2x: the same session on a fresh copy of the sample.
-        execFileSync('git', ['checkout', '-q', '--', '.'], { cwd: WS });
-        ({ ctx, p } = await openWorkbench({ dsf: 2 }));
-        await play(p);
-        await p.screenshot({ path: path.join(OUT_DIR, 'ide.png') });
-        await ctx.close();
+        if (!LIGHT) {
+            execFileSync('git', ['checkout', '-q', '--', '.'], { cwd: WS });
+            ({ ctx, p } = await openWorkbench({ dsf: 2 }));
+            await play(p);
+            await p.screenshot({ path: path.join(OUT_DIR, 'ide.png') });
+            await ctx.close();
+        }
 
-        console.log('written:', ['demo.mp4', 'demo.webm', 'demo-poster.png', 'ide.png']
+        console.log('written:', [`${name}.mp4`, `${name}.webm`, `${name}-poster.png`, ...(LIGHT ? [] : ['ide.png'])]
             .map(f => `${f} ${(fs.statSync(path.join(OUT_DIR, f)).size / 1024).toFixed(0)} KB`).join(', '));
     } finally {
-        server.kill();
-        fs.rmSync(TMP, { recursive: true, force: true });
+        await stopServer(server);
     }
     process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
