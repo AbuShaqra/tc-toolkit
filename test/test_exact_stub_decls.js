@@ -42,8 +42,8 @@ function merge() {
         io: [row('a', 'INT', { scope: 'VAR_INPUT', optional: true }), row('old', 'INT', { scope: 'VAR_INPUT' }), row('q', 'BOOL', { scope: 'VAR_OUTPUT' })],
         methods: [{ name: 'M', returnType: 'BOOL', params: [] }, { name: 'Own', returnType: 'INT', params: [] }], properties: [] };
     const fb = after(block, FB);
-    assert(shown(fb.io) === 'a:LREAL=2 c:INT q:BOOL', `a pack with a parameter the dump lacks is newer: its list counts (${shown(fb.io)})`);
-    assert(fb.io[0].optional === true && fb.ioComplete === false && fb.origin === 'pack', 'an input the dump knows may be left out stays so; a list without one the dump has is in doubt');
+    assert(shown(fb.io) === 'a:LREAL=2 old:INT q:BOOL c:INT', `where each has a parameter the other lacks, both stay (${shown(fb.io)})`);
+    assert(fb.io[0].optional === true && fb.ioComplete === false && fb.origin === 'pack', 'an input the dump knows may be left out stays so; a list the two do not agree on is in doubt');
     const same = after(block, 'FUNCTION_BLOCK FB_T\nVAR_INPUT\n    old : LREAL;\nEND_VAR\nVAR_OUTPUT\n    q : BOOL;\nEND_VAR\nEND_FUNCTION_BLOCK\n');
     assert(shown(same.io) === 'a:INT old:LREAL q:BOOL' && same.ioComplete === true, `one with nothing new gives the types; what it lacks stays, in its place (${shown(same.io)})`);
     assert(fb.extendsType === 'FB_Base' && fb.actions.join() === 'Go', `the base comes from the pack, the actions stay (${fb.extendsType}; ${fb.actions})`);
@@ -64,6 +64,8 @@ function merge() {
     const enumeration = after({ kind: 'enum', name: 'E_T', origin: 'sig', baseType: '', values: [{ name: 'eA', value: '' }, { name: 'eZ', value: '' }] }, 'TYPE E_T :\n(eA := 4, eB := 5) UINT;\nEND_TYPE\n');
     assert(shown(enumeration.values) === 'eA:=4 eB:=5 eZ:' && enumeration.baseType === 'UINT', `an enumeration takes the pack's values and base (${shown(enumeration.values)}; ${enumeration.baseType})`);
     assert(after({ kind: 'alias', name: 'T_T', baseType: 'DWORD' }, 'TYPE T_T : STRING(23);\nEND_TYPE\n').baseType === 'STRING(23)', 'an alias takes the pack\'s type');
+    const kw = after({ kind: 'function', name: 'F_T', returnType: 'BOOL', io: [row('Abstract', 'INT', { scope: 'VAR_INPUT' })] }, 'FUNCTION F_T : BOOL\nVAR_INPUT\n    Abstract_ : DINT;\nEND_VAR\nEND_FUNCTION\n');
+    assert(shown(kw.io) === 'Abstract:DINT', `a parameter the pack spells with _ because its name is a keyword is the same one (${shown(kw.io)})`);
     const typed = (was, now) => after({ kind: 'alias', name: 'T_T', baseType: was }, `TYPE T_T : ${now};\nEND_TYPE\n`).baseType;
     assert(typed('STRING(10)', 'STRING(23)') === 'STRING(10)' && typed('STRING', 'STRING(23)') === 'STRING(23)' && typed('ARRAY[1..5] OF SynA.T_X', 'ARRAY[1..9] OF T_X') === 'ARRAY[1..5] OF SynA.T_X' && typed('ARRAY[1..5] OF INT', 'ARRAY[1..5, 1..2] OF INT') === 'ARRAY[1..5, 1..2] OF INT',
         'a size stays as the project has it, where nothing else differs');
@@ -148,6 +150,12 @@ async function compiled() {
             'TYPE E_T :\n(eA := 1, eNew := 2) INT;\nEND_TYPE\n', 't : E_T; u : E_U;', 't := eA; u := eNew;'],
         ['an input the dump does not call required is not', [{ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'BOOL', io: [row('a', 'INT', { scope: 'VAR_INPUT' }), row('p', 'INT', { scope: 'VAR_INPUT' })] }],
             'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : INT;\n    p : INT;\nEND_VAR\nEND_FUNCTION\n', 'b : BOOL;', 'b := F_T(a := 1);'],
+        ['an in-out the .tmc writes as a reference keeps its array size', [{ kind: 'fb', name: 'FB_T', io: [row('a', 'REFERENCE TO ARRAY [1..200] OF INT', { scope: 'VAR_IN_OUT' })] }],
+            'FUNCTION_BLOCK FB_T\nVAR_IN_OUT\n    a : ARRAY[1..100] OF INT;\nEND_VAR\nEND_FUNCTION_BLOCK\n', 'f : FB_T; b : ARRAY[1..200] OF INT;', 'f(a := b);'],
+        ['so does an array of strings', [{ kind: 'struct', name: 'ST_T', members: [row('a', 'ARRAY[1..200] OF STRING')] }],
+            'TYPE ST_T :\nSTRUCT\n    a : ARRAY[1..100] OF STRING(80);\nEND_STRUCT\nEND_TYPE\n', 's : ST_T;', "s.a[150] := 'x';"],
+        ['a pack with a new parameter that left another out', [{ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'BOOL', io: [row('a', 'INT', { scope: 'VAR_INPUT' }), row('h', 'STRING', { scope: 'VAR_INPUT' }), row('b', 'INT', { scope: 'VAR_INPUT' })] }],
+            'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : INT;\n    b : INT;\n    c : INT := 1;\nEND_VAR\nEND_FUNCTION\n', 'b : BOOL; s : STRING;', 'b := F_T(1, s, 3);'],
         ['a dump of an older build gives way to the pack\'s list and order', [{ kind: 'function', name: 'F_T', origin: 'sig', returnType: 'BOOL', io: [row('a', 'INT', { scope: 'VAR_INPUT' }), row('c', 'STRING', { scope: 'VAR_INPUT' })] }],
             'FUNCTION F_T : BOOL\nVAR_INPUT\n    a : INT;\n    b : INT;\n    c : STRING;\nEND_VAR\nEND_FUNCTION\n', 'b : BOOL;', "b := F_T(1, 2, 'x');"]
     ]);

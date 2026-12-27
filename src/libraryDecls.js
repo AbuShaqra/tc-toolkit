@@ -1113,31 +1113,39 @@ function exactType(other, pack) {
         for (let before = ''; before !== text;) { before = text; text = text.replace(/\([^()]*\)/g, ''); }
         return text.replace(/\b(w?string)\s*\[\]/g, '$1').replace(/\b\w+\s*\.\s*(?=[a-z_])/g, '').replace(/\s+/g, '');
     };
-    return shape(other) === shape(pack) && (other.includes('(') || !pack.includes('(')) ? other : pack;
+    // An array's bounds count for more than the length its strings lack
+    return shape(other) === shape(pack) && (other.includes('(') || !pack.includes('(') || other.includes('[')) ? other : pack;
 }
 
 /**
  * The parameters of a block, a function or a method of which a pack of the same version has a list too. A pack may leave
  * one out, so the other source's list and order stay when the pack has nothing it lacks. When it has, the other source is
- * of an older build and the pack's list counts.
+ * of an older build and the pack's list counts; but where each has one the other lacks, which is right is not known, and
+ * the pack's further ones follow the other source's as inputs a call may leave out.
  * @param {RawMember[]|undefined} other
  * @param {RawMember[]|undefined} pack
- * @returns {{rows: RawMember[], fromPack: boolean, dropped: boolean}} `fromPack`: the list is the pack's; `dropped`: without
- *   one that the other source has.
+ * @returns {{rows: RawMember[], fromPack: boolean, mixed: boolean}} `fromPack`: the list is the pack's; `mixed`: each
+ *   source has one the other lacks.
  */
 function exactParams(other, pack) {
     const by = (/** @type {RawMember[]|undefined} */ rows) => new Map((rows || []).map(r => [r.name.toLowerCase(), r]));
-    const [before, now] = [by(other), by(pack)];
+    const before = by(other);
+    // A pack writes a name that is a keyword with a `_` behind it
+    const own = (pack || []).map(r => { const as = before.has(r.name.toLowerCase()) ? null : before.get(r.name.toLowerCase().replace(/_$/, '')); return as ? { ...r, name: as.name } : r; });
+    const now = by(own);
     const made = (/** @type {RawMember|undefined} */ old, /** @type {RawMember|undefined} */ row) => {
         if (!old || !row) return /** @type {RawMember} */ (old || row);
         // Only a default that the pack writes says something of whether a call may leave the input out
-        const { optional, ...rest } = { ...old, ...row, type: exactType(old.type, row.type), value: row.value || old.value || '' };
+        const { optional, ...rest } = { ...old, ...row, type: exactType(row.scope === 'VAR_IN_OUT' ? old.type.replace(/^\s*REFERENCE\s+TO\s+/i, '') : old.type, row.type), value: row.value || old.value || '' };
         const known = old.optional !== undefined ? old.optional : (row.optional === true ? true : undefined);
         return known === undefined ? rest : { ...rest, optional: known };
     };
     const newer = [...now.keys()].some(name => !before.has(name));
-    return { rows: newer ? (pack || []).map(r => made(before.get(r.name.toLowerCase()), r)) : (other || []).map(r => made(r, now.get(r.name.toLowerCase()))),
-        fromPack: newer, dropped: newer && [...before.keys()].some(name => !now.has(name)) };
+    const mixed = newer && [...before.keys()].some(name => !now.has(name));
+    const kept = (other || []).map(r => made(r, now.get(r.name.toLowerCase())));
+    const rows = mixed ? [...kept, ...own.filter(r => !before.has(r.name.toLowerCase())).map(r => ({ ...r, optional: true }))]
+        : newer ? own.map(r => made(before.get(r.name.toLowerCase()), r)) : kept;
+    return { rows, fromPack: newer, mixed };
 }
 
 /**
@@ -1156,11 +1164,11 @@ function takeExact(had, d) {
             ...(old || []).filter(r => !names.has(r.name.toLowerCase()))];
     };
     if (d.kind === 'fb' || d.kind === 'function') {
-        const { rows, fromPack, dropped } = exactParams(had.io, d.io);
+        const { rows, fromPack, mixed } = exactParams(had.io, d.io);
         had.io = rows;
         if (fromPack && had.kind === 'fb') had.ioComplete = false;
-        // One that is gone may be one the pack left out: the declaration is the pack's now, with the doubt that brings
-        if (dropped) had.origin = 'pack';
+        // The list is a guess then: the declaration has the doubt of one that only a pack gives
+        if (mixed) had.origin = 'pack';
     }
     if (d.kind === 'function') had.returnType = exactType(had.returnType, d.returnType);
     if (d.kind === 'fb' || d.kind === 'interface') {
