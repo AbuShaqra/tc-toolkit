@@ -1435,8 +1435,7 @@ Both checks read the files **as saved on disk**.
 - **`compile` with `generateCpp`** also tries to generate the project's C++ once the check has no errors. The agent learns
   that it works, or gets the errors that stop it, with file, component and line where they are in your code, and which
   library symbols have no declaration on this PC. Ask for it when the project should run as C++: a clean check alone does not
-  promise that. The C++ is only a trial: nothing is written into your project. To keep the files, turn on
-  [*Generate C++*](#generate-c) for **Build Project**.
+  promise that. Nothing is written into your project; to keep the C++, turn on [*Generate C++*](#generate-c).
 
 A write is refused, with the reason:
 
