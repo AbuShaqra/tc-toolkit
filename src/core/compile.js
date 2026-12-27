@@ -214,6 +214,9 @@ function checkNotes(outcome, { definesWhere, dumpHint, dumpHintText }) {
     return notes;
 }
 
+/** A message without the path of the run's temporary folder. */
+const withoutTempFolder = (/** @type {string} */ text) => text.replace(/(?:[A-Za-z]:)?[\\/][^:*?"<>|\n]*?twincat-compile-\w+[\\/]/g, '');
+
 /**
  * The errors of a C++ generation, from what the compiler printed.
  * @param {string} log
@@ -230,9 +233,12 @@ function placeGenerateErrors(log, run) {
     const other = [];
     const seen = new Set();
     for (const text of String(log || '').split(/\r?\n/)) {
-        const m = /^\s*(?:(.+?):(\d+):(\d+):\s*)?error:\s*(\S.*)$/i.exec(text);
-        const key = m && [path.basename(m[1] || ''), m[2], m[3], m[4]].join(':');
-        if (!m || seen.has(key)) continue;
+        // `1.st:2:5: error: …`, `1.st: error: …`, `[library] error: …` or `error: …`; not an excerpt of the source (`  2 | …`)
+        const found = /^\s*(?:(\[[^\]]+\])\s*)?(?:(.+?)(?::(\d+):(\d+))?:\s*)?error:\s*(\S.*)$/i.exec(/^\s*\d*\s*\|/.test(text) ? '' : text);
+        if (!found) continue;
+        const m = ['', found[2] || '', found[3], found[4], `${found[1] ? `${found[1]} ` : ''}${withoutTempFolder(found[5])}`];
+        const key = [path.basename(m[1]), m[2], m[3], m[4]].join(':');
+        if (seen.has(key)) continue;
         seen.add(key);
         const name = path.basename(m[1] || '').toLowerCase();
         const input = byName.get(name);
@@ -241,7 +247,10 @@ function placeGenerateErrors(log, run) {
             const at = mapUnitPosition(input.unit, { line: Number(m[2]), column: Number(m[3]) });
             problems.push({ filePath: input.filePath, componentId: at.componentId, pane: at.pane, line: at.line, column: at.column, endLine: at.endLine, endColumn: at.endColumn, severity: 'error', message: m[4], exact: at.exact });
         } else if (library) {
-            const symbol = library.globalListName || (/^\s*(?:TYPE|FUNCTION_BLOCK|FUNCTION|INTERFACE)\s+(?:(?:PUBLIC|INTERNAL|ABSTRACT|FINAL)\s+)*(\w+)/im.exec(library.text) || ['', 'one of them'])[1];
+            // A file may hold several declarations: the last that starts at or before the error
+            const before = library.text.split('\n').slice(0, Number(m[2]) || 1).join('\n');
+            const heads = [...before.matchAll(/^\s*(?:TYPE|FUNCTION_BLOCK|FUNCTION|INTERFACE)\s+(?:(?:PUBLIC|INTERNAL|ABSTRACT|FINAL)\s+)*(\w+)/gim)];
+            const symbol = library.globalListName || (heads.length > 0 ? heads[heads.length - 1][1] : '(not known)');
             other.push(`in the declaration of the library symbol ${symbol}: ${m[4]}`);
         } else other.push(m[4]);
     }
@@ -274,7 +283,7 @@ async function tryGenerateCpp({ result, library, compilerRun }) {
     const gen = await runGenerate({ ...compilerRun, stem: 'project' });
     if (gen.status === 'cancelled') return null;
     const lines = [gen.cppText, gen.hppText].reduce((n, t) => n + (t ? t.split('\n').length : 0), 0);
-    return { ...trial, status: gen.status, message: gen.message, lines, libraries, durationMs: gen.durationMs, ...(gen.status === 'failed' ? placeGenerateErrors(gen.log, compilerRun) : {}) };
+    return { ...trial, status: gen.status, message: withoutTempFolder(gen.message), lines, libraries, durationMs: gen.durationMs, ...(gen.status === 'failed' ? placeGenerateErrors(gen.log, compilerRun) : {}) };
 }
 
 /**

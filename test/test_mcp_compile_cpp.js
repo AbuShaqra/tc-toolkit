@@ -34,6 +34,10 @@ function placing() {
     assert(got.problems.length === 1 && got.problems[0].filePath === input.filePath && got.problems[0].line === 2 && got.problems[0].column === 5 && got.problems[0].pane === 'decl',
         `PLACE: an error on its file, component and line, once (${JSON.stringify(got.problems)})`);
     assert(got.other.join('|') === 'in the declaration of the library symbol ST_Lib: first|in the declaration of the library symbol GVL_Lib: second|nowhere', `PLACE: one in a library declaration names the symbol, one without a place stays (${got.other.join('|')})`);
+    const rest = placeGenerateErrors(['1.st: error: no line', '[iec-std] error: of a library', '    7 | s := \'x: error: y\';', 'lib-3.st:6:3: error: in the second', 'Error: Cannot write C:\\T\\twincat-compile-Ab1\\project.cpp'].join('\n'),
+        /** @type {any} */ ({ inputs: [input], extraFiles: [{ name: 'lib-3.st', text: 'TYPE ST_A :\nSTRUCT\nEND_STRUCT\nEND_TYPE\nFUNCTION_BLOCK FB_B\nVAR\nEND_VAR\nEND_FUNCTION_BLOCK\nTYPE ST_C :\nSTRUCT\nEND_STRUCT\nEND_TYPE', globalListName: null }] }));
+    assert(rest.problems.length === 1 && rest.problems[0].filePath === input.filePath && rest.problems[0].line === 1 && rest.problems[0].message === 'no line', `PLACE: an error with a file and no line is on that object (${JSON.stringify(rest.problems)})`);
+    assert(rest.other.join('|') === '[iec-std] of a library|in the declaration of the library symbol FB_B: in the second|Cannot write project.cpp', `PLACE: the library named, the nearest declaration of a shared file, no temp folder, no source line (${rest.other.join('|')})`);
 }
 
 (async () => {
@@ -55,19 +59,25 @@ function placing() {
         const write = (/** @type {string} */ ...code) => fs.writeFileSync(pou, pouXml('P_LibUse', 'PROGRAM P_LibUse\r\nVAR\r\n\tbOk : BOOL;\r\n\tnSum : DINT;\r\nEND_VAR', code.join('\r\n')));
         write('nSum := F_SynAdd(nA := 1, nB := 2);');
         const cache = createProjectCache(root);
-        const tool = /** @type {any} */ (createBuildTools(/** @type {any} */ ({ root: async () => root, projects: async () => cache.get(), lsp: async () => { throw new Error('not used'); },
-            unsavedDir: () => path.join(temp, 'unsaved'), configDir: () => path.join(temp, 'config'), settingsEnv: {} })).find((t) => t.name === 'compile'));
+        let crashing = '';
+        const toolOf = () => /** @type {any} */ (createBuildTools(/** @type {any} */ ({ root: async () => root, projects: async () => cache.get(), lsp: async () => { throw new Error('not used'); },
+            unsavedDir: () => path.join(temp, 'unsaved'), configDir: () => path.join(temp, 'config'), settingsEnv: crashing ? { TC_TOOLKIT_COMPILER_PATH: crashing } : {} })).find((t) => t.name === 'compile'));
+        const tool = toolOf();
         /** @type {string[]} */
         let progress = [];
+
         const run = async (/** @type {any} */ args, cancelAt = '') => {
             progress = [];
             let cancelled = false;
             /** @type {Array<() => void>} */
             const listeners = [];
-            const text = await tool.run(args, { cancelled: () => cancelled, onCancelled: (/** @type {() => void} */ fn) => { if (cancelled) fn(); else listeners.push(fn); },
+            const text = await toolOf().run(args, { cancelled: () => cancelled, onCancelled: (/** @type {() => void} */ fn) => { if (cancelled) fn(); else listeners.push(fn); },
                 progress: (/** @type {string} */ m) => { progress.push(m); if (cancelAt && m.includes(cancelAt)) setTimeout(() => { cancelled = true; listeners.forEach((fn) => fn()); }, 50); }, request: async () => null, clientCapabilities: {} });
             return String(text);
         };
+        const runTemp = path.join(temp, 'run');
+        fs.mkdirSync(runTemp);
+        for (const name of ['TEMP', 'TMP', 'TMPDIR']) process.env[name] = runTemp;
         const files = () => fs.readdirSync(root, { recursive: true }).length;
         const before = files();
         const project = 'TcToolkitSample2_PLC';
@@ -95,7 +105,19 @@ function placing() {
         assert(/: 1 error\(s\)/.test(wrong) && /C\+\+ generation: not tried, the check has errors/.test(wrong) && !progress.some((m) => /Generating/.test(m)), 'ERRORS: a check with errors generates nothing');
 
         write('nSum := 1;');
-        assert(await run({ project, generateCpp: true }, 'Generating') === 'Cancelled.', 'CANCEL: during the generation');
+        assert(await run({ project, generateCpp: true }, 'Generating') === 'Cancelled.' && fs.readdirSync(runTemp).length === 0, `CANCEL: during the generation, and its folder is gone (${fs.readdirSync(runTemp)})`);
+
+        assert(await run({ project }, 'Checking') === 'Cancelled.' && fs.readdirSync(runTemp).length === 0, 'CANCEL: so during the check');
+
+        const both = await run({ generateCpp: true });
+        assert((both.match(/C\+\+ generation: works/g) || []).length === 2 && !/twincat-compile-/.test(both), 'ALL: each project has its own answer');
+
+        // A compiler that checks and then crashes
+        const crash = path.join(temp, 'crash.cjs');
+        fs.writeFileSync(crash, `if (process.argv.includes('--check')) require(${JSON.stringify(path.resolve(__dirname, '..', 'resources', 'compiler', 'compiler.cjs'))}); else { console.error('x.cjs:1\\n\\nRangeError: Maximum call stack size exceeded\\n    at f\\n\\nNode.js v1'); process.exit(1); }`);
+        crashing = crash;
+        const crashed = await run({ project, generateCpp: true });
+        assert(/C\+\+ generation: did not finish\. .*RangeError: Maximum call stack/.test(crashed), `CRASH: the reason, not the last line (${crashed.split('\n').filter((l) => /C\+\+ gen/.test(l))})`);
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }
