@@ -1,22 +1,20 @@
 /**
  * @file scripts/landing-page/record-demo.js
- * @description Records the landing page's IDE demo and screenshot in a real VS Code (code-server):
- *   site/assets/demo.mp4, demo.webm, demo-poster.png (the video) and ide.png (the full-window screenshot).
- * With THEME=light VS Code runs in its light theme and the files are demo-light.mp4, demo-light.webm and
- * demo-light-poster.png (no ide.png): the website shows them to a visitor whose system is light.
+ * @description Takes the full-window screenshot of a real VS Code (code-server) for link previews of the website:
+ *   site/assets/ide.png. Its helpers also serve capture-docs.js, which takes the pictures of the pages (THEME=light: in
+ * VS Code's light theme).
  *
- * The demo: open MAIN from PLC Objects, type with an IF snippet and completion of a global variable
+ * The session: open MAIN from PLC Objects, type with an IF snippet and completion of a global variable
  * list and its member, then TC Toolkit: Go Online, and live values appear next to every variable.
  *
  * Everything on screen is the extension as it ships, running in code-server, except the PLC: there is
  * no PLC here, so a DEMO COPY of the extension (made in a temp folder, never in the repo) has two
  * patches. Go Online connects to the in-memory PLC of test/_fakeAds.js with ticking values, and the
- * code check reports that PLC as running the code on screen. The page's caption says the values are
- * simulated. The workspace is a temp copy of sample/TcToolkitSample, so the repo is never edited.
+ * code check reports that PLC as running the code on screen. The workspace is a temp copy of sample/TcToolkitSample, so the repo is never edited.
  *
  * Dev-only (not shipped; .vscodeignore excludes scripts/landing-page/). Needs:
  *   - code-server (https://github.com/coder/code-server/releases): CODE_SERVER=/path/to/bin/code-server
- *   - Playwright with Chromium, and ffmpeg/ffprobe (libx264, libvpx-vp9)
+ *   - Playwright with Chromium
  *   - the repo's npm dependencies installed (the demo copy uses them)
  *
  *     CODE_SERVER=/opt/code-server/bin/code-server node scripts/landing-page/record-demo.js
@@ -122,8 +120,7 @@ async function waitForServer(url, ms) {
 
 /** Opens the workbench in a persistent browser profile (workspace trust is kept there) and trusts the sample copy. */
 async function openWorkbench(o = {}) {
-    const ctx = await chromium.launchPersistentContext(PROFILE, { viewport: { width: o.width || W, height: H }, deviceScaleFactor: o.dsf || 1,
-        ...(o.videoDir ? { recordVideo: { dir: o.videoDir, size: { width: W, height: H } } } : {}) });
+    const ctx = await chromium.launchPersistentContext(PROFILE, { viewport: { width: o.width || W, height: H }, deviceScaleFactor: o.dsf || 1 });
     const p = ctx.pages()[0] || await ctx.newPage();
     // The status bar names the keyboard's layout: without the browser's map it is the default, not this machine's
     await p.addInitScript(() => { Object.defineProperty(navigator, 'keyboard', { value: undefined }); });
@@ -145,7 +142,7 @@ async function raiseSplitter(p, y) {
     throw new Error('no splitter on screen');
 }
 
-/** The scripted session. Returns the time (ms since epoch) the part worth keeping began. */
+/** The scripted session. */
 async function play(p) {
     const w = (ms) => p.waitForTimeout(ms);
     const type = async (t, d = 80) => { for (const ch of t) { await p.keyboard.type(ch); await w(d); } };
@@ -155,7 +152,6 @@ async function play(p) {
     if ((await startView.getAttribute('aria-expanded')) === 'true') await startView.click();
     if (!(await row('Program — MAIN').count())) await row('POUs').click();
     await p.mouse.move(150, 345); await w(500);
-    const began = Date.now();
     await w(600);
     await row('Program — MAIN').click(); await w(5000);
     await raiseSplitter(p, 330);
@@ -180,7 +176,6 @@ async function play(p) {
     await p.keyboard.press('Control+Shift+P'); await w(300);
     await type('Notifications: Clear All', 20); await w(400); await p.keyboard.press('Enter');
     await p.mouse.move(1200, 870); await w(6500);
-    return began;
 }
 
 /** Starts code-server on the workspace copy (127.0.0.1 only, no password) and waits until it answers. */
@@ -215,33 +210,11 @@ if (require.main === module) (async () => {
     try {
         fs.mkdirSync(OUT_DIR, { recursive: true });
 
-        // 1. The video.
-        let { ctx, p } = await openWorkbench({ videoDir: path.join(TMP, 'video') });
-        const name = LIGHT ? 'demo-light' : 'demo';
-        const began = await play(p);
-        const ended = Date.now();
-        await p.screenshot({ path: path.join(OUT_DIR, `${name}-poster.png`) });
-        const video = p.video();
+        const { ctx, p } = await openWorkbench({ dsf: 2 });
+        await play(p);
+        await p.screenshot({ path: path.join(OUT_DIR, 'ide.png') });
         await ctx.close();
-        const raw = await video.path();
-        const duration = Number(spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', raw], { encoding: 'utf8' }).stdout);
-        // The recording starts when the browser opens; keep the scripted part only.
-        const start = Math.max(0, duration - (ended - began) / 1000 - 0.3).toFixed(2);
-        const ff = (args) => { const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'inherit' }); if (r.status !== 0) throw new Error('ffmpeg failed'); };
-        ff(['-ss', start, '-i', raw, '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '27', '-preset', 'slow', '-movflags', '+faststart', path.join(OUT_DIR, `${name}.mp4`)]);
-        ff(['-ss', start, '-i', raw, '-an', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '40', '-row-mt', '1', path.join(OUT_DIR, `${name}.webm`)]);
-
-        // 2. The full-window screenshot at 2x: the same session on a fresh copy of the sample.
-        if (!LIGHT) {
-            execFileSync('git', ['checkout', '-q', '--', '.'], { cwd: WS });
-            ({ ctx, p } = await openWorkbench({ dsf: 2 }));
-            await play(p);
-            await p.screenshot({ path: path.join(OUT_DIR, 'ide.png') });
-            await ctx.close();
-        }
-
-        console.log('written:', [`${name}.mp4`, `${name}.webm`, `${name}-poster.png`, ...(LIGHT ? [] : ['ide.png'])]
-            .map(f => `${f} ${(fs.statSync(path.join(OUT_DIR, f)).size / 1024).toFixed(0)} KB`).join(', '));
+        console.log(`written: ide.png ${(fs.statSync(path.join(OUT_DIR, 'ide.png')).size / 1024).toFixed(0)} KB`);
     } finally {
         await stopServer(server);
     }

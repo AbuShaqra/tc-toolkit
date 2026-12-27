@@ -52,19 +52,6 @@
         setTimeout(() => { b.textContent = 'Copy'; }, 2000);
     }));
 
-    // The demo in the visitor's theme. The page's <source media> picks it, but older browsers take the first one listed
-    const demo = $('.demo video'), light = matchMedia('(prefers-color-scheme: light)');
-    const pick = () => {
-        const name = light.matches ? 'demo-light' : 'demo';
-        demo.poster = `assets/${name}-poster.png`;
-        if (demo.currentSrc && !demo.currentSrc.includes(`/${name}.`)) demo.src = `assets/${name}.mp4`;
-    };
-    if (demo) {
-        pick();
-        demo.addEventListener('loadedmetadata', pick);
-        light.addEventListener('change', pick);
-    }
-
     // Screenshots at full size
     const big = $('#ui-big');
     $$('.zoom').forEach(b => b.addEventListener('click', () => {

@@ -130,14 +130,13 @@ every push to `main` that touches them (and by hand). None of it ships in the VS
   colours are variables at its top, once for light and once for dark, and `prefers-color-scheme` picks), `assets/site.js`
   (the only script: menu, search, copy buttons, full-size screenshots, the settings filter, moved anchors, the dot
   diagram of the landing page and its agent session; pages read without it, and reduced motion keeps both still),
-  `assets/fonts/` (Host Grotesk and Geist Mono, each with its OFL licence; no page loads anything from another host), the
-  IDE demo (`demo.mp4`, `demo.webm`, `demo-poster.png`; it plays by itself, muted, in a loop, by the user's decision) and
+  `assets/fonts/` (Host Grotesk and Geist Mono, each with its OFL licence; no page loads anything from another host), and
   the full-window screenshot (`ide.png`, used only as the link-preview `og:image`). `index.html` is a source, not a page to
   open: the build fills its `<!--#name …-->` comments (head, header, footer, screenshots) and highlights its code. The logo
   in the header is drawn in `build-site.js` (`MARK`, the shapes of the extension's icon without its tile); the tab icon
   is `media/marketplace-icon.png`.
 - **Pictures of VS Code come in two themes.** A visitor whose system is light gets `assets/light/<name>.png` in place of
-  `docs/images/<name>.png`, and `demo-light.*` in place of `demo.*`. Take both when the UI changes: each capture script
+  `docs/images/<name>.png`. Take both when the UI changes: each capture script
   below makes the dark set, and the light one with `THEME=light`. `test_site_build.js` fails when a light picture is
   missing or has another size. The extension ships only the dark ones.
 - **`scripts/landing-page/build-site.js`** — builds `_site/` (git-ignored) with `marked` (an exact devDependency for the
@@ -159,12 +158,12 @@ every push to `main` that touches them (and by hand). None of it ships in the VS
   MCP server's real output, shortened where it says `…`. To take it again: start `node src/mcp/server.js` over stdio and call `suggest_libraries`
   (`{"task":"switch a servo axis on and move it to an absolute position","limit":3}`), `find_library_symbol`
   (`{"name":"MC_PowerOn"}`) and `get_library_symbol` (`{"name":"MC_Power","library":"Tc2_MC2"}`). It names the stub pack version it came from.
-- **`scripts/landing-page/record-demo.js`** — re-records the IDE demo (`demo.mp4`/`.webm`/`-poster.png`) and the
-  full-window screenshot (`ide.png`) in a real VS Code: code-server (`CODE_SERVER=<path to bin/code-server>`, bound
+- **`scripts/landing-page/record-demo.js`** — takes the full-window screenshot for link previews
+  (`ide.png`) in a real VS Code, and starts it for `capture-docs.js`: code-server (`CODE_SERVER=<path to bin/code-server>`, bound
   to 127.0.0.1 for the run) with a temp copy of the extension and of `sample/TcToolkitSample`. The copy has two
   demo-only patches, applied by `patchOnce` (which fails if the code they target moved): Go Online connects to the
   in-memory PLC of `test/_fakeAds.js` with ticking values, and the code check reports that PLC as running the code
-  on screen. So the values are simulated, as the page's caption says. Needs Playwright, Chromium and ffmpeg.
+  on screen. So the values are simulated. Needs Playwright and Chromium.
   It runs on Windows too, with the release's `bin/code-server.cmd`. Its VS Code has `tcToolkit.tests.libraryStubs` off (the
   sample's tests call no library), so the time in the Test Explorer shot is one without stub packs.
   Re-run it when the UI changes, so the page does not show an old look.
