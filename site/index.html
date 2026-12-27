@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- Hand-written. The build (scripts/landing-page/build-site.js) fills in the "#name" comments (the head, the header and
-     footer every page shares, README's table of needs, and each screenshot with its size), highlights the code and turns
-     links to the user guide on GitHub into links to its pages here. Look at _site/index.html, not at this file. -->
+     footer every page shares, and each screenshot with its size), highlights the code and turns links to the user guide on
+     GitHub into links to its pages here. Look at _site/index.html, not at this file. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -12,98 +12,62 @@
 <!--#header-->
 <main id="content" tabindex="-1">
 
-<div class="hero"><div class="in">
-  <div>
-    <h1>Write your PLC code in VS&nbsp;Code<span class="sq"></span></h1>
-    <p>TC Toolkit opens TwinCAT&nbsp;3 PLC projects as Structured Text instead of XML. Edit, check and test without TwinCAT installed. Build and go online when it is.</p>
-    <div class="acts"><a class="btn red" href="https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit">Install from the Marketplace</a><a class="btn" href="#start">How to start</a></div>
-    <div class="cmd"><code>code --install-extension a-abushaqra.twincat-plc-toolkit</code><button class="cp" type="button">Copy</button></div>
-    <p class="free">Free and open source, AGPL-3.0-or-later. Includes free stub packs for more than 150 TwinCAT libraries: <a href="#stubs">your tests compile, and your AI agent looks up real blocks</a>.</p>
+<div class="hero">
+  <div class="in">
+    <h1>Write PLC code in VS&nbsp;Code</h1>
+    <div class="intro" id="start">
+      <p>TC Toolkit opens TwinCAT&nbsp;3 PLC projects as Structured Text instead of XML. Edit, check and test without TwinCAT installed. Build and go online when it is.</p>
+      <div class="acts">
+        <a class="btn p" href="https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit">Install from the Marketplace</a><a class="btn" href="docs/get-started.html">How to start</a>
+        <div class="cmd"><code>code --install-extension <span>a-abushaqra.twincat-plc-toolkit</span></code><button class="cp" type="button">Copy</button></div>
+      </div>
+    </div>
   </div>
-  <figure class="demo">
+  <div class="signal"><canvas id="signal" role="img" aria-label="A timing diagram drawn in dots: an enable request, the status of the drive, and the position of the axis"></canvas><div class="in" aria-hidden="true"><span>bEnable</span><span>Status</span><span>Position</span></div></div>
+  <figure class="demo in">
     <div class="win"><video autoplay muted loop playsinline poster="assets/demo-poster.png" width="1600" height="900" aria-label="Typing in the TC Toolkit editor: a snippet, completion of a global variable list and its members, then going online with live values next to every variable">
+      <source src="assets/demo-light.mp4" type="video/mp4" media="(prefers-color-scheme: light)">
+      <source src="assets/demo-light.webm" type="video/webm" media="(prefers-color-scheme: light)">
       <source src="assets/demo.mp4" type="video/mp4">
       <source src="assets/demo.webm" type="video/webm">
     </video></div>
     <figcaption>Type with a snippet and completion, then go online: live values appear next to your code. Recorded in VS Code; the PLC values are simulated.</figcaption>
   </figure>
-</div></div>
+</div>
 
-<section class="band alt" id="start"><div class="in">
-  <h2>From install to first edit</h2>
-  <p class="lead">Editing needs nothing but VS Code.</p>
-  <ol class="steps">
-    <li><h3>Install</h3><p>Search for <b>TC Toolkit</b> in the Extensions view. On an offline PC, use the <a href="docs/get-started.html#install-without-the-marketplace">VSIX file</a>.</p></li>
-    <li><h3>Open your project folder</h3><p>The TC Toolkit icon in the Activity Bar shows its objects and libraries. No project yet? <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#create-a-new-twincat-project">Create one</a> without XAE.</p></li>
-    <li><h3>Open a <code>.TcPOU</code></h3><p>If it shows raw XML, right-click the tab and choose <b>Reopen Editor With… → TC Toolkit</b>.</p></li>
-  </ol>
+<section class="band alt" id="features"><div class="in">
+  <h2>The whole job in one window</h2>
+  <ul class="grid">
+    <li class="half" id="edit"><h3>Edit Structured Text, not XML</h3>
+      <p>Declaration on top, implementation below. Your edits go back into the original file and the rest stays byte for byte. Rename, references and completion work across the project.</p>
+      <p class="need">Needs VS Code 1.67 or newer. No TwinCAT. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#two-pane-editor">About the editor</a></p>
+      <!--#shot docs/images/two-pane-editor.png | The two-pane editor on FB_Cylinder: declaration on top, implementation below --></li>
+    <li class="half" id="check"><h3>Check the whole project offline</h3>
+      <p><b>Build Project</b> runs the bundled IEC 61131-3 compiler on what you see, unsaved edits included. Errors land on the right line, and nothing is written into your project.</p>
+      <p class="need">Needs Node.js 22 or newer. VS Code's own is enough when it is 22+. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#build-project">About Build Project</a></p>
+      <!--#shot docs/images/define-hint.png | Build Project on MAIN: one warning, in the pane and in the Problems panel --></li>
+    <li id="quality"><h3>Unit test your function blocks</h3>
+      <p>Write tests in Structured Text and run them on your PC from the Test Explorer. Move the clock, replace a block with a mock. No PLC, no TwinCAT runtime.</p>
+      <p class="need">Needs Node.js 22 or newer, and g++ 7 or later. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#unit-tests">Write a first test</a></p>
+      <!--#shot docs/images/test-explorer.png | Test Explorer after a run: 18 of 18 passed --></li>
+    <li id="review"><h3>Review code changes, not XML</h3>
+      <p>Git diffs show the Structured Text only. LineIds, GUIDs and timestamps are left out.</p>
+      <p class="need">Needs a project in a Git repository. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#compare-twincat-xml-as-st">About ST diffs</a></p>
+      <!--#shot docs/images/st-diff.png | Compare with Git (ST) on FB_Cylinder: the committed code on the left, the working copy on the right, with the added lines highlighted --></li>
+    <li id="run"><h3>Build with XAE and go online</h3>
+      <p>Live values next to the variables. Activating, starting and stopping always ask first. Writing values is off until you allow it.</p>
+      <p class="need">Needs TwinCAT, or <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#connection-modes">direct mode</a> to go online without it. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#online-monitoring-live-values-write-plc-watch">About online monitoring</a></p>
+      <!--#shot docs/images/online.png | MAIN online: PLC Run and Online in the header, and live values next to the variables in both panes. The values are simulated --></li>
+  </ul>
 </div></section>
 
-<section class="band" id="features"><div class="in">
-  <h2>One window for the whole job</h2>
-  <p class="lead">Jump to the part you need, or read on.</p>
-  <ul class="jump"><li><a href="#edit">Edit</a></li><li><a href="#check">Check</a></li><li><a href="#quality">Test</a></li><li><a href="#stubs">Library stubs</a></li><li><a href="#ai">AI agents</a></li><li><a href="#library-refs">Libraries</a></li><li><a href="#review">Review</a></li><li><a href="#run">Run</a></li><li><a href="#needs">What you need</a></li></ul>
-
-  <section class="job" id="edit"><div>
-    <h3>Edit Structured Text, not XML</h3>
-    <p class="say">Declaration on top, implementation below, for every POU, method, property and action.</p>
-    <ul class="pts">
-      <li><b>Clean files.</b> Your edits go back into the original file and the rest stays byte for byte, so TwinCAT and Git see only what you changed.</li>
-      <li><b>Go to Definition and Find References</b> across the whole project. Completion also knows its libraries.</li>
-      <li><b>Live checks that stay quiet when unsure.</b> What cannot be fully resolved is never flagged.</li>
-      <li><b>Rename with references.</b> Create, move, copy and rename objects, with the <code>.plcproj</code> kept in sync.</li>
-    </ul>
-    <p class="need"><b>Needs</b>VS Code 1.67 or newer. No TwinCAT.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#two-pane-editor">About the editor</a>
-  </div><div class="shots">
-    <!--#shot docs/images/two-pane-editor.png | The two-pane editor on FB_Cylinder: declaration on top, implementation below -->
-    <!--#shot docs/images/completion.png | Completion after GVL_Hmi. lists the members of the global variable list with their types -->
-  </div></section>
-
-  <section class="job" id="check"><div>
-    <h3>Check the whole project offline</h3>
-    <p class="say"><b>Build Project</b> runs the bundled IEC 61131-3 compiler on what you see, unsaved edits included.</p>
-    <ul class="pts">
-      <li>Errors appear in the Problems panel and in the panes, on the right line.</li>
-      <li>By default it only checks. Nothing is written into your project.</li>
-      <li>If you want it, it also writes the project as C++ and compiles that with g++.</li>
-    </ul>
-    <p class="need"><b>Needs</b>Node.js 22 or newer. VS Code's own runtime is enough when it is Node.js 22+.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#build-project">About Build Project</a>
-  </div><div class="shots">
-    <!--#shot docs/images/define-hint.png | Build Project on MAIN: one warning, in the pane and in the Problems panel -->
-  </div></section>
-
-  <section class="job" id="quality"><div>
-    <h3>Unit test your function blocks</h3>
-    <p class="say">Write tests in Structured Text and run them on your PC from the Test Explorer. No PLC, no TwinCAT runtime.</p>
-    <ul class="pts">
-      <li><b>Kept out of the project.</b> <code>*.test.st</code> files never go into the <code>.plcproj</code>.</li>
-      <li><b>Timers and mocks.</b> Move the clock with <code>ADVANCE_TIME</code>, and replace a block or function with a mock.</li>
-      <li><b>Code that calls libraries</b> compiles too, with the <a href="#stubs">library stubs</a>.</li>
-    </ul>
-    <p class="need"><b>Needs</b>Node.js 22 or newer, and g++ 7 or later.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#unit-tests">Write a first test</a>
-  </div><div class="shots two">
-<pre><code class="language-st">TEST 'the timer fires in time'
-    VAR t : TON; END_VAR
-    t(IN := TRUE, PT := T#100MS);
-    ASSERT_FALSE(t.Q);
-    ADVANCE_TIME(T#150MS);
-    t(IN := TRUE, PT := T#100MS);
-    ASSERT_TRUE(t.Q);
-END_TEST</code></pre>
-    <!--#shot docs/images/test-explorer.png | Test Explorer after a run: 18 of 18 passed -->
-  </div></section>
-</div></section>
-
-<section class="band stubs" id="stubs"><div class="in">
+<section class="band" id="stubs"><div class="in">
   <h2>Real library blocks, without TwinCAT</h2>
-  <p class="lead">A stub pack declares one TwinCAT library: its blocks, functions and types under their real names, with empty bodies. TC Toolkit has a free pack for each of more than 150 libraries, and downloads the ones your project uses by itself.</p>
-  <ul class="hub">
-    <li class="use test"><h3>Your unit tests compile</h3><p>A block that calls <code>MC_Power</code> compiles and runs in a test on your PC. You check what your code asked the drive to do.</p><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#test-a-block-that-calls-a-library">Test a block that calls a library</a></li>
-    <li class="pack"><h3>Tc2_MC2</h3><p>One pack per library. Declarations only.</p>
-<pre tabindex="0"><code>FUNCTION_BLOCK MC_Power
+  <p class="lead">Free stub packs declare the blocks, functions and types of TwinCAT libraries under their real names. Your code that calls them compiles, completes and runs in a test on your PC.</p>
+  <ul class="grid">
+    <li class="wide"><p class="count">150+</p><p>TwinCAT libraries with a free stub pack. TC Toolkit downloads the ones your project uses by itself.</p></li>
+    <li><h3>One pack per library</h3><p>Declarations only. This is part of <code>Tc2_MC2</code>.</p>
+<pre><code class="language-decl">FUNCTION_BLOCK MC_Power
 VAR_IN_OUT  Axis : AXIS_REF;
 VAR_INPUT   Enable : BOOL;
             …
@@ -111,129 +75,63 @@ VAR_INPUT   Enable : BOOL;
             …
 VAR_OUTPUT  Status : BOOL;
             …</code></pre></li>
-    <li class="use editor"><h3>The editor knows the library</h3><p>On a PC without the library's data, PLC Libraries, completion and the live checks use the pack, and mark it <b>stub</b>.</p><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#stubs-in-plc-libraries">Stubs in PLC Libraries</a></li>
-    <li class="use agent"><span class="via">through the built-in MCP server</span><h3>Your AI agent looks it up</h3><p>It finds the right library and reads a block's real inputs and outputs, instead of guessing names and pins.</p></li>
+    <li class="half"><h3>Your test compiles and runs</h3><p>A block that calls <code>MC_Power</code>, tested on your PC. You check what your code asked the drive to do. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#test-a-block-that-calls-a-library">Test a block that calls a library</a></p>
+<pre><code class="language-decl">TEST 'a request enables the drive'
+    VAR
+        fb : FB_AxisEnable;
+        ax : Tc2_MC2.AXIS_REF;
+    END_VAR
+    fb(bEnable := TRUE, Axis := ax);
+    ASSERT_TRUE(fb.fbPower.Enable);
+END_TEST</code></pre></li>
+    <li class="half" id="library-refs"><h3>The editor knows the library</h3><p>Browse a library's blocks in PLC Libraries, insert a ready-to-fill call, or add a reference. Completion and live checks know the pins, also on a PC without the library. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#plc-libraries-explorer">About PLC Libraries</a></p>
+      <!--#shot docs/images/plc-libraries-stub.png | PLC Libraries: Tc2_Standard opened to its function blocks, functions and structures. Each row says part stub --></li>
   </ul>
+  <p class="fine">Stubs have no behaviour: outputs keep their initial values, so you test your logic, not the drive. They are for tests on a PC, never for the PLC. <i>Build Project</i> uses the libraries on your machine first. The packs are not made by or affiliated with Beckhoff. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-stubs">How the library stubs work</a></p>
+</div></section>
 
-  <div class="trace"><div>
-    <h3>What an agent gets</h3>
-    <p class="ask">Write a function block that switches a servo axis on and moves it to an absolute position.</p>
-    <p>The agent asks TC Toolkit before it writes. A name it guessed wrong is corrected before it reaches your code.</p>
-    <p>These are real answers of the MCP server, with stub packs 0.10.0. Left-out lines are marked …</p>
-  </div>
-  <ol>
-    <li><p><code>suggest_libraries</code> Which library is made for this?</p>
-<pre><code class="language-text">Libraries for "switch a servo axis on and move it to an absolute position":
-1. Tc2_MC2 — PLCopen motion control for NC axes: enable, home, move absolute/relative/velocity, stop, gearing, camming hooks and axis status via AXIS_REF.
-…
-2. Tc2_Hydraulics — Positioning for hydraulic axes: power, home, move, stop, …
-…</code></pre></li>
-    <li><p><code>find_library_symbol</code> Is there an <code>MC_PowerOn</code>?</p>
-<pre><code class="language-text">No library declares "MC_PowerOn" in the stub packs.
-Did you mean: MC_Power?
-…</code></pre></li>
-    <li><p><code>get_library_symbol</code> What does <code>MC_Power</code> of <code>Tc2_MC2</code> need?</p>
-<pre><code class="language-text">Library: Tc2_MC2 (pack version 0.10.0)
-Describes library version: 3.3.75.0 (the project may use another one)
-…
+<section class="band ink" id="ai"><div class="in">
+  <h2>Your AI agent can use it too</h2>
+  <p class="lead">The built-in MCP server gives an agent the same tools: it looks up the real block, writes the code, compiles it and tests it. It cannot go online or activate a PLC. Test runs and XAE builds stay off until you allow them.</p>
+  <div class="session">
+    <div class="log"><p class="ask" id="ask">Write a function block that switches a servo axis on, and test it.</p>
+    <ol id="log">
+      <li><div><code>suggest_libraries</code><span>Tc2_MC2, motion control for NC axes</span></div></li>
+      <li><div><code>find_library_symbol</code><span>No MC_PowerOn. Did you mean MC_Power?</span></div></li>
+      <li><div><code>get_library_symbol</code><span>The inputs and outputs of MC_Power</span></div></li>
+      <li><div><code>create_object</code><span>FB_AxisEnable added to the project</span></div></li>
+      <li><div><code>write_test</code><span>A request enables the drive</span></div></li>
+      <li><div><code>compile</code><span>No errors</span></div></li>
+      <li><div><code>run_tests</code><span>1 test, 1 passed</span></div></li>
+    </ol></div>
+    <div class="file"><p>FB_AxisEnable.TcPOU</p>
+<pre id="written"><code class="language-lines">FUNCTION_BLOCK FB_AxisEnable
 VAR_INPUT
-    Enable : BOOL;
-    Enable_Positive : BOOL;
-    Enable_Negative : BOOL;
-    Override : LREAL := 100;
-…
-Note: this is a stub declaration (no behaviour).</code></pre></li>
-  </ol></div>
+    bEnable : BOOL;
+END_VAR
+VAR_IN_OUT
+    Axis : Tc2_MC2.AXIS_REF;
+END_VAR
+VAR
+    fbPower : Tc2_MC2.MC_Power;
+END_VAR
 
-  <div class="not">
-    <p><b>What stubs are not.</b> They have no behaviour: outputs keep their initial values, so you test your logic, not the drive. They are for tests on a PC, never for the PLC. <i>Build Project</i> uses the libraries on your machine first, and stubs only for what those do not describe. The packs are not made by or affiliated with Beckhoff.</p>
-    <p class="go"><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-stubs">How the library stubs work</a><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-tools">The library tools for agents</a><a href="#ai">What else an agent can do</a></p>
+fbPower(
+    Axis := Axis,
+    Enable := bEnable,
+    Enable_Positive := bEnable,
+    Enable_Negative := bEnable);</code></pre></div>
   </div>
+  <p class="fine">Illustration of an agent session, with shortened answers. The tools are real, and this code compiles and passes its test. Works with MCP clients such as Claude Code, Cursor and Codex, or with VS Code 1.101 and newer. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#ai-agents-mcp-server">Connect an agent</a> <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-tools">What it gets from the library tools</a></p>
 </div></section>
 
 <section class="band" id="more"><div class="in">
-  <h2>Work with an agent, review, go online</h2>
-  <p class="lead">The rest of the job, in the same window.</p>
-
-  <section class="job" id="ai"><div>
-    <h3>Let an AI agent work safely</h3>
-    <p class="say">A built-in MCP server lets an agent read, check and change PLC objects through the toolkit instead of editing XML by hand.</p>
-    <ul class="pts">
-      <li><b>It looks up real library blocks</b> in the <a href="#stubs">library stubs</a>, with tools such as <code>suggest_libraries</code>, <code>find_library_symbol</code> and <code>get_library_symbol</code>. It can add an installed library to your project.</li>
-      <li><b>It checks its own work</b> with the live checks and the compiler, and can write unit tests.</li>
-      <li><b>Your unsaved edits are safe.</b> It does not write a file you have unsaved edits in. One <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#remote-windows">exception</a>: a remote window, with the server on your own PC.</li>
-      <li><b>It cannot go online or activate.</b> Test runs and XAE builds stay off until you allow them.</li>
-    </ul>
-    <p class="need"><b>Needs</b>An MCP client such as Claude Code, Cursor or Codex, or VS Code 1.101 or newer for its own agent mode.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#ai-agents-mcp-server">Connect an agent</a>
-  </div><div class="shots">
-    <!--#shot assets/connect-ai-agent.png | Connect AI Agent in VS Code, offering Claude Code, Cursor, Windsurf, Claude Desktop and Codex -->
-  </div></section>
-
-  <section class="job" id="library-refs"><div>
-    <h3>Add and browse libraries</h3>
-    <p class="say">Every referenced library by the namespace you type, with its blocks, functions, types and methods.</p>
-    <ul class="pts">
-      <li><b>Insert a ready-to-fill call</b> with the full parameter list.</li>
-      <li><b>Add a reference</b> to a library installed on this PC, the way XAE writes it.</li>
-      <li><b>Install a missing one</b> on Windows with Beckhoff's <code>tcpkg</code>. You see the exact command before it runs.</li>
-    </ul>
-    <p class="need"><b>Needs</b>Nothing more to browse. To add a library, it must be installed on this PC.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#plc-libraries-explorer">About PLC Libraries</a>
-  </div><div class="shots">
-    <!--#shot docs/images/plc-libraries-stub.png | PLC Libraries: Tc2_Standard opened to its function blocks, functions and structures. Each row says part stub -->
-  </div></section>
-
-  <section class="job" id="review"><div>
-    <h3>Review code changes, not XML</h3>
-    <p class="say">Git diffs show the Structured Text only. LineIds, GUIDs and timestamps are left out.</p>
-    <ul class="pts">
-      <li>Compare with Git, the index or any revision.</li>
-      <li>Objects you click in Source Control open as the same diff.</li>
-      <li>Plain <code>git diff</code> can show it too. You turn that on per clone, and it leaves nothing to commit.</li>
-    </ul>
-    <p class="need"><b>Needs</b>A project in a Git repository.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#compare-twincat-xml-as-st">About ST diffs</a>
-  </div><div class="shots">
-    <!--#shot docs/images/st-diff.png | Compare with Git (ST) on FB_Cylinder: the committed code on the left, the working copy on the right, with the added lines highlighted -->
-  </div></section>
-
-  <section class="job" id="run"><div>
-    <h3>Build with XAE and go online</h3>
-    <p class="say">When TwinCAT is on the PC, use it from the same window.</p>
-    <ul class="pts">
-      <li><b>Live values</b> next to the variables in both panes, and a PLC Watch view.</li>
-      <li><b>Build and activate</b> with XAE's own compiler, on a runtime of this PC.</li>
-      <li><b>Nothing happens to a PLC by accident.</b> Activating, starting and stopping always ask first. Writing values is off until you allow it, and each write is confirmed.</li>
-    </ul>
-    <p class="need"><b>Needs</b>To build and activate: Windows with TwinCAT XAE. To go online: TwinCAT XAE or XAR, or <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#connection-modes">direct mode</a> without TwinCAT.</p>
-    <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#online-monitoring-live-values-write-plc-watch">About online monitoring</a>
-  </div><div class="shots">
-    <!--#shot docs/images/online.png | MAIN online: PLC Run and Online in the header, and live values next to the variables in both panes | The PLC values in this picture are simulated. -->
-  </div></section>
-</div></section>
-
-<section class="band alt" id="needs"><div class="in">
-  <h2>What works without TwinCAT</h2>
-  <p class="lead">Most of it. You need TwinCAT on your PC to build through XAE, and to go online the way XAE does.</p>
-  <!--#needs-->
-</div></section>
-
-<section class="band" id="not-for-you"><div class="in">
-  <h2>What it does not do</h2>
-  <p class="lead">So you know before you install.</p>
-  <div class="limits">
-    <div><h3>Force values</h3><p>It can write a value once, if you allow it. Forces stay in XAE.</p></div>
-    <div><h3>Activate a remote PLC</h3><p>Build and Activate works on runtimes of this PC. Online monitoring reaches other PLCs through routes you set up in XAE.</p></div>
-    <div><h3>Replace TwinCAT's compiler</h3><p>The live checks report only what they can prove wrong. Build Project is the full check, and XAE still builds what runs on the PLC.</p></div>
+  <h2>Most of it needs no TwinCAT</h2>
+  <div class="lists">
+    <div id="needs"><h3>Works on any PC</h3><ul><li>Edit, navigate and rename</li><li>Check the whole project</li><li>Run unit tests</li><li>Look up library blocks</li><li>Connect an AI agent</li><li>Review diffs as Structured Text</li></ul></div>
+    <div><h3>Needs TwinCAT</h3><ul><li>Build and activate through XAE, on Windows</li><li>Go online the way XAE does</li></ul><p><a href="docs/get-started.html">What each feature needs</a></p></div>
+    <div id="not-for-you"><h3>What it does not do</h3><ul><li>Force values. Forces stay in XAE.</li><li>Activate a remote PLC. It activates runtimes of this PC only.</li><li>Replace TwinCAT's compiler. XAE still builds what runs on the PLC.</li></ul><p><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#known-limitations">All known limitations</a></p></div>
   </div>
-  <p class="all"><a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#known-limitations">All known limitations</a></p>
-</div></section>
-
-<section class="end band"><div class="in">
-  <h2>Free, open source and built in the open</h2>
-  <p class="lead">Issues, ideas and pull requests are welcome. Write to <a href="mailto:hello@tctoolkit.dev">hello@tctoolkit.dev</a> or <a href="https://www.linkedin.com/in/aabushaqra/">connect with the author on LinkedIn</a>.</p>
-  <div class="acts"><a class="btn red" href="https://marketplace.visualstudio.com/items?itemName=a-abushaqra.twincat-plc-toolkit">Install TC Toolkit</a><a class="btn" href="https://github.com/AbuShaqra/tc-toolkit/issues">Report an issue</a><a class="btn" href="docs/changelog.html">What's new</a></div>
 </div></section>
 </main>
 <!--#footer-->

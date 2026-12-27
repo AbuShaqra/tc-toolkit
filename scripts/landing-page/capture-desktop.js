@@ -12,6 +12,8 @@
  *
  *     VSCODE_BIN=/usr/share/code/code xvfb-run -a node scripts/landing-page/capture-desktop.js [shot …]
  *
+ * THEME=light takes the same shots in the light theme, into site/assets/light/ (see capture-docs.js).
+ *
  * Run it from a clean checkout: the workspace is a copy of `sample/TcToolkitSample` as it is on disk. The
  * `libraries` shot downloads the sample's stub packs into `~/.tc-toolkit/library-stubs` when they are not cached.
  *
@@ -28,7 +30,8 @@ const { execFileSync } = require('child_process');
 const { _electron } = require('playwright');
 
 const REPO = path.resolve(__dirname, '..', '..');
-const OUT_DIR = path.join(REPO, 'docs', 'images');
+const LIGHT = process.env.THEME === 'light';
+const OUT_DIR = path.join(REPO, ...(LIGHT ? ['site', 'assets', 'light'] : ['docs', 'images']));
 const VSCODE_BIN = process.env.VSCODE_BIN;
 const W = 1300, H = 760;
 
@@ -66,7 +69,7 @@ function prepare(tmp) {
     const userData = path.join(tmp, 'user-data');
     fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
     fs.writeFileSync(path.join(userData, 'User', 'settings.json'), JSON.stringify({
-        'workbench.colorTheme': 'Default Dark Modern',
+        'workbench.colorTheme': LIGHT ? 'Default Light Modern' : 'Default Dark Modern',
         'workbench.startupEditor': 'none',
         'workbench.secondarySideBar.defaultVisibility': 'hidden',
         'workbench.tips.enabled': false,
@@ -151,7 +154,7 @@ async function main() {
             },
             shot: async (name, clip) => {
                 await p.screenshot({ path: path.join(OUT_DIR, `${name}.png`), clip });
-                console.log(`wrote docs/images/${name}.png`);
+                console.log(`wrote ${path.relative(REPO, path.join(OUT_DIR, `${name}.png`))}`);
             },
             /** Opens the Settings editor filtered to `query` and captures the top `height` px of it. */
             settings: async (query, name, height) => {

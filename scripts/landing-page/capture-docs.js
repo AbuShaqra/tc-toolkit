@@ -8,6 +8,9 @@
  *
  *     CODE_SERVER=/opt/code-server/bin/code-server node scripts/landing-page/capture-docs.js [shot …]
  *
+ * With THEME=light the same shots are taken in VS Code's light theme and go to site/assets/light/: the website
+ * shows them to a visitor whose system is light. The guide in the extension keeps the dark ones.
+ *
  * With shot names, only those are captured (see SHOTS below). The online shot shows the simulated PLC of
  * record-demo.js, as the website does.
  */
@@ -17,9 +20,9 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { prepare, startServer, openWorkbench, WS, TMP } = require('./record-demo.js');
+const { prepare, startServer, stopServer, openWorkbench, raiseSplitter, WS, LIGHT } = require('./record-demo.js');
 
-const OUT_DIR = path.resolve(__dirname, '..', '..', 'docs', 'images');
+const OUT_DIR = path.resolve(__dirname, '..', '..', ...(LIGHT ? ['site', 'assets', 'light'] : ['docs', 'images']));
 
 /** Helpers bound to one page. */
 function kit(p) {
@@ -29,9 +32,12 @@ function kit(p) {
         await p.keyboard.type(name, { delay: 12 }); await w(800); await p.keyboard.press('Enter'); await w(wait);
     };
     const row = (label) => p.locator(`.monaco-list-row[aria-label*="${label}"]`).first();
+    const closePanel = async () => {
+        if (await p.locator('.part.panel').isVisible()) await command('View: Toggle Panel Visibility', 600);
+    };
     const clean = async () => {
         await command('View: Close All Editors', 600);
-        await command('View: Close Panel', 400);
+        await closePanel();
         await command('Notifications: Clear All', 400);
         await p.keyboard.press('Escape');
     };
@@ -56,8 +62,8 @@ function kit(p) {
     const open = async (file, shrink = true) => {
         await p.keyboard.press('Control+P'); await w(500);
         await p.keyboard.type(file, { delay: 15 }); await w(1200); await p.keyboard.press('Enter'); await w(5000);
-        if (shrink) { // a shorter declaration pane: drag the splitter up, as record-demo.js does
-            await p.mouse.move(1000, 505); await p.mouse.down(); await p.mouse.move(1000, 330, { steps: 16 }); await p.mouse.up(); await w(800);
+        if (shrink) {
+            await raiseSplitter(p, 330);
             await p.mouse.click(1000, 845); await w(400); // drop any selection the drag left: click a blank spot low in the implementation pane
         }
     };
@@ -67,7 +73,7 @@ function kit(p) {
         await p.screenshot({ path: path.join(OUT_DIR, name + '.png'), clip });
         console.log('written:', name + '.png');
     };
-    return { w, command, row, open, clean, tcSidebar, expand, collapseView, openView, box, shot };
+    return { w, command, closePanel, row, open, clean, tcSidebar, expand, collapseView, openView, box, shot };
 }
 
 const SHOTS = {
@@ -93,6 +99,7 @@ const SHOTS = {
         await k.command('TC Toolkit: Go Online', 1400);
         await p.keyboard.press('Enter'); await k.w(4000);
         await k.command('Notifications: Clear All', 400);
+        await k.closePanel();
         await k.w(2500);
         const ed = await k.box('.part.editor');
         await k.shot('online', { x: ed.x, y: ed.y, width: ed.width, height: 560 });
@@ -109,7 +116,7 @@ const SHOTS = {
         await k.command('Test: Collapse All Tests', 800);
         const first = p.locator('.test-explorer .monaco-list-row[aria-expanded="false"]').first();
         if (await first.count()) { await first.click(); await p.keyboard.press('ArrowRight'); await k.w(600); }
-        await k.command('View: Close Panel', 400);
+        await k.closePanel();
         await k.command('Notifications: Clear All', 400);
         await p.locator('.part.editor').first().click({ position: { x: 300, y: 300 } }); await k.w(500);
         const sb = await k.box('.part.sidebar');
@@ -155,8 +162,7 @@ const SHOTS = {
         for (const [name, fn] of Object.entries(SHOTS)) if (!only.length || only.includes(name)) await fn(p, k);
         await ctx.close();
     } finally {
-        server.kill();
-        fs.rmSync(TMP, { recursive: true, force: true });
+        await stopServer(server);
     }
     process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

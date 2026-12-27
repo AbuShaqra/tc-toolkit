@@ -1,5 +1,5 @@
 {
-  "": ["top","features","quality","stubs","library-refs","ai","start"],
+  "": ["top","features","quality","stubs","library-refs","ai","start","content","edit","check","more","review","run","needs","not-for-you"],
   "docs/ai-agents-mcp-server.html": ["connect-an-agent","what-an-agent-can-do","what-an-agent-cannot-do","library-tools","safety","what-tc-toolkit-holds-and-protecting-it","settings-the-server-uses","remote-windows","troubleshooting-the-connection"],
   "docs/build-and-activate-through-xae.html": [],
   "docs/build-project.html": ["c-output-optional"],

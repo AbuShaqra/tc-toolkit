@@ -128,13 +128,18 @@ every push to `main` that touches them (and by hand). None of it ships in the VS
 
 - **`site/`** — the landing page (`index.html`) and the assets every page shares: `assets/site.css` (one stylesheet, linked like `site.js` with its content's hash; the
   colours are variables at its top, once for light and once for dark, and `prefers-color-scheme` picks), `assets/site.js`
-  (the only script: menu, search, copy buttons, full-size screenshots, the settings filter, moved anchors; pages read
-  without it), the IDE demo (`demo.mp4`, `demo.webm`, `demo-poster.png`; it plays by itself, muted, in a loop, by the
-  user's decision), the full-window screenshot (`ide.png`, used only as the link-preview `og:image`) and the
-  *Connect AI Agent…* picker (`connect-ai-agent.png`, captured by hand in code-server with `HOME=/home/engineer` so its
-  paths read naturally). `index.html` is a source, not a page to open: the build fills its `<!--#name …-->` comments (head,
-  header, footer, README's table of needs, screenshots) and highlights its code. The logo comes from
-  `media/marketplace-icon.png`.
+  (the only script: menu, search, copy buttons, full-size screenshots, the settings filter, moved anchors, the dot
+  diagram of the landing page and its agent session; pages read without it, and reduced motion keeps both still),
+  `assets/fonts/` (Host Grotesk and Geist Mono, each with its OFL licence; no page loads anything from another host), the
+  IDE demo (`demo.mp4`, `demo.webm`, `demo-poster.png`; it plays by itself, muted, in a loop, by the user's decision) and
+  the full-window screenshot (`ide.png`, used only as the link-preview `og:image`). `index.html` is a source, not a page to
+  open: the build fills its `<!--#name …-->` comments (head, header, footer, screenshots) and highlights its code. The logo
+  in the header is drawn in `build-site.js` (`MARK`, the shapes of the extension's icon without its tile); the tab icon
+  is `media/marketplace-icon.png`.
+- **Pictures of VS Code come in two themes.** A visitor whose system is light gets `assets/light/<name>.png` in place of
+  `docs/images/<name>.png`, and `demo-light.*` in place of `demo.*`. Take both when the UI changes: each capture script
+  below makes the dark set, and the light one with `THEME=light`. `test_site_build.js` fails when a light picture is
+  missing or has another size. The extension ships only the dark ones.
 - **`scripts/landing-page/build-site.js`** — builds `_site/` (git-ignored) with `marked` (an exact devDependency for the
   test; the workflow installs only that). It renders the docs pages from `docs/user-guide.md` (one per `##` section),
   README's *Install* and `CHANGELOG.md`, and writes the docs home, the search index (`assets/search.json`: no outside
@@ -148,17 +153,20 @@ every push to `main` that touches them (and by hand). None of it ships in the VS
     before the redesign. Add a new address to it once it is published, never remove one.
   - Links are relative. Only `404.html`, served at any depth, sets a `<base>`, and its first script changes it under
     `/tc-toolkit/`.
-- **The agent example** on the landing page (`#stubs`) and in the guide's *Library tools* is the MCP server's real output,
-  shortened where it says `…`. To take it again: start `node src/mcp/server.js` over stdio and call `suggest_libraries`
+- **The agent example.** The session on the landing page (`#ai`) is an illustration and says so: its tools are real
+  (`test_site_build.js` checks the names), its answers are shortened, and its block and the test in `#stubs` compile and
+  pass with the published packs; run them again when either changes. The example in the guide's *Library tools* is the
+  MCP server's real output, shortened where it says `…`. To take it again: start `node src/mcp/server.js` over stdio and call `suggest_libraries`
   (`{"task":"switch a servo axis on and move it to an absolute position","limit":3}`), `find_library_symbol`
-  (`{"name":"MC_PowerOn"}`) and `get_library_symbol` (`{"name":"MC_Power","library":"Tc2_MC2"}`). Both places name the
-  stub pack version they came from.
+  (`{"name":"MC_PowerOn"}`) and `get_library_symbol` (`{"name":"MC_Power","library":"Tc2_MC2"}`). It names the stub pack version it came from.
 - **`scripts/landing-page/record-demo.js`** — re-records the IDE demo (`demo.mp4`/`.webm`/`-poster.png`) and the
   full-window screenshot (`ide.png`) in a real VS Code: code-server (`CODE_SERVER=<path to bin/code-server>`, bound
   to 127.0.0.1 for the run) with a temp copy of the extension and of `sample/TcToolkitSample`. The copy has two
   demo-only patches, applied by `patchOnce` (which fails if the code they target moved): Go Online connects to the
   in-memory PLC of `test/_fakeAds.js` with ticking values, and the code check reports that PLC as running the code
   on screen. So the values are simulated, as the page's caption says. Needs Playwright, Chromium and ffmpeg.
+  It runs on Windows too, with the release's `bin/code-server.cmd`. Its VS Code has `tcToolkit.tests.libraryStubs` off (the
+  sample's tests call no library), so the time in the Test Explorer shot is one without stub packs.
   Re-run it when the UI changes, so the page does not show an old look.
 - **`scripts/landing-page/capture-docs.js`** — captures the user guide's screenshots (`docs/images/*.png`) with
   the same code-server setup (it requires `record-demo.js` for it): the PLC Objects tree, the two-pane editor,
