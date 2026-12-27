@@ -497,6 +497,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **Website: the signals beside the headline** (user, 2026-12-27) - PR [#224](https://github.com/AbuShaqra/tc-toolkit/pull/224) into `dev`: the moving signals no longer take a part of the page of their own.
 - **Tests in a project that does not compile** (user, 2026-12-27) - PR [#223](https://github.com/AbuShaqra/tc-toolkit/pull/223) into `dev`: when an object has an error, the tests run with only the objects they need, and the run says so.
 - **Compiler pinned at fork `fc11f627`** (2026-12-27) - PR [#221](https://github.com/AbuShaqra/tc-toolkit/pull/221) into `dev`: fork #688-#689, no patch. A unit test can choose what a library's function returns (`MOCK_FUNCTION Library.F RETURNS v;`).
 - **Unit tests in large projects on Windows** (user, 2026-12-27) - PR [#221](https://github.com/AbuShaqra/tc-toolkit/pull/221) into `dev`: from about 400 objects on no test started, because the compiler's command line was too long.

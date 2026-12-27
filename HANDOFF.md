@@ -84,7 +84,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   Live since the merge of `dev` into `main` on 2026-12-26 (user: "Merge it"), before the release of 0.14.0. **Decided by the user (2026-12-26):** write the site as for 0.14.0 before its
   release, with no "coming soon" and no version marks; no Open VSX publishing planned, so nothing a visitor reads names it (the
   workflows stay); no VS Code recording on the landing page: the moving signals stand
-  alone at its top (user, 2026-12-27); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
+  beside the headline, all three also on a phone, under the install command (user, 2026-12-27, PR [#224](https://github.com/AbuShaqra/tc-toolkit/pull/224) into `dev`); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
   and their use by agents are a main feature of the page. **New look (2026-12-27, PRs [#215](https://github.com/AbuShaqra/tc-toolkit/pull/215) into `dev` and #216 into `main`, branch `feature/site-signal`):** the user chose design
   "signal" of four and kept the current logo: black, white and a small red, two fonts served by the site, a dot timing diagram,
   an agent session in its own grey section, light or dark like the rest (user, 2026-12-27, after it was black for everyone). User decisions with it: the agent (MCP) is a major feature but not the headline;
