@@ -97,6 +97,15 @@ let made = 0;
     refuses('an array of the project with a plain size, beside one of the library with its name', /The index 8 is outside the bounds 1\.\.3/, raised, main('b : ARRAY[1..3] OF INT; f : FB_Syn; n : INT;', 'n := b[8];'));
     refuses('a library array, where the project sets no parameter', /The index 8 is outside the bounds 1\.\.3/, sized, main('f : FB_Syn; n : INT;', 'n := f.a[8];'));
 
+    const expression = { ...sized, parameters: { 'PARAM.CMAX': '2 * (3 + 2)' } };
+    accepts('PARAMETER: a value that is an expression', expression, main('a : ARRAY[1..cMax] OF INT; f : FB_Syn; n : INT;', 'n := a[2] + a[10] + f.b[8];'));
+    refuses('past the size an expression gives', /The index 11 is outside the bounds 1\.\.10/, expression, main('a : ARRAY[1..cMax] OF INT; n : INT;', 'n := a[11];'));
+    accepts('PARAMETER: an expression that is not known', { ...sized, parameters: { 'PARAM.CMAX': 'cOther + 1' } }, main('a : ARRAY[1..cMax] OF INT; n : INT;', 'n := a[2];'));
+    refuses('a library array, where the project sets only a BOOL', /The index 8 is outside the bounds 1\.\.3/, { ...sized, parameters: { 'PARAM.BON': 'TRUE' } }, main('f : FB_Syn; n : INT;', 'n := f.b[8];'));
+    const alias = { packs: [{ name: 'Syn', st: list('Param', 'cMax : INT := 3;') + 'TYPE T_Arr : ARRAY[1..3] OF INT; END_TYPE\n' }], parameters: { 'PARAM.CMAX': '10' } };
+    accepts('PARAMETER: a library array type in a structure of the project', alias, 'TYPE ST_My :\nSTRUCT\nt : T_Arr;\nEND_STRUCT\nEND_TYPE\n' + main('p : ST_My; n : INT;', 'n := p.t[8];'));
+    refuses('an array of a structure of the project', /The index 8 is outside the bounds 1\.\.3/, alias, 'TYPE ST_My :\nSTRUCT\nt : ARRAY[1..3] OF INT;\nx : T_Arr;\nEND_STRUCT\nEND_TYPE\n' + main('p : ST_My; n : INT;', 'n := p.t[8];'));
+
     // ── A library function with the name of one of the compiler's ───────────────────────────────────────────────
     const round = { packs: [{ name: 'Syn', st: 'FUNCTION ROUND : REAL\nVAR_INPUT\nin : REAL;\nN : INT;\nEND_VAR\nEND_FUNCTION\n' }] };
     accepts('ROUND: named arguments', round, main('x : REAL;', 'x := ROUND(in := x, N := 2);'));
@@ -111,6 +120,9 @@ let made = 0;
     accepts('LISTS: in an array bound', lists, main('a : ARRAY[0..Syn.GVL.cInLib] OF INT; n : INT;', 'n := a[5];'));
     refuses('LISTS: a library variable through the project\'s list', /'cInLib' is not a variable of global variable list 'GVL'/i, lists, main('n : INT;', 'n := GVL.cInLib;'));
 
+    const two = { ...lists, packs: [{ name: 'Syn', st: list('GVL', 'cA : INT := 5;') }, { name: 'Oth', st: list('GVL', 'cB : INT := 6;') }] };
+    accepts('LISTS: two libraries with a list of that name', two, main('n : INT;', 'n := Syn.GVL.cA + Oth.GVL.cB + GVL.nMine;'));
+
     // ── A literal for a library in-out of which no source says whether it is CONSTANT ───────────────────────────
     const inOut = fb('FB_Io', vars('VAR_IN_OUT', 's : STRING;'), 'METHOD Put : BOOL\nVAR_IN_OUT\ns : STRING;\nEND_VAR\nEND_METHOD');
     const mine = fb('FB_Mine', vars('VAR_IN_OUT', 's : STRING;'), 'METHOD Own : BOOL\nVAR_IN_OUT\ns : STRING;\nEND_VAR\nEND_METHOD');
@@ -119,6 +131,10 @@ let made = 0;
     accepts('IN_OUT: a method of it', old, mine + main('f : FB_Io; t : STRING;', "f.Put(s := 'x'); f.Put('x');"));
     refuses('IN_OUT: a literal for the project\'s own block', /VAR_IN_OUT 's' must be bound/i, old, mine + main('f : FB_Io; m : FB_Mine; t : STRING;', "f(s := t); m(s := 'x');"));
     refuses('IN_OUT: a literal for the project\'s own method', /VAR_IN_OUT 's' must be bound/i, old, mine + main('m : FB_Mine;', "m.Own(s := 'x');"));
+    accepts('IN_OUT: an array of library blocks', old, mine + main('f : ARRAY[0..1] OF FB_Io;', "f[1](s := 'x');"));
+    const local = (/** @type {string} */ name, /** @type {string} */ of, /** @type {string} */ call) => `METHOD ${name} : BOOL\nVAR\nf : ${of};\nt : STRING;\nEND_VAR\n${call}\nEND_METHOD`;
+    accepts('IN_OUT: a local of a name another method has too', old, mine + fb('FB_Two', local('A', 'FB_Mine', 'f(s := t);'), local('B', 'FB_Io', "f(s := 'x');")));
+    refuses('IN_OUT: so for the project\'s own block', /VAR_IN_OUT 's' must be bound/i, old, mine + fb('FB_Two', local('A', 'FB_Io', 'f(s := t);'), local('B', 'FB_Mine', "f(s := 'x');")));
     const now = { packs: [{ name: 'Syn', st: fb('FB_Io', vars('VAR_IN_OUT', 's : STRING;'), vars('VAR_IN_OUT CONSTANT', 'k : STRING;')) }] };
     accepts('IN_OUT: a pack that says CONSTANT', now, main('f : FB_Io; t : STRING;', "f(s := t, k := 'x');"));
     refuses('IN_OUT: a literal for a plain one, in a pack that says which are CONSTANT', /VAR_IN_OUT 's' must be bound/i, now, main('f : FB_Io;', "f(s := 'x', k := 'x');"));
@@ -132,6 +148,11 @@ let made = 0;
     accepts('ARGUMENT: a method of a pack of another version', changed('2.0.0.0'), main("f : FB_Arg; s : STRING;", 'f.Put(s); f.Put(v := s);'));
     refuses('ARGUMENT: the same method, the pack of the project\'s version', /Cannot assign STRING to INT/i, changed('1.0.0.0'), main("f : FB_Arg; s : STRING;", 'f.Put(s);'));
     refuses('ARGUMENT: a wrong assignment beside such a call', /Cannot assign STRING to INT/i, changed('2.0.0.0'), main("f : FB_Arg; s : STRING; n : INT;", 'n := s; f.Put(n);'));
+
+    const ownPut = fb('FB_Put', 'METHOD Put : BOOL\nVAR_INPUT\nv : INT;\nEND_VAR\nEND_METHOD');
+    accepts('ARGUMENT: beside a method of the project of that name', changed('2.0.0.0'), ownPut + main('f : FB_Arg; s : STRING;', 'f.Put(s);'));
+    accepts('ARGUMENT: an inherited method', changed('2.0.0.0'), fb('FB_My EXTENDS FB_Arg', 'VAR s : STRING; END_VAR', 'Put(s);'));
+    refuses('ARGUMENT: a method of the project', /Cannot assign STRING to INT/i, changed('2.0.0.0'), ownPut + main('f : FB_Put; g : FB_Arg; s : STRING;', 'f.Put(s);'));
 
     // ── An array in-out in the .tmc ─────────────────────────────────────────────────────────────────────────────
     const bounds = '<ArrayInfo><LBound>1</LBound><Elements>4</Elements></ArrayInfo>';

@@ -368,7 +368,7 @@ async function runProjectTests(project, testFiles, options) {
         const withValues = async (/** @type {{dirs: string[], used: string[]}} */ packs) => {
             const { notes, ...made } = await packsWithParameters(packs, parameters, {
                 cacheDir: wanted?.cacheDir || defaultCacheDir(), compilerPath: options.compilerPath, dialectFile: path.join(options.extensionRoot, 'resources', 'dialects', 'twincat3.json'),
-                nodeCommand: options.nodePath || process.execPath, nodeEnv: options.nodeEnv
+                nodeCommand: options.nodePath || process.execPath, nodeEnv: options.nodeEnv, signal: options.signal
             });
             for (const note of notes) parameterNotes.add(note);
             return made;
