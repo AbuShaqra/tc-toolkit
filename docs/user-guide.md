@@ -437,9 +437,13 @@ END_TEST
 ```
 
 Without the mock, a stub block keeps its outputs' initial values, and a test may read them but not set them. A stub
-function returns its type's default value. `MOCK_FUNCTION` replaces only functions of your own project, so to choose
-what a library function returns, call it through a small function of your own and mock that one. Either way you test
-your own logic around the library call, not what the library itself would do.
+function returns its type's default value. To choose what it returns, mock it, with its library in front if you like:
+
+```st
+MOCK_FUNCTION Tc2_System.GETBIT32 RETURNS TRUE;
+```
+
+Either way you test your own logic around the library call, not what the library itself would do.
 
 How to write and run tests is in [Unit tests](#unit-tests).
 
@@ -500,6 +504,8 @@ Do not use it on a real controller, and check the library vendor's terms before 
 - **The same name in two packs.** A pack brings the packs it needs with it, and two of them may declare one
   name: `MC_Power` is in `Tc2_MC2` and in `Tc3_DriveMotionControl`. In a test run the bare name can then mean
   the wrong one. Write the library in front, as in `Tc2_MC2.MC_Power`.
+- **A library's own `LEN` or `ABS`.** If a library declares a function with a built-in name, the bare name in a test
+  means the library's. Write `Tc2_Standard.LEN(…)` for the built-in one.
 - **Build Project uses only packs that are already downloaded.** It never downloads one. See [What Build Project knows about libraries](#what-build-project-knows-about-libraries).
 - **An agent's `diagnostics` tool does not use the packs.** Its `compile` tool works like Build Project.
 - **Independent.** The stub packs are not made by or affiliated with Beckhoff.
@@ -890,7 +896,7 @@ Use these statements inside a `TEST`:
 |---|---|
 | `ADVANCE_TIME(T#150MS);` | Moves the test's clock forward, so timers such as `TON` see the time pass on their next call. |
 | `MOCK fb;` | Replaces the FB instance `fb` (a path such as `station.cylinder` works too) with a mock: calling it no longer runs its body, the calls are counted, and the test can set its outputs. Works on a library's block too. |
-| `MOCK_FUNCTION F_Name RETURNS value;` | Makes calls of the function `F_Name` return `value` instead of running it. For functions of your project, not a library's. |
+| `MOCK_FUNCTION F_Name RETURNS value;` | Makes calls of the function `F_Name` return `value` instead of running it, until the test ends. For functions of your project and of its libraries (`Library.F_Name` works too). Not for methods, functions without a result, or built-in ones such as `LEN`, `ABS` and `MEMCPY`. |
 | `MOCK_VERIFY_CALLED(fb);` | Fails unless the mocked `fb` was called at least once. |
 | `MOCK_VERIFY_CALL_COUNT(fb, n);` | Fails unless the mocked `fb` was called exactly `n` times. |
 

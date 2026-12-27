@@ -13163,7 +13163,10 @@ function isTestKeyword(input, i) {
   const next = input[i + 1];
   const nextIs = (types) => next !== void 0 && types.has(next.tokenType);
   if (type2 === RETURNS) {
-    return input[i - 2]?.tokenType === MOCK_FUNCTION;
+    let first2 = i - 1;
+    while (is(input[first2 - 1], Dot))
+      first2 -= 2;
+    return input[first2 - 1]?.tokenType === MOCK_FUNCTION;
   }
   if (is(before3, Dot))
     return false;
@@ -13213,13 +13216,6 @@ function unfinishedTestStatement(input) {
     const found = next === void 0 ? "the end of the file" : `\`${next.image}\``;
     if (type2 === MOCK || type2 === MOCK_FUNCTION) {
       if (is(next, Identifier) || next !== void 0 && CONTEXTUAL_KEYWORDS.includes(next.tokenType)) {
-        if (type2 === MOCK_FUNCTION && is(input[i + 2], Dot)) {
-          return {
-            message: `MOCK_FUNCTION takes the name of a FUNCTION, not a path: a METHOD cannot be mocked`,
-            token: next,
-            start: word.startOffset
-          };
-        }
         continue;
       }
       const what = type2 === MOCK ? "an instance" : "a FUNCTION";
@@ -18010,10 +18006,14 @@ var STParser = class extends CstParser {
   mockStatement = this.RULE("mockStatement", () => {
     this.OR([
       {
-        // MOCK_FUNCTION FuncName RETURNS expression ;
+        // MOCK_FUNCTION [Library.]FuncName RETURNS expression ;
         ALT: () => {
           this.CONSUME(MOCK_FUNCTION);
           this.CONSUME(Identifier);
+          this.MANY(() => {
+            this.CONSUME(Dot);
+            this.SUBRULE(this.identifierOrKeyword);
+          });
           this.CONSUME(RETURNS);
           this.SUBRULE(this.expression);
           this.CONSUME(Semicolon);
@@ -24152,7 +24152,10 @@ var ASTBuilder = class {
     const children = cst.children;
     if (children.MOCK_FUNCTION) {
       const nameToken = getFirstToken(children.Identifier);
-      const functionName = nameToken?.image ?? "";
+      const functionName = [
+        nameToken?.image ?? "",
+        ...getAllIdentifierOrKeywordImages(children.identifierOrKeyword)
+      ].join(".");
       const exprNode = getFirstNode(children.expression);
       const returnValue = exprNode ? this.buildExpression(exprNode) ?? this.createDummyLiteral(cst) : this.createDummyLiteral(cst);
       return {
@@ -32042,6 +32045,677 @@ var StdFunctionRegistry = class {
     });
   }
 };
+
+// dist/backend/pou-naming.js
+function renamed(name) {
+  return `${name}_`;
+}
+function libraryCppName(name, taken) {
+  let cpp = `${name}__L`;
+  while (taken.has(cpp.toUpperCase()))
+    cpp += "_";
+  return cpp;
+}
+var EMBEDDED_TYPE_NAME = /^(__INLINE_ARRAY_|__VLA_\d+D_)(.+)$/i;
+function libraryCppNames(archives) {
+  const types = /* @__PURE__ */ new Map();
+  const enums = /* @__PURE__ */ new Map();
+  const functions = /* @__PURE__ */ new Map();
+  const seenTypes = /* @__PURE__ */ new Set();
+  const seenFunctions = /* @__PURE__ */ new Set();
+  for (const archive of archives) {
+    const m = archive.manifest;
+    for (const fn of m.functions) {
+      const upper = fn.name.toUpperCase();
+      if (seenFunctions.has(upper) || m.name === STD_FUNCTIONS_LIBRARY) {
+        continue;
+      }
+      seenFunctions.add(upper);
+      if (fn.cppName !== void 0) {
+        functions.set(upper, {
+          library: m.name.toUpperCase(),
+          cppName: fn.cppName
+        });
+      }
+    }
+    for (const entry of [
+      ...m.functionBlocks,
+      ...m.types,
+      ...m.interfaces ?? []
+    ]) {
+      const upper = entry.name.toUpperCase();
+      if (seenTypes.has(upper))
+        continue;
+      seenTypes.add(upper);
+      if (entry.cppName !== void 0)
+        types.set(upper, entry.cppName);
+    }
+    for (const t of m.types) {
+      const upper = t.name.toUpperCase();
+      if (t.cppName !== void 0 && t.kind === "enum" && !enums.has(upper)) {
+        enums.set(upper, new Set((t.members ?? []).map((v) => v.name.toUpperCase())));
+      }
+    }
+  }
+  return { types, enums, functions };
+}
+function libraryDeclaredCppNames(archives) {
+  const names = /* @__PURE__ */ new Map();
+  const add2 = (name, cppName) => {
+    const upper = cppName.toUpperCase();
+    if (!names.has(upper))
+      names.set(upper, name.toUpperCase());
+  };
+  for (const archive of archives) {
+    const m = archive.manifest;
+    for (const e of [
+      ...m.functions,
+      ...m.functionBlocks,
+      ...m.types,
+      ...m.interfaces ?? []
+    ]) {
+      add2(e.name, e.cppName ?? e.name);
+    }
+    for (const g of m.globals ?? []) {
+      add2(g.name, g.cppName ?? (RUNTIME_NAMESPACE_NAMES.has(g.name.toUpperCase()) ? `${g.name}_` : g.name));
+    }
+  }
+  return names;
+}
+function libraryGlobalCppNames(archives) {
+  const names = /* @__PURE__ */ new Map();
+  const declared3 = /* @__PURE__ */ new Set();
+  for (const archive of archives) {
+    for (const g of archive.manifest.globals ?? []) {
+      const upper = g.name.toUpperCase();
+      if (declared3.has(upper))
+        continue;
+      declared3.add(upper);
+      const rule = RUNTIME_NAMESPACE_NAMES.has(upper) ? `${g.name}_` : g.name;
+      if (g.cppName !== void 0 && g.cppName.toUpperCase() !== rule.toUpperCase()) {
+        names.set(upper, g.cppName);
+      }
+    }
+  }
+  return names;
+}
+var MANIFEST_TYPE_KEYS = /* @__PURE__ */ new Set([
+  "type",
+  "returnType",
+  "baseType",
+  "elementTypeName",
+  "extends",
+  "pointerTarget",
+  "refTarget",
+  "referenceTarget"
+]);
+function archivesWithCppNames(archives, names) {
+  const renamed2 = archives.some(({ manifest: m }) => [
+    ...m.functions,
+    ...m.functionBlocks,
+    ...m.types,
+    ...m.interfaces ?? []
+  ].some((e) => e.cppName !== void 0));
+  if (!renamed2)
+    return [...archives];
+  const renamer = new PouRenamer(names.types, /* @__PURE__ */ new Map(), names.enums, /* @__PURE__ */ new Map());
+  const mapTypes = (value) => {
+    if (Array.isArray(value))
+      return value.map(mapTypes);
+    if (value === null || typeof value !== "object")
+      return value;
+    const out = {};
+    for (const [key, v] of Object.entries(value)) {
+      out[key] = typeof v === "string" && MANIFEST_TYPE_KEYS.has(key) ? renamer.typeName(v) : mapTypes(v);
+    }
+    return out;
+  };
+  const entry = (e) => {
+    const mapped = mapTypes(e);
+    if (e.cppName !== void 0)
+      mapped.name = e.cppName;
+    return mapped;
+  };
+  return archives.map((archive) => {
+    const m = archive.manifest;
+    return {
+      ...archive,
+      manifest: {
+        ...m,
+        functions: m.functions.map(entry),
+        functionBlocks: m.functionBlocks.map(entry),
+        types: m.types.map((t) => {
+          const mapped = entry(t);
+          return mapped.name === t.name ? mapped : { ...mapped, declaredName: t.declaredName ?? t.name };
+        }),
+        ...m.globals !== void 0 ? { globals: m.globals.map((g) => mapTypes(g)) } : {},
+        ...m.interfaces !== void 0 ? { interfaces: m.interfaces.map(entry) } : {}
+      }
+    };
+  });
+}
+var PouRenamer = class {
+  types;
+  functions;
+  enumTypes;
+  libraryFunctions;
+  ownFunctions;
+  renamedTypes = /* @__PURE__ */ new WeakSet();
+  std = new StdFunctionRegistry();
+  constructor(types, functions, enumTypes, libraryFunctions, ownFunctions = /* @__PURE__ */ new Set()) {
+    this.types = types;
+    this.functions = functions;
+    this.enumTypes = enumTypes;
+    this.libraryFunctions = libraryFunctions;
+    this.ownFunctions = ownFunctions;
+  }
+  /** The C++ name of the library FUNCTION `call` calls, when it has one of its own. */
+  renamedLibraryFunction(call) {
+    const upper = call.functionName.toUpperCase();
+    const fn = this.libraryFunctions.get(upper);
+    if (fn === void 0)
+      return void 0;
+    const ours = call.libraryFunction !== void 0 ? call.libraryFunction.toUpperCase() === fn.library : !this.ownFunctions.has(upper) && this.std.lookup(upper) === void 0;
+    return ours ? fn.cppName : void 0;
+  }
+  /** `name`, or its C++ name when it names a renamed type. */
+  typeName(name) {
+    const cpp = this.types.get(name.toUpperCase());
+    if (cpp !== void 0)
+      return cpp;
+    const m = EMBEDDED_TYPE_NAME.exec(name);
+    const element = m !== null ? this.types.get(m[2].toUpperCase()) : void 0;
+    return element !== void 0 ? `${m[1]}${element}` : name;
+  }
+  /** Whether `E#A` or `E.A` is a value of enumeration `upper`, not a member of a variable of its name. */
+  namesEnumValue(v, upper) {
+    if (v.typedLiteral === true)
+      return true;
+    const member2 = v.fieldAccess[0];
+    if (member2 === void 0)
+      return false;
+    const values2 = this.enumTypes.get(upper);
+    if (values2 !== void 0 && values2.size > 0) {
+      if (!values2.has(member2.toUpperCase()))
+        return false;
+    }
+    return v.resolvedType === void 0 || v.resolvedType.typeKind === "enum";
+  }
+  /**
+   * Rewrite every reference under `node`. `ownFunction` is the upper-cased
+   * name of the FUNCTION whose body this is: its result variable.
+   * `ownMethods` are the upper-cased methods of the enclosing POU: they shadow
+   * a renamed FUNCTION of the same name.
+   */
+  visit(node, ownFunction, ownMethods2) {
+    walkAST(node, (n) => {
+      this.renameType(n.resolvedType);
+      const annotated = n;
+      for (const key of TYPE_NAME_ANNOTATIONS) {
+        const name = annotated[key];
+        if (name !== void 0)
+          annotated[key] = this.typeName(name);
+      }
+      const nested = n;
+      for (const names of [
+        nested.enumControl,
+        nested.inOutEnum,
+        nested.enumCapture
+      ]) {
+        if (names === void 0)
+          continue;
+        for (const [key, name] of Object.entries(names)) {
+          if (name !== void 0) {
+            names[key] = this.typeName(name);
+          }
+        }
+      }
+      switch (n.kind) {
+        case "TypeReference":
+          this.renameTypeRef(n);
+          break;
+        case "StructDefinition":
+          n.fields.forEach((field, i) => {
+            this.renameTypeRef(field.type);
+            if (field.libraryDefault !== void 0) {
+              field.libraryDefault.struct = this.typeName(field.libraryDefault.struct);
+            }
+            const inherited = i < (n.inheritedDeclarations ?? 0);
+            if (inherited && field.initialValue !== void 0) {
+              this.visit(field.initialValue);
+            }
+          });
+          break;
+        case "FunctionCallExpression":
+        case "MockFunctionStatement": {
+          if (n.fromLibrary !== void 0)
+            break;
+          const call = n;
+          if (call.bareInstance === true || n.kind === "FunctionCallExpression" && call.instance === void 0 && !call.functionName.includes(".") && ownMethods2?.has(call.functionName.toUpperCase()) === true) {
+            break;
+          }
+          const cpp = this.functions.get(call.functionName.toUpperCase()) ?? this.renamedLibraryFunction(call);
+          if (cpp !== void 0)
+            call.functionName = cpp;
+          break;
+        }
+        case "VariableExpression": {
+          const v = n;
+          if (v.enumType !== void 0)
+            v.enumType = this.typeName(v.enumType);
+          if (v.defaultEnumType !== void 0) {
+            v.defaultEnumType = this.typeName(v.defaultEnumType);
+          }
+          const upper = v.name.toUpperCase();
+          if (v.namesType === true) {
+            v.name = this.typeName(v.name);
+          } else if (this.enumTypes.has(upper) && this.namesEnumValue(v, upper)) {
+            v.name = this.typeName(v.name);
+          } else if (upper === ownFunction && this.functions.has(upper)) {
+            v.name = this.functions.get(upper);
+          }
+          break;
+        }
+        case "LiteralExpression": {
+          const lit = n;
+          if (lit.typePrefix !== void 0) {
+            lit.typePrefix = this.typeName(lit.typePrefix);
+          }
+          break;
+        }
+        case "AssertCall": {
+          const args = n.args;
+          for (const arg of args)
+            this.visit(arg, ownFunction, ownMethods2);
+          break;
+        }
+      }
+    });
+  }
+  renameTypeRef(tr) {
+    tr.name = this.typeName(tr.name);
+    if (tr.elementTypeName !== void 0) {
+      tr.elementTypeName = this.typeName(tr.elementTypeName);
+    }
+  }
+  /** Rename an analysed type, shared or not, once. */
+  renameType(t) {
+    if (t === void 0 || this.renamedTypes.has(t))
+      return;
+    if (ELEMENTARY2.has(t))
+      return;
+    this.renamedTypes.add(t);
+    const named3 = t;
+    if (typeof named3.name === "string") {
+      named3.name = this.typeName(named3.name);
+    }
+    if (t.typeKind === "array") {
+      this.renameType(t.elementType);
+    } else if (t.typeKind === "reference") {
+      this.renameType(t.referencedType);
+    } else if (t.typeKind === "struct") {
+      const fields = t.fields;
+      for (const f of fields.values())
+        this.renameType(f);
+    }
+  }
+};
+var TYPE_NAME_ANNOTATIONS = [
+  "enumTargetCast",
+  "enumBaseFrom",
+  "enumBaseCast",
+  "enumResultCast",
+  "enumResultBase",
+  "addressInto",
+  "boundAs",
+  "structCopyFrom",
+  "structCopyTo",
+  "structCaptureFrom",
+  "structCaptureTo"
+];
+var ELEMENTARY2 = new Set(Object.values(ELEMENTARY_TYPES));
+var renamersByUnit = /* @__PURE__ */ new WeakMap();
+var declaredNamesByUnit = /* @__PURE__ */ new WeakMap();
+function declaredPouNames(ast) {
+  return declaredNamesByUnit.get(ast) ?? /* @__PURE__ */ new Map();
+}
+function ownCppNames(ast, libraryCppNames2) {
+  const own = [
+    ...ast.functions,
+    ...ast.functionBlocks,
+    ...ast.interfaces.filter((i) => i.library === void 0),
+    ...ast.types
+  ];
+  const taken = /* @__PURE__ */ new Set([
+    ...RUNTIME_NAMESPACE_NAMES,
+    ...libraryCppNames2.keys(),
+    ...libraryCppNames2.values(),
+    ...own.map((d) => d.name.toUpperCase()),
+    // A PROGRAM or global named like the rename (`Div_`) takes it too
+    ...ast.programs.map((p) => p.name.toUpperCase()),
+    ...[
+      ...ast.globalVarBlocks,
+      ...ast.configurations.flatMap((c) => c.varBlocks)
+    ].flatMap((b) => b.declarations.flatMap((d) => d.names.map((n) => n.toUpperCase())))
+  ]);
+  const names = /* @__PURE__ */ new Map();
+  for (const d of own) {
+    const upper = d.name.toUpperCase();
+    if (names.has(upper))
+      continue;
+    const runtime = RUNTIME_NAMESPACE_NAMES.has(upper) || d.kind === "TypeDeclaration" && wrapperNameIsTaken(upper);
+    let cpp = runtime ? renamed(d.name) : d.name;
+    const library = libraryCppNames2.get(cpp.toUpperCase());
+    if (runtime || library !== void 0 && library !== upper) {
+      while (taken.has(cpp.toUpperCase()))
+        cpp += "_";
+    }
+    taken.add(cpp.toUpperCase());
+    if (cpp !== d.name)
+      names.set(upper, cpp);
+  }
+  return names;
+}
+var globalNamesByUnit = /* @__PURE__ */ new WeakMap();
+function ownGlobalCppNames(ast, libraryCppNames2, ownPous, libraryGlobals = /* @__PURE__ */ new Map()) {
+  const globals = [
+    ...ast.globalVarBlocks,
+    ...ast.configurations.flatMap((c) => c.varBlocks)
+  ].flatMap((b) => b.declarations.flatMap((d) => d.names));
+  const own = new Set(globals.map((g) => g.toUpperCase()));
+  const names = new Map([...libraryGlobals].filter(([upper]) => !own.has(upper)));
+  const declaredNames7 = /* @__PURE__ */ new Set([
+    ...[
+      ...ast.functions,
+      ...ast.functionBlocks,
+      ...ast.interfaces,
+      ...ast.types
+    ].map((d) => d.name.toUpperCase()),
+    ...[...ownPous.values()].map((n) => n.toUpperCase())
+  ]);
+  const taken = /* @__PURE__ */ new Set([
+    ...RUNTIME_NAMESPACE_NAMES,
+    ...libraryCppNames2.keys(),
+    ...libraryCppNames2.values(),
+    ...globals.map((g) => g.toUpperCase()),
+    ...declaredNames7
+  ]);
+  if (globals.some((g) => RUNTIME_NAMESPACE_NAMES.has(g.toUpperCase()))) {
+    walkAST(ast, (n) => {
+      if (n.kind !== "VarBlock")
+        return;
+      const block = n;
+      if (block.blockType === "VAR_GLOBAL")
+        return;
+      for (const d of block.declarations) {
+        for (const name of d.names)
+          taken.add(name.toUpperCase());
+      }
+    });
+  }
+  for (const g of globals) {
+    const upper = g.toUpperCase();
+    if (names.has(upper))
+      continue;
+    const runtime = RUNTIME_NAMESPACE_NAMES.has(upper);
+    let cpp = runtime ? `${g}_` : g;
+    const library = libraryCppNames2.get(cpp.toUpperCase());
+    const libraryClash = library !== void 0 && library !== upper;
+    const declarationClash = declaredNames7.has(cpp.toUpperCase());
+    if (!libraryClash && !declarationClash && !(runtime && taken.has(cpp.toUpperCase()))) {
+      continue;
+    }
+    while (taken.has(cpp.toUpperCase()))
+      cpp += "_";
+    taken.add(cpp.toUpperCase());
+    names.set(upper, cpp);
+  }
+  globalNamesByUnit.set(ast, names);
+  return names;
+}
+function globalCppNamesOf(ast) {
+  return globalNamesByUnit.get(ast) ?? /* @__PURE__ */ new Map();
+}
+function renameRuntimeCollidingPous(ast, symbolTables, projectModel, library, own) {
+  const ownDecls = [
+    ...ast.functionBlocks,
+    ...ast.interfaces.filter((i) => i.library === void 0),
+    ...ast.types
+  ];
+  const ownTypes = /* @__PURE__ */ new Map();
+  for (const d of ownDecls) {
+    const cpp = own.get(d.name.toUpperCase());
+    if (cpp !== void 0)
+      ownTypes.set(d.name.toUpperCase(), cpp);
+  }
+  const functions = /* @__PURE__ */ new Map();
+  for (const f of ast.functions) {
+    const cpp = own.get(f.name.toUpperCase());
+    if (cpp !== void 0)
+      functions.set(f.name.toUpperCase(), cpp);
+  }
+  const display = /* @__PURE__ */ new Map();
+  if (ownTypes.size === 0 && functions.size === 0 && library.types.size === 0 && library.functions.size === 0) {
+    return display;
+  }
+  const ownNames2 = new Set(ownDecls.map((d) => d.name.toUpperCase()));
+  const types = new Map([
+    ...[...library.types].filter(([upper]) => !ownNames2.has(upper)),
+    ...ownTypes
+  ]);
+  const enumTypes = new Map([
+    ...[...library.enums].filter(([upper]) => !ownNames2.has(upper)),
+    ...ast.types.flatMap(({ name, definition }) => definition.kind === "EnumDefinition" && ownTypes.has(name.toUpperCase()) ? [
+      [
+        name.toUpperCase(),
+        new Set(definition.members.map((m) => m.name.toUpperCase()))
+      ]
+    ] : [])
+  ]);
+  const renamer = new PouRenamer(types, functions, enumTypes, library.functions, new Set(ast.functions.map((f) => f.name.toUpperCase())));
+  renamersByUnit.set(ast, renamer);
+  if (symbolTables) {
+    for (const [upper, cpp] of new Map([...types, ...functions])) {
+      const sym = functions.get(upper) === cpp ? symbolTables.lookupFunction(upper) : symbolTables.globalScope.lookupTypeLikeLocal(upper);
+      if (sym) {
+        symbolTables.globalScope.defineOrReplace({ ...sym, name: cpp });
+        if (sym.kind === "type")
+          renamer.renameType(sym.resolvedType);
+      }
+    }
+    for (const sym of symbolTables.globalScope.getSymbolsByKind("variable")) {
+      renamer.renameType(sym.type);
+    }
+    for (const [upper, fn] of library.functions) {
+      const sym = symbolTables.libraryFunctionsNamed(upper).find((s) => s.libraryName?.toUpperCase() === fn.library);
+      if (sym) {
+        const copy2 = { ...sym, name: fn.cppName };
+        symbolTables.addLibraryFunction(copy2);
+        if (symbolTables.globalScope.lookupLocal(copy2.name) === void 0) {
+          symbolTables.globalScope.defineOrReplace(copy2);
+        }
+      }
+    }
+  }
+  if (projectModel)
+    renameInProjectModel(projectModel, renamer);
+  for (const fb of ast.functionBlocks) {
+    if (fb.extends !== void 0)
+      fb.extends = renamer.typeName(fb.extends);
+    if (fb.implements) {
+      fb.implements = fb.implements.map((n) => renamer.typeName(n));
+    }
+  }
+  for (const itf of ast.interfaces) {
+    if (itf.extends)
+      itf.extends = itf.extends.map((n) => renamer.typeName(n));
+  }
+  for (const action of ast.actions) {
+    if (action.owner !== void 0) {
+      action.owner = renamer.typeName(action.owner);
+    }
+  }
+  for (const fn of ast.functions)
+    renamer.visit(fn, fn.name.toUpperCase());
+  const fbByUpper = /* @__PURE__ */ new Map();
+  for (const f of ast.functionBlocks) {
+    fbByUpper.set(f.name.toUpperCase(), f);
+    const cpp = renamer.typeName(f.name).toUpperCase();
+    if (!fbByUpper.has(cpp))
+      fbByUpper.set(cpp, f);
+  }
+  const methodsOf = (owner) => {
+    const names = new Set(owner.methods.map((m) => m.name.toUpperCase()));
+    if (owner.kind === "FunctionBlockDeclaration") {
+      const seen = /* @__PURE__ */ new Set();
+      let base = owner.extends?.toUpperCase();
+      while (base !== void 0 && !seen.has(base)) {
+        seen.add(base);
+        const fb = fbByUpper.get(base);
+        if (fb === void 0) {
+          const candidates2 = /* @__PURE__ */ new Set([base]);
+          for (const [original, cpp] of types) {
+            if (cpp.toUpperCase() === base)
+              candidates2.add(original);
+          }
+          let lib;
+          for (const candidate of candidates2) {
+            lib = symbolTables?.lookupFunctionBlock(candidate);
+            if (lib !== void 0)
+              break;
+          }
+          const libSeen = /* @__PURE__ */ new Set();
+          while (lib !== void 0) {
+            const key = lib.name.toUpperCase();
+            if (libSeen.has(key))
+              break;
+            libSeen.add(key);
+            for (const m of lib.libraryMethods?.() ?? []) {
+              names.add(m.name.toUpperCase());
+            }
+            lib = symbolTables?.lookupFunctionBlockBase(lib);
+          }
+          break;
+        }
+        for (const m of fb.methods)
+          names.add(m.name.toUpperCase());
+        base = fb.extends?.toUpperCase();
+      }
+      for (const n of owner.functionsPastPrivate ?? [])
+        names.delete(n);
+    }
+    return names;
+  };
+  for (const program of ast.programs) {
+    renamer.visit(program, void 0, methodsOf(program));
+  }
+  for (const fb of ast.functionBlocks) {
+    renamer.visit(fb, void 0, methodsOf(fb));
+  }
+  for (const list of [
+    ast.interfaces,
+    ast.types,
+    ast.configurations,
+    ast.globalVarBlocks
+  ]) {
+    for (const node of list)
+      renamer.visit(node);
+  }
+  for (const action of ast.actions) {
+    const ownerName = action.owner?.toUpperCase();
+    const owner = ownerName === void 0 ? void 0 : ast.functionBlocks.find((f) => f.name.toUpperCase() === ownerName || renamer.typeName(f.name).toUpperCase() === ownerName) ?? ast.programs.find((p) => p.name.toUpperCase() === ownerName || renamer.typeName(p.name).toUpperCase() === ownerName);
+    renamer.visit(action, void 0, owner ? methodsOf(owner) : void 0);
+  }
+  for (const d of [...ast.functionBlocks, ...ast.interfaces, ...ast.types]) {
+    const cpp = types.get(d.name.toUpperCase());
+    if (cpp !== void 0) {
+      display.set(cpp.toUpperCase(), d.name);
+      d.name = cpp;
+    }
+  }
+  declarationsRenamed();
+  for (const f of ast.functions) {
+    const cpp = functions.get(f.name.toUpperCase());
+    if (cpp !== void 0) {
+      display.set(cpp.toUpperCase(), f.name);
+      f.name = cpp;
+    }
+  }
+  declarationsRenamed();
+  for (const [upper, cpp] of library.types) {
+    if (!display.has(cpp.toUpperCase()))
+      display.set(cpp.toUpperCase(), upper);
+  }
+  for (const [upper, fn] of library.functions) {
+    const key = fn.cppName.toUpperCase();
+    if (!display.has(key))
+      display.set(key, upper);
+  }
+  const declared3 = /* @__PURE__ */ new Map();
+  for (const [cpp, name] of display)
+    declared3.set(cpp, name.toUpperCase());
+  declaredNamesByUnit.set(ast, declared3);
+  return display;
+}
+function renamePouReferencesInTests(ast, testFiles) {
+  const renamer = renamersByUnit.get(ast);
+  if (!renamer)
+    return;
+  const instances = (blocks) => blocks.flatMap((b) => b.declarations.filter((d) => !isElementaryType(d.type.name)).flatMap((d) => d.names.map((name) => name.toUpperCase())));
+  for (const tf of testFiles) {
+    const shared = instances(tf.setup?.varBlocks ?? []);
+    const visit2 = (nodes, own = []) => {
+      const names = /* @__PURE__ */ new Set([...shared, ...own]);
+      for (const node of nodes)
+        renamer.visit(node, void 0, names);
+    };
+    visit2([
+      ...tf.inlineTypes ?? [],
+      ...tf.setup?.varBlocks ?? [],
+      ...tf.setup?.body ?? [],
+      ...tf.teardown?.body ?? []
+    ]);
+    for (const tc of tf.testCases) {
+      visit2([...tc.varBlocks, ...tc.body], instances(tc.varBlocks));
+    }
+  }
+}
+function renameInProjectModel(model, renamer) {
+  const vars = (list) => {
+    for (const v of list) {
+      v.typeName = renamer.typeName(v.typeName);
+      if (v.elementTypeName !== void 0) {
+        v.elementTypeName = renamer.typeName(v.elementTypeName);
+      }
+    }
+  };
+  for (const c of model.configurations)
+    vars(c.globalVars);
+  for (const p of model.programs.values()) {
+    vars(p.varDeclarations);
+    vars(p.varExternal);
+  }
+  for (const fb of [...model.functionBlocks.values()]) {
+    vars([...fb.inputs, ...fb.outputs, ...fb.inouts, ...fb.locals]);
+    vars(fb.varExternal);
+    const name = renamer.typeName(fb.name);
+    if (name !== fb.name) {
+      fb.name = name;
+      model.functionBlocks.set(name.toUpperCase(), fb);
+    }
+  }
+  for (const fn of [...model.functions.values()]) {
+    vars(fn.parameters);
+    if (fn.returnType !== void 0) {
+      fn.returnType = renamer.typeName(fn.returnType);
+    }
+    const cpp = renamer.functions.get(fn.name.toUpperCase());
+    if (cpp !== void 0) {
+      fn.name = cpp;
+      model.functions.set(fn.name.toUpperCase(), fn);
+    }
+  }
+}
 
 // dist/semantic/library-member-names.js
 var lastPart = (name) => name.slice(name.lastIndexOf(".") + 1).toUpperCase();
@@ -41814,6 +42488,9 @@ function lowerLibraryNamespaces(ast, archives, options) {
   function isGlobalOf(library, upper) {
     return [...namespaces.values()].some((n) => n.library === library && n.globals?.has(upper) === true);
   }
+  function isFunctionOf(library, upper) {
+    return [...namespaces.values()].some((n) => n.library === library && n.functions.has(upper));
+  }
   function isDeclaredElsewhere(library, upper) {
     return declared3.has(upper) || [...namespaces.values()].some((n) => n.library !== library && n.names.has(upper));
   }
@@ -41830,8 +42507,8 @@ function lowerLibraryNamespaces(ast, archives, options) {
     return taken2;
   }
   function isRenamedAnyway(library, upper) {
-    return options.renamedAnyway?.get(library)?.has(upper) === true || takesOthersName(library, upper) || // A global of a compiled program has the one name its uses were given
-    options.compiled?.get(library)?.has(upper) === true && isGlobalOf(library, upper);
+    return options.renamedAnyway?.get(library)?.has(upper) === true || takesOthersName(library, upper) || // A global or FUNCTION of a compiled program has the one name its uses were given
+    options.compiled?.get(library)?.has(upper) === true && (isGlobalOf(library, upper) || isFunctionOf(library, upper));
   }
   function renameBeside(library, upper, written2, span) {
     const renamed2 = clashRenamedName(upper, library);
@@ -41916,7 +42593,7 @@ function lowerLibraryNamespaces(ast, archives, options) {
     const info = [...namespaces.values()].find((n) => n.enums.has(upper));
     return info?.enumMembers.get(upper)?.has(field.toUpperCase()) === true && (v.typedLiteral === true || resolveFieldDeclaration(type2.name, field, ast) === void 0);
   };
-  const bareLibraryType = (name, typeSpan) => {
+  const bareLibraryType = (name, typeSpan, library = owner.get(name.toUpperCase())) => {
     const upper = name.toUpperCase();
     const formName = bareFormNames.get(upper);
     if (formName !== void 0)
@@ -41924,7 +42601,6 @@ function lowerLibraryNamespaces(ast, archives, options) {
     if (typeSpan !== void 0 && sourceValues.has(upper)) {
       return typeBesideValue(upper, name, typeSpan) ?? name;
     }
-    const library = owner.get(upper);
     if (library === void 0 || !options.enabled || groupMode || options.clashRenames === void 0 || declared3.has(upper)) {
       return name;
     }
@@ -41969,16 +42645,24 @@ function lowerLibraryNamespaces(ast, archives, options) {
     instances = new Set(archives.flatMap(({ manifest }) => (manifest.globals ?? []).filter((g) => g.arrayDimensions === void 0 && (g.referenceKind === void 0 || g.referenceKind === "none" || g.referenceKind === "reference_to") && isBlock(g.type)).map((g) => g.name.toUpperCase())));
     return instances;
   };
+  const calledOwner = (upper) => {
+    const first2 = owner.get(upper);
+    if (first2 !== STD_FUNCTIONS_LIBRARY)
+      return first2;
+    const library = libraryOwner.get(upper);
+    const manifest = archives.find((a) => a.manifest.name === library)?.manifest;
+    return manifest?.isBuiltin === false && isFunctionOf(manifest.name, upper) ? library : first2;
+  };
   const bareLibraryFunction = (name, locals) => {
     const upper = name.toUpperCase();
-    const library = owner.get(upper);
+    const library = calledOwner(upper);
     if (instanceNames2().has(upper)) {
       return renamedLibraryGlobal(name, locals) ?? name;
     }
     if (library !== void 0 && standardFunctions.isStandardFunction(upper) && takesOthersName(library, upper) && archives.find((a) => a.manifest.name === library)?.manifest.functions.some((f) => f.name.toUpperCase() === upper) !== true) {
       return name;
     }
-    return library !== void 0 && isRenamedAnyway(library, upper) ? bareLibraryType(name) : name;
+    return library !== void 0 && isRenamedAnyway(library, upper) ? bareLibraryType(name, void 0, library) : name;
   };
   const none = /* @__PURE__ */ new Set();
   const sourceEnumValues = new Set(ast.types.flatMap((t) => t.definition.kind === "EnumDefinition" ? t.definition.members.map((m) => m.name.toUpperCase()) : []));
@@ -42081,6 +42765,27 @@ function lowerLibraryNamespaces(ast, archives, options) {
             ...listed?.hiddenList === true ? { globalDot: sourceSpan, namesList: true } : {}
           });
           lowerNode(n, locals, bound);
+          break;
+        }
+        case "MockFunctionStatement": {
+          const mock = n;
+          const call = {
+            kind: "FunctionCallExpression",
+            functionName: mock.functionName,
+            arguments: [],
+            sourceSpan: mock.sourceSpan
+          };
+          const [ns = "", name, ...rest] = mock.functionName.split(".");
+          const visible = new Set(name === void 0 ? none : locals);
+          if (name !== void 0 && rest.length === 0 && namespaces.get(ns.toUpperCase())?.functions.has(name.toUpperCase()) === true) {
+            visible.delete(ns.toUpperCase());
+            throughOuter.add(call.sourceSpan);
+          }
+          lowerNode(call, visible);
+          mock.functionName = call.functionName;
+          if (call.namespaceLibrary !== void 0) {
+            mock.namespaceLibrary = call.namespaceLibrary;
+          }
           break;
         }
         case "FunctionCallExpression": {
@@ -42504,9 +43209,11 @@ function lowerTestFileLibraryNamespaces(testFile, sourceAst, archives, options) 
   testFile.testCases.forEach((tc, i) => {
     testPrograms.push(program(`__TESTFILE_TEST_${i + 1}`, [...setupNameBlocks(), ...tc.varBlocks], tc.body, tc.sourceSpan));
   });
+  const written2 = sourceAst === void 0 ? void 0 : declaredPouNames(sourceAst);
+  const declaredName = (name) => written2?.get(name.toUpperCase()) ?? name;
   const sourcePrograms = (sourceAst?.programs ?? []).map((p) => ({
     kind: "ProgramDeclaration",
-    name: p.name,
+    name: declaredName(p.name),
     varBlocks: [],
     methods: [],
     actions: [],
@@ -42515,7 +43222,7 @@ function lowerTestFileLibraryNamespaces(testFile, sourceAst, archives, options) 
   }));
   const sourceFunctions = (sourceAst?.functions ?? []).map((f) => ({
     kind: "FunctionDeclaration",
-    name: f.name,
+    name: declaredName(f.name),
     returnType: intType(f.sourceSpan),
     varBlocks: [],
     body: [],
@@ -42523,7 +43230,7 @@ function lowerTestFileLibraryNamespaces(testFile, sourceAst, archives, options) 
   }));
   const sourceFbs = (sourceAst?.functionBlocks ?? []).map((f) => ({
     kind: "FunctionBlockDeclaration",
-    name: f.name,
+    name: declaredName(f.name),
     isAbstract: false,
     isFinal: false,
     varBlocks: [],
@@ -42535,7 +43242,7 @@ function lowerTestFileLibraryNamespaces(testFile, sourceAst, archives, options) 
   }));
   const sourceInterfaces = (sourceAst?.interfaces.filter((i) => i.library === void 0) ?? []).map((i) => ({
     kind: "InterfaceDeclaration",
-    name: i.name,
+    name: declaredName(i.name),
     varBlocks: [],
     methods: [],
     properties: [],
@@ -42548,7 +43255,13 @@ function lowerTestFileLibraryNamespaces(testFile, sourceAst, archives, options) 
     functions: sourceFunctions,
     functionBlocks: sourceFbs,
     interfaces: sourceInterfaces,
-    types: [...sourceAst?.types ?? [], ...testFile.inlineTypes ?? []],
+    types: [
+      ...(sourceAst?.types ?? []).map((t) => ({
+        ...t,
+        name: declaredName(t.name)
+      })),
+      ...testFile.inlineTypes ?? []
+    ],
     configurations: sourceAst?.configurations ?? [],
     globalVarBlocks: sourceAst?.globalVarBlocks ?? [],
     actions: []
@@ -44024,7 +44737,12 @@ var UseCollector = class {
         }
         case "MockFunctionStatement": {
           const mock = n;
-          this.use(scope, mock.functionName, mock.sourceSpan, locals, "call");
+          const [first2, next] = mock.functionName.split(".");
+          if (this.qualifies(first2, next)) {
+            this.useQualified(scope, first2, next, mock.sourceSpan, locals, "call");
+          } else if (next === void 0) {
+            this.use(scope, first2, mock.sourceSpan, locals, "call");
+          }
           break;
         }
       }
@@ -47827,7 +48545,7 @@ var NAMED_AT_POSITION = [
   /^The label '/,
   /^Unknown (?:program type|task) '/,
   /' is a REFERENCE TO: assigning /,
-  /^MOCK_FUNCTION replaces a FUNCTION /
+  /^MOCK_FUNCTION (?:replaces a FUNCTION|cannot replace) /
 ];
 var UNDECLARED_NAMES = [
   / has no (?:parameter named|FB_init input) '([A-Za-z_][A-Za-z0-9_]*)'/d,
@@ -54802,675 +55520,6 @@ function refuseSuperWithoutBase(fb, report) {
     reported.add(at2);
     report(`SUPER has no base here: FUNCTION_BLOCK '${fb.name}' extends nothing`, node.sourceSpan);
   });
-}
-
-// dist/backend/pou-naming.js
-function renamed(name) {
-  return `${name}_`;
-}
-function libraryCppName(name, taken) {
-  let cpp = `${name}__L`;
-  while (taken.has(cpp.toUpperCase()))
-    cpp += "_";
-  return cpp;
-}
-var EMBEDDED_TYPE_NAME = /^(__INLINE_ARRAY_|__VLA_\d+D_)(.+)$/i;
-function libraryCppNames(archives) {
-  const types = /* @__PURE__ */ new Map();
-  const enums = /* @__PURE__ */ new Map();
-  const functions = /* @__PURE__ */ new Map();
-  const seenTypes = /* @__PURE__ */ new Set();
-  const seenFunctions = /* @__PURE__ */ new Set();
-  for (const archive of archives) {
-    const m = archive.manifest;
-    for (const fn of m.functions) {
-      const upper = fn.name.toUpperCase();
-      if (seenFunctions.has(upper) || m.name === STD_FUNCTIONS_LIBRARY) {
-        continue;
-      }
-      seenFunctions.add(upper);
-      if (fn.cppName !== void 0) {
-        functions.set(upper, {
-          library: m.name.toUpperCase(),
-          cppName: fn.cppName
-        });
-      }
-    }
-    for (const entry of [
-      ...m.functionBlocks,
-      ...m.types,
-      ...m.interfaces ?? []
-    ]) {
-      const upper = entry.name.toUpperCase();
-      if (seenTypes.has(upper))
-        continue;
-      seenTypes.add(upper);
-      if (entry.cppName !== void 0)
-        types.set(upper, entry.cppName);
-    }
-    for (const t of m.types) {
-      const upper = t.name.toUpperCase();
-      if (t.cppName !== void 0 && t.kind === "enum" && !enums.has(upper)) {
-        enums.set(upper, new Set((t.members ?? []).map((v) => v.name.toUpperCase())));
-      }
-    }
-  }
-  return { types, enums, functions };
-}
-function libraryDeclaredCppNames(archives) {
-  const names = /* @__PURE__ */ new Map();
-  const add2 = (name, cppName) => {
-    const upper = cppName.toUpperCase();
-    if (!names.has(upper))
-      names.set(upper, name.toUpperCase());
-  };
-  for (const archive of archives) {
-    const m = archive.manifest;
-    for (const e of [
-      ...m.functions,
-      ...m.functionBlocks,
-      ...m.types,
-      ...m.interfaces ?? []
-    ]) {
-      add2(e.name, e.cppName ?? e.name);
-    }
-    for (const g of m.globals ?? []) {
-      add2(g.name, g.cppName ?? (RUNTIME_NAMESPACE_NAMES.has(g.name.toUpperCase()) ? `${g.name}_` : g.name));
-    }
-  }
-  return names;
-}
-function libraryGlobalCppNames(archives) {
-  const names = /* @__PURE__ */ new Map();
-  const declared3 = /* @__PURE__ */ new Set();
-  for (const archive of archives) {
-    for (const g of archive.manifest.globals ?? []) {
-      const upper = g.name.toUpperCase();
-      if (declared3.has(upper))
-        continue;
-      declared3.add(upper);
-      const rule = RUNTIME_NAMESPACE_NAMES.has(upper) ? `${g.name}_` : g.name;
-      if (g.cppName !== void 0 && g.cppName.toUpperCase() !== rule.toUpperCase()) {
-        names.set(upper, g.cppName);
-      }
-    }
-  }
-  return names;
-}
-var MANIFEST_TYPE_KEYS = /* @__PURE__ */ new Set([
-  "type",
-  "returnType",
-  "baseType",
-  "elementTypeName",
-  "extends",
-  "pointerTarget",
-  "refTarget",
-  "referenceTarget"
-]);
-function archivesWithCppNames(archives, names) {
-  const renamed2 = archives.some(({ manifest: m }) => [
-    ...m.functions,
-    ...m.functionBlocks,
-    ...m.types,
-    ...m.interfaces ?? []
-  ].some((e) => e.cppName !== void 0));
-  if (!renamed2)
-    return [...archives];
-  const renamer = new PouRenamer(names.types, /* @__PURE__ */ new Map(), names.enums, /* @__PURE__ */ new Map());
-  const mapTypes = (value) => {
-    if (Array.isArray(value))
-      return value.map(mapTypes);
-    if (value === null || typeof value !== "object")
-      return value;
-    const out = {};
-    for (const [key, v] of Object.entries(value)) {
-      out[key] = typeof v === "string" && MANIFEST_TYPE_KEYS.has(key) ? renamer.typeName(v) : mapTypes(v);
-    }
-    return out;
-  };
-  const entry = (e) => {
-    const mapped = mapTypes(e);
-    if (e.cppName !== void 0)
-      mapped.name = e.cppName;
-    return mapped;
-  };
-  return archives.map((archive) => {
-    const m = archive.manifest;
-    return {
-      ...archive,
-      manifest: {
-        ...m,
-        functions: m.functions.map(entry),
-        functionBlocks: m.functionBlocks.map(entry),
-        types: m.types.map((t) => {
-          const mapped = entry(t);
-          return mapped.name === t.name ? mapped : { ...mapped, declaredName: t.declaredName ?? t.name };
-        }),
-        ...m.globals !== void 0 ? { globals: m.globals.map((g) => mapTypes(g)) } : {},
-        ...m.interfaces !== void 0 ? { interfaces: m.interfaces.map(entry) } : {}
-      }
-    };
-  });
-}
-var PouRenamer = class {
-  types;
-  functions;
-  enumTypes;
-  libraryFunctions;
-  ownFunctions;
-  renamedTypes = /* @__PURE__ */ new WeakSet();
-  std = new StdFunctionRegistry();
-  constructor(types, functions, enumTypes, libraryFunctions, ownFunctions = /* @__PURE__ */ new Set()) {
-    this.types = types;
-    this.functions = functions;
-    this.enumTypes = enumTypes;
-    this.libraryFunctions = libraryFunctions;
-    this.ownFunctions = ownFunctions;
-  }
-  /** The C++ name of the library FUNCTION `call` calls, when it has one of its own. */
-  renamedLibraryFunction(call) {
-    const upper = call.functionName.toUpperCase();
-    const fn = this.libraryFunctions.get(upper);
-    if (fn === void 0)
-      return void 0;
-    const ours = call.libraryFunction !== void 0 ? call.libraryFunction.toUpperCase() === fn.library : !this.ownFunctions.has(upper) && this.std.lookup(upper) === void 0;
-    return ours ? fn.cppName : void 0;
-  }
-  /** `name`, or its C++ name when it names a renamed type. */
-  typeName(name) {
-    const cpp = this.types.get(name.toUpperCase());
-    if (cpp !== void 0)
-      return cpp;
-    const m = EMBEDDED_TYPE_NAME.exec(name);
-    const element = m !== null ? this.types.get(m[2].toUpperCase()) : void 0;
-    return element !== void 0 ? `${m[1]}${element}` : name;
-  }
-  /** Whether `E#A` or `E.A` is a value of enumeration `upper`, not a member of a variable of its name. */
-  namesEnumValue(v, upper) {
-    if (v.typedLiteral === true)
-      return true;
-    const member2 = v.fieldAccess[0];
-    if (member2 === void 0)
-      return false;
-    const values2 = this.enumTypes.get(upper);
-    if (values2 !== void 0 && values2.size > 0) {
-      if (!values2.has(member2.toUpperCase()))
-        return false;
-    }
-    return v.resolvedType === void 0 || v.resolvedType.typeKind === "enum";
-  }
-  /**
-   * Rewrite every reference under `node`. `ownFunction` is the upper-cased
-   * name of the FUNCTION whose body this is: its result variable.
-   * `ownMethods` are the upper-cased methods of the enclosing POU: they shadow
-   * a renamed FUNCTION of the same name.
-   */
-  visit(node, ownFunction, ownMethods2) {
-    walkAST(node, (n) => {
-      this.renameType(n.resolvedType);
-      const annotated = n;
-      for (const key of TYPE_NAME_ANNOTATIONS) {
-        const name = annotated[key];
-        if (name !== void 0)
-          annotated[key] = this.typeName(name);
-      }
-      const nested = n;
-      for (const names of [
-        nested.enumControl,
-        nested.inOutEnum,
-        nested.enumCapture
-      ]) {
-        if (names === void 0)
-          continue;
-        for (const [key, name] of Object.entries(names)) {
-          if (name !== void 0) {
-            names[key] = this.typeName(name);
-          }
-        }
-      }
-      switch (n.kind) {
-        case "TypeReference":
-          this.renameTypeRef(n);
-          break;
-        case "StructDefinition":
-          n.fields.forEach((field, i) => {
-            this.renameTypeRef(field.type);
-            if (field.libraryDefault !== void 0) {
-              field.libraryDefault.struct = this.typeName(field.libraryDefault.struct);
-            }
-            const inherited = i < (n.inheritedDeclarations ?? 0);
-            if (inherited && field.initialValue !== void 0) {
-              this.visit(field.initialValue);
-            }
-          });
-          break;
-        case "FunctionCallExpression":
-        case "MockFunctionStatement": {
-          const call = n;
-          if (call.bareInstance === true || n.kind === "FunctionCallExpression" && call.instance === void 0 && !call.functionName.includes(".") && ownMethods2?.has(call.functionName.toUpperCase()) === true) {
-            break;
-          }
-          const cpp = this.functions.get(call.functionName.toUpperCase()) ?? this.renamedLibraryFunction(call);
-          if (cpp !== void 0)
-            call.functionName = cpp;
-          break;
-        }
-        case "VariableExpression": {
-          const v = n;
-          if (v.enumType !== void 0)
-            v.enumType = this.typeName(v.enumType);
-          if (v.defaultEnumType !== void 0) {
-            v.defaultEnumType = this.typeName(v.defaultEnumType);
-          }
-          const upper = v.name.toUpperCase();
-          if (v.namesType === true) {
-            v.name = this.typeName(v.name);
-          } else if (this.enumTypes.has(upper) && this.namesEnumValue(v, upper)) {
-            v.name = this.typeName(v.name);
-          } else if (upper === ownFunction && this.functions.has(upper)) {
-            v.name = this.functions.get(upper);
-          }
-          break;
-        }
-        case "LiteralExpression": {
-          const lit = n;
-          if (lit.typePrefix !== void 0) {
-            lit.typePrefix = this.typeName(lit.typePrefix);
-          }
-          break;
-        }
-        case "AssertCall": {
-          const args = n.args;
-          for (const arg of args)
-            this.visit(arg, ownFunction, ownMethods2);
-          break;
-        }
-      }
-    });
-  }
-  renameTypeRef(tr) {
-    tr.name = this.typeName(tr.name);
-    if (tr.elementTypeName !== void 0) {
-      tr.elementTypeName = this.typeName(tr.elementTypeName);
-    }
-  }
-  /** Rename an analysed type, shared or not, once. */
-  renameType(t) {
-    if (t === void 0 || this.renamedTypes.has(t))
-      return;
-    if (ELEMENTARY2.has(t))
-      return;
-    this.renamedTypes.add(t);
-    const named3 = t;
-    if (typeof named3.name === "string") {
-      named3.name = this.typeName(named3.name);
-    }
-    if (t.typeKind === "array") {
-      this.renameType(t.elementType);
-    } else if (t.typeKind === "reference") {
-      this.renameType(t.referencedType);
-    } else if (t.typeKind === "struct") {
-      const fields = t.fields;
-      for (const f of fields.values())
-        this.renameType(f);
-    }
-  }
-};
-var TYPE_NAME_ANNOTATIONS = [
-  "enumTargetCast",
-  "enumBaseFrom",
-  "enumBaseCast",
-  "enumResultCast",
-  "enumResultBase",
-  "addressInto",
-  "boundAs",
-  "structCopyFrom",
-  "structCopyTo",
-  "structCaptureFrom",
-  "structCaptureTo"
-];
-var ELEMENTARY2 = new Set(Object.values(ELEMENTARY_TYPES));
-var renamersByUnit = /* @__PURE__ */ new WeakMap();
-var declaredNamesByUnit = /* @__PURE__ */ new WeakMap();
-function declaredPouNames(ast) {
-  return declaredNamesByUnit.get(ast) ?? /* @__PURE__ */ new Map();
-}
-function ownCppNames(ast, libraryCppNames2) {
-  const own = [
-    ...ast.functions,
-    ...ast.functionBlocks,
-    ...ast.interfaces.filter((i) => i.library === void 0),
-    ...ast.types
-  ];
-  const taken = /* @__PURE__ */ new Set([
-    ...RUNTIME_NAMESPACE_NAMES,
-    ...libraryCppNames2.keys(),
-    ...libraryCppNames2.values(),
-    ...own.map((d) => d.name.toUpperCase()),
-    // A PROGRAM or global named like the rename (`Div_`) takes it too
-    ...ast.programs.map((p) => p.name.toUpperCase()),
-    ...[
-      ...ast.globalVarBlocks,
-      ...ast.configurations.flatMap((c) => c.varBlocks)
-    ].flatMap((b) => b.declarations.flatMap((d) => d.names.map((n) => n.toUpperCase())))
-  ]);
-  const names = /* @__PURE__ */ new Map();
-  for (const d of own) {
-    const upper = d.name.toUpperCase();
-    if (names.has(upper))
-      continue;
-    const runtime = RUNTIME_NAMESPACE_NAMES.has(upper) || d.kind === "TypeDeclaration" && wrapperNameIsTaken(upper);
-    let cpp = runtime ? renamed(d.name) : d.name;
-    const library = libraryCppNames2.get(cpp.toUpperCase());
-    if (runtime || library !== void 0 && library !== upper) {
-      while (taken.has(cpp.toUpperCase()))
-        cpp += "_";
-    }
-    taken.add(cpp.toUpperCase());
-    if (cpp !== d.name)
-      names.set(upper, cpp);
-  }
-  return names;
-}
-var globalNamesByUnit = /* @__PURE__ */ new WeakMap();
-function ownGlobalCppNames(ast, libraryCppNames2, ownPous, libraryGlobals = /* @__PURE__ */ new Map()) {
-  const globals = [
-    ...ast.globalVarBlocks,
-    ...ast.configurations.flatMap((c) => c.varBlocks)
-  ].flatMap((b) => b.declarations.flatMap((d) => d.names));
-  const own = new Set(globals.map((g) => g.toUpperCase()));
-  const names = new Map([...libraryGlobals].filter(([upper]) => !own.has(upper)));
-  const declaredNames7 = /* @__PURE__ */ new Set([
-    ...[
-      ...ast.functions,
-      ...ast.functionBlocks,
-      ...ast.interfaces,
-      ...ast.types
-    ].map((d) => d.name.toUpperCase()),
-    ...[...ownPous.values()].map((n) => n.toUpperCase())
-  ]);
-  const taken = /* @__PURE__ */ new Set([
-    ...RUNTIME_NAMESPACE_NAMES,
-    ...libraryCppNames2.keys(),
-    ...libraryCppNames2.values(),
-    ...globals.map((g) => g.toUpperCase()),
-    ...declaredNames7
-  ]);
-  if (globals.some((g) => RUNTIME_NAMESPACE_NAMES.has(g.toUpperCase()))) {
-    walkAST(ast, (n) => {
-      if (n.kind !== "VarBlock")
-        return;
-      const block = n;
-      if (block.blockType === "VAR_GLOBAL")
-        return;
-      for (const d of block.declarations) {
-        for (const name of d.names)
-          taken.add(name.toUpperCase());
-      }
-    });
-  }
-  for (const g of globals) {
-    const upper = g.toUpperCase();
-    if (names.has(upper))
-      continue;
-    const runtime = RUNTIME_NAMESPACE_NAMES.has(upper);
-    let cpp = runtime ? `${g}_` : g;
-    const library = libraryCppNames2.get(cpp.toUpperCase());
-    const libraryClash = library !== void 0 && library !== upper;
-    const declarationClash = declaredNames7.has(cpp.toUpperCase());
-    if (!libraryClash && !declarationClash && !(runtime && taken.has(cpp.toUpperCase()))) {
-      continue;
-    }
-    while (taken.has(cpp.toUpperCase()))
-      cpp += "_";
-    taken.add(cpp.toUpperCase());
-    names.set(upper, cpp);
-  }
-  globalNamesByUnit.set(ast, names);
-  return names;
-}
-function globalCppNamesOf(ast) {
-  return globalNamesByUnit.get(ast) ?? /* @__PURE__ */ new Map();
-}
-function renameRuntimeCollidingPous(ast, symbolTables, projectModel, library, own) {
-  const ownDecls = [
-    ...ast.functionBlocks,
-    ...ast.interfaces.filter((i) => i.library === void 0),
-    ...ast.types
-  ];
-  const ownTypes = /* @__PURE__ */ new Map();
-  for (const d of ownDecls) {
-    const cpp = own.get(d.name.toUpperCase());
-    if (cpp !== void 0)
-      ownTypes.set(d.name.toUpperCase(), cpp);
-  }
-  const functions = /* @__PURE__ */ new Map();
-  for (const f of ast.functions) {
-    const cpp = own.get(f.name.toUpperCase());
-    if (cpp !== void 0)
-      functions.set(f.name.toUpperCase(), cpp);
-  }
-  const display = /* @__PURE__ */ new Map();
-  if (ownTypes.size === 0 && functions.size === 0 && library.types.size === 0 && library.functions.size === 0) {
-    return display;
-  }
-  const ownNames2 = new Set(ownDecls.map((d) => d.name.toUpperCase()));
-  const types = new Map([
-    ...[...library.types].filter(([upper]) => !ownNames2.has(upper)),
-    ...ownTypes
-  ]);
-  const enumTypes = new Map([
-    ...[...library.enums].filter(([upper]) => !ownNames2.has(upper)),
-    ...ast.types.flatMap(({ name, definition }) => definition.kind === "EnumDefinition" && ownTypes.has(name.toUpperCase()) ? [
-      [
-        name.toUpperCase(),
-        new Set(definition.members.map((m) => m.name.toUpperCase()))
-      ]
-    ] : [])
-  ]);
-  const renamer = new PouRenamer(types, functions, enumTypes, library.functions, new Set(ast.functions.map((f) => f.name.toUpperCase())));
-  renamersByUnit.set(ast, renamer);
-  if (symbolTables) {
-    for (const [upper, cpp] of new Map([...types, ...functions])) {
-      const sym = functions.get(upper) === cpp ? symbolTables.lookupFunction(upper) : symbolTables.globalScope.lookupTypeLikeLocal(upper);
-      if (sym) {
-        symbolTables.globalScope.defineOrReplace({ ...sym, name: cpp });
-        if (sym.kind === "type")
-          renamer.renameType(sym.resolvedType);
-      }
-    }
-    for (const sym of symbolTables.globalScope.getSymbolsByKind("variable")) {
-      renamer.renameType(sym.type);
-    }
-    for (const [upper, fn] of library.functions) {
-      const sym = symbolTables.libraryFunctionsNamed(upper).find((s) => s.libraryName?.toUpperCase() === fn.library);
-      if (sym) {
-        const copy2 = { ...sym, name: fn.cppName };
-        symbolTables.addLibraryFunction(copy2);
-        if (symbolTables.globalScope.lookupLocal(copy2.name) === void 0) {
-          symbolTables.globalScope.defineOrReplace(copy2);
-        }
-      }
-    }
-  }
-  if (projectModel)
-    renameInProjectModel(projectModel, renamer);
-  for (const fb of ast.functionBlocks) {
-    if (fb.extends !== void 0)
-      fb.extends = renamer.typeName(fb.extends);
-    if (fb.implements) {
-      fb.implements = fb.implements.map((n) => renamer.typeName(n));
-    }
-  }
-  for (const itf of ast.interfaces) {
-    if (itf.extends)
-      itf.extends = itf.extends.map((n) => renamer.typeName(n));
-  }
-  for (const action of ast.actions) {
-    if (action.owner !== void 0) {
-      action.owner = renamer.typeName(action.owner);
-    }
-  }
-  for (const fn of ast.functions)
-    renamer.visit(fn, fn.name.toUpperCase());
-  const fbByUpper = /* @__PURE__ */ new Map();
-  for (const f of ast.functionBlocks) {
-    fbByUpper.set(f.name.toUpperCase(), f);
-    const cpp = renamer.typeName(f.name).toUpperCase();
-    if (!fbByUpper.has(cpp))
-      fbByUpper.set(cpp, f);
-  }
-  const methodsOf = (owner) => {
-    const names = new Set(owner.methods.map((m) => m.name.toUpperCase()));
-    if (owner.kind === "FunctionBlockDeclaration") {
-      const seen = /* @__PURE__ */ new Set();
-      let base = owner.extends?.toUpperCase();
-      while (base !== void 0 && !seen.has(base)) {
-        seen.add(base);
-        const fb = fbByUpper.get(base);
-        if (fb === void 0) {
-          const candidates2 = /* @__PURE__ */ new Set([base]);
-          for (const [original, cpp] of types) {
-            if (cpp.toUpperCase() === base)
-              candidates2.add(original);
-          }
-          let lib;
-          for (const candidate of candidates2) {
-            lib = symbolTables?.lookupFunctionBlock(candidate);
-            if (lib !== void 0)
-              break;
-          }
-          const libSeen = /* @__PURE__ */ new Set();
-          while (lib !== void 0) {
-            const key = lib.name.toUpperCase();
-            if (libSeen.has(key))
-              break;
-            libSeen.add(key);
-            for (const m of lib.libraryMethods?.() ?? []) {
-              names.add(m.name.toUpperCase());
-            }
-            lib = symbolTables?.lookupFunctionBlockBase(lib);
-          }
-          break;
-        }
-        for (const m of fb.methods)
-          names.add(m.name.toUpperCase());
-        base = fb.extends?.toUpperCase();
-      }
-      for (const n of owner.functionsPastPrivate ?? [])
-        names.delete(n);
-    }
-    return names;
-  };
-  for (const program of ast.programs) {
-    renamer.visit(program, void 0, methodsOf(program));
-  }
-  for (const fb of ast.functionBlocks) {
-    renamer.visit(fb, void 0, methodsOf(fb));
-  }
-  for (const list of [
-    ast.interfaces,
-    ast.types,
-    ast.configurations,
-    ast.globalVarBlocks
-  ]) {
-    for (const node of list)
-      renamer.visit(node);
-  }
-  for (const action of ast.actions) {
-    const ownerName = action.owner?.toUpperCase();
-    const owner = ownerName === void 0 ? void 0 : ast.functionBlocks.find((f) => f.name.toUpperCase() === ownerName || renamer.typeName(f.name).toUpperCase() === ownerName) ?? ast.programs.find((p) => p.name.toUpperCase() === ownerName || renamer.typeName(p.name).toUpperCase() === ownerName);
-    renamer.visit(action, void 0, owner ? methodsOf(owner) : void 0);
-  }
-  for (const d of [...ast.functionBlocks, ...ast.interfaces, ...ast.types]) {
-    const cpp = types.get(d.name.toUpperCase());
-    if (cpp !== void 0) {
-      display.set(cpp.toUpperCase(), d.name);
-      d.name = cpp;
-    }
-  }
-  declarationsRenamed();
-  for (const f of ast.functions) {
-    const cpp = functions.get(f.name.toUpperCase());
-    if (cpp !== void 0) {
-      display.set(cpp.toUpperCase(), f.name);
-      f.name = cpp;
-    }
-  }
-  declarationsRenamed();
-  for (const [upper, cpp] of library.types) {
-    if (!display.has(cpp.toUpperCase()))
-      display.set(cpp.toUpperCase(), upper);
-  }
-  for (const [upper, fn] of library.functions) {
-    const key = fn.cppName.toUpperCase();
-    if (!display.has(key))
-      display.set(key, upper);
-  }
-  const declared3 = /* @__PURE__ */ new Map();
-  for (const [cpp, name] of display)
-    declared3.set(cpp, name.toUpperCase());
-  declaredNamesByUnit.set(ast, declared3);
-  return display;
-}
-function renamePouReferencesInTests(ast, testFiles) {
-  const renamer = renamersByUnit.get(ast);
-  if (!renamer)
-    return;
-  const instances = (blocks) => blocks.flatMap((b) => b.declarations.filter((d) => !isElementaryType(d.type.name)).flatMap((d) => d.names.map((name) => name.toUpperCase())));
-  for (const tf of testFiles) {
-    const shared = instances(tf.setup?.varBlocks ?? []);
-    const visit2 = (nodes, own = []) => {
-      const names = /* @__PURE__ */ new Set([...shared, ...own]);
-      for (const node of nodes)
-        renamer.visit(node, void 0, names);
-    };
-    visit2([
-      ...tf.inlineTypes ?? [],
-      ...tf.setup?.varBlocks ?? [],
-      ...tf.setup?.body ?? [],
-      ...tf.teardown?.body ?? []
-    ]);
-    for (const tc of tf.testCases) {
-      visit2([...tc.varBlocks, ...tc.body], instances(tc.varBlocks));
-    }
-  }
-}
-function renameInProjectModel(model, renamer) {
-  const vars = (list) => {
-    for (const v of list) {
-      v.typeName = renamer.typeName(v.typeName);
-      if (v.elementTypeName !== void 0) {
-        v.elementTypeName = renamer.typeName(v.elementTypeName);
-      }
-    }
-  };
-  for (const c of model.configurations)
-    vars(c.globalVars);
-  for (const p of model.programs.values()) {
-    vars(p.varDeclarations);
-    vars(p.varExternal);
-  }
-  for (const fb of [...model.functionBlocks.values()]) {
-    vars([...fb.inputs, ...fb.outputs, ...fb.inouts, ...fb.locals]);
-    vars(fb.varExternal);
-    const name = renamer.typeName(fb.name);
-    if (name !== fb.name) {
-      fb.name = name;
-      model.functionBlocks.set(name.toUpperCase(), fb);
-    }
-  }
-  for (const fn of [...model.functions.values()]) {
-    vars(fn.parameters);
-    if (fn.returnType !== void 0) {
-      fn.returnType = renamer.typeName(fn.returnType);
-    }
-    const cpp = renamer.functions.get(fn.name.toUpperCase());
-    if (cpp !== void 0) {
-      fn.name = cpp;
-      model.functions.set(fn.name.toUpperCase(), fn);
-    }
-  }
 }
 
 // dist/backend/codegen-utils.js
@@ -73126,6 +73175,9 @@ function programVariable(name, sourceSpan) {
     isRetain: false
   };
 }
+function isOfCompiler(fn) {
+  return fn.ofDialect === true || fn.libraryName === STD_FUNCTIONS_LIBRARY || fn.libraryName === MEMORY_LIBRARY;
+}
 var TypeChecker = class _TypeChecker {
   symbolTables;
   stdRegistry;
@@ -73237,14 +73289,45 @@ var TypeChecker = class _TypeChecker {
     const at2 = value.sourceSpan;
     this.addError(`${what} takes ${wanted}, not ${typeName(type2)}`, at2.startLine, at2.startCol, at2.file);
   }
+  /** Whether the project declares a PROGRAM, FUNCTION_BLOCK, INTERFACE or TYPE `upper`. */
+  projectDeclares(upper) {
+    const ast = this.ast;
+    return declarationNamed(ast?.programs, upper) !== void 0 || declarationNamed(ast?.functionBlocks, upper) !== void 0 || declarationNamed(ast?.types, upper) !== void 0 || ast?.interfaces.some((i) => i.library === void 0 && i.name.toUpperCase() === upper) === true;
+  }
+  /** The library FUNCTION `mock` names, as a call of the name finds it. */
+  mockedLibraryFunction(mock) {
+    const upper = mock.functionName.toUpperCase();
+    if (this.projectDeclares(upper) || mock.namespaceLibrary === void 0 && this.symbolTables.globalScope.lookupLocal(upper)?.kind === "variable" && !this.symbolTables.globalScope.definedByLibrary(upper)) {
+      return void 0;
+    }
+    const found = this.symbolTables.libraryFunctionsNamed(mock.functionName).filter((f) => !isOfCompiler(f));
+    const wanted = mock.namespaceLibrary ?? this.symbolTables.lookupFunction(mock.functionName)?.libraryName;
+    return found.find((f) => f.libraryName === wanted) ?? found[0];
+  }
+  /** Whether `upper` names a standard function, the runtime's or the dialect's. */
+  isCompilerFunction(upper) {
+    return this.stdRegistry?.isStandardFunction(upper) === true || this.symbolTables.libraryFunctionsNamed(upper).some(isOfCompiler);
+  }
   /** The value a mocked FUNCTION returns: checked as the FUNCTION's own store of its result. */
   checkMockedResult(mock, scope) {
     const upper = mock.functionName.toUpperCase();
-    const fn = declarationNamed(this.ast?.functions, upper);
+    const own = declarationNamed(this.ast?.functions, upper);
+    const library = own === void 0 ? this.mockedLibraryFunction(mock) : void 0;
+    const fn = own ?? library?.declaration;
+    const returnType = library?.declaration?.returnType;
+    if (library?.libraryName !== void 0 && returnType !== void 0) {
+      mock.fromLibrary = {
+        library: library.libraryName,
+        cppName: library.cppName ?? library.name,
+        returnType
+      };
+    }
     const at2 = mock.sourceSpan;
     if (fn === void 0) {
       this.resolveExprType(mock.returnValue, scope);
-      this.addError(`MOCK_FUNCTION replaces a FUNCTION of the project's sources; '${mock.functionName}' is none`, at2.startLine, at2.startCol, at2.file);
+      if (mock.namespaceLibrary !== void 0 && upper.includes("."))
+        return;
+      this.addError(upper.includes(".") ? "MOCK_FUNCTION takes the name of a FUNCTION, not a path: a METHOD cannot be mocked" : this.isCompilerFunction(upper) ? `MOCK_FUNCTION cannot replace '${mock.functionName}': it is a standard function of the compiler` : `MOCK_FUNCTION replaces a FUNCTION of the project or of a library; '${mock.functionName}' is none`, at2.startLine, at2.startCol, at2.file);
       return;
     }
     const store = {
@@ -84573,6 +84656,9 @@ var TypeChecker = class _TypeChecker {
       if (sym?.kind !== "program") {
         this.validateProgramCallSignature(expr, calledProgram);
         this.refuseProgramCallMemberWrite(expr, scope);
+        this.refuseProgramCallValue(expr, calledProgram);
+      } else if (this.testBody && // A test reaches the standard `ABS` beside a PROGRAM of the name
+      this.stdRegistry?.isStandardFunction(expr.functionName) !== true && !this.symbolTables.libraryFunctionsNamed(expr.functionName).some((f) => f.libraryName === MEMORY_LIBRARY)) {
         this.refuseProgramCallValue(expr, calledProgram);
       }
       return void 0;
@@ -128287,6 +128373,47 @@ function chunkBaseClass(chunk) {
   const line = new RegExp(`^class ${escapeRegExp(chunk.name)}\\b[^:;]*: (?:public|virtual public) ([\\w:]+)`, "m");
   return line.exec(chunk.header)?.[1]?.split("::").pop();
 }
+function functionMockName(cppName) {
+  return `${cppName}_mock`;
+}
+function functionSite(chunk) {
+  if (chunk.kind !== "function")
+    return void 0;
+  const name = escapeRegExp(chunk.name);
+  const definition = new RegExp(`^([A-Za-z_].*?) ${name}\\(.*\\) \\{$`);
+  const cppLines = chunk.cpp.split("\n");
+  const body = cppLines.findIndex((l) => definition.test(l));
+  if (body < 0)
+    return void 0;
+  const result = definition.exec(cppLines[body])[1];
+  if (/^(?:void|template|static|inline|extern)\b/.test(result)) {
+    return void 0;
+  }
+  return { cppLines, body, result };
+}
+function libraryFunctionTakesMock(chunk) {
+  return functionSite(chunk) !== void 0;
+}
+function withFunctionMockHook(chunk) {
+  const site = functionSite(chunk);
+  if (site === void 0)
+    return chunk;
+  const { cppLines, body, result } = site;
+  const mock = functionMockName(chunk.name);
+  return {
+    ...chunk,
+    header: `${chunk.header.trimEnd()}
+extern ${result} (*${mock})();
+`,
+    cpp: [
+      ...cppLines.slice(0, body),
+      `${result} (*${mock})() = nullptr;`,
+      cppLines[body],
+      `    if (${mock} != nullptr) return ${mock}();`,
+      ...cppLines.slice(body + 1)
+    ].join("\n")
+  };
+}
 function hasMockHooks(chunk) {
   return /\b__mocked_\b/.test(chunk.header);
 }
@@ -128679,7 +128806,8 @@ var INDIRECT_INSTANCE = /\biec_(?:deref|ref)\(|\(\*/;
 var VLA_TYPE_NAME = /^__VLA_(\d+)D_(.+)$/;
 var MAX_EXPANDED_CASE_LABELS = 1024n;
 function emittedFunctionName({ functionName }) {
-  return declaredBeside(functionName, MEMORY_LIBRARY);
+  const name = declaredBeside(functionName, MEMORY_LIBRARY);
+  return name === functionName ? name : `::strucpp::${name}`;
 }
 var SELECTION_OR_MATH = /* @__PURE__ */ new Set([
   ...["ABS", "SQRT", "MIN", "MAX", "LIMIT", "SEL", "MUX", "MOVE", "NOT"],
@@ -133179,13 +133307,14 @@ var CodeGenerator = class _CodeGenerator {
   }
   /**
    * A library chunk as this build emits it: a test build gives a function
-   * block its mock hooks, as the project's own function blocks have them.
+   * block and a function their mock hooks, as the project's own have them.
    */
   emittedLibraryChunk(chunk, archive) {
     const shared = this.withLegacyCalls(this.withOwnTypes(this.withSharedBases(chunk)), archive);
-    if (!this.options.isTestBuild || chunk.kind !== "functionBlock") {
+    if (!this.options.isTestBuild)
       return shared;
-    }
+    if (chunk.kind !== "functionBlock")
+      return withFunctionMockHook(shared);
     const hooked = libraryChunkTakesMockHooks(shared);
     return withLibraryMockHooks(shared, this.inheritsMockState(chunk.name, chunkBaseClass(shared), hooked));
   }
@@ -158556,8 +158685,27 @@ var TestCodeGenerator = class extends CodeGenerator {
         if (chunk.kind === "functionBlock" && !libraryChunkTakesMockHooks(chunk)) {
           this.unhookableLibraryFBs.set(chunk.name.toUpperCase(), archive.manifest.name);
         }
+        if (chunk.kind === "function" && !libraryFunctionTakesMock(chunk)) {
+          this.unmockableLibraryFunctions.set(`${archive.manifest.name}:${chunk.name}`.toUpperCase(), archive.manifest.spellings?.[chunk.name.toUpperCase()] ?? chunk.name);
+        }
       }
     }
+  }
+  /** Upper-cased `<library>:<C++ name>` of the library functions without a mock pointer → the name as declared. */
+  unmockableLibraryFunctions = /* @__PURE__ */ new Map();
+  /** Report a MOCK_FUNCTION of a library function that has no mock pointer. */
+  checkMockedFunction(mock, fn) {
+    const key = `${fn.library}:${fn.cppName}`.toUpperCase();
+    const name = this.unmockableLibraryFunctions.get(key);
+    if (name === void 0)
+      return;
+    const { startLine, startCol, file } = mock.sourceSpan;
+    this.codegenErrors.push({
+      message: `MOCK_FUNCTION: the compiled C++ of '${name}' from library '${fn.library}' cannot take the mock hook; rebuild the library with this compiler (--compile-lib)`,
+      line: startLine,
+      column: startCol,
+      ...file !== "" ? { file } : {}
+    });
   }
   /**
    * Report a MOCK (or MOCK_VERIFY_*) of an instance whose type is a library
@@ -158606,11 +158754,8 @@ var TestCodeGenerator = class extends CodeGenerator {
     return [...this.codegenWarnings];
   }
   /** The value a mocked FUNCTION returns, checked as its own store of its result. */
-  emitMockedResult(value, cppType, fn) {
-    return this.emitInitializer(value, cppType, fn.returnType.name, {
-      names: [fn.name],
-      type: fn.returnType
-    });
+  emitMockedResult(value, fn) {
+    return this.emitInitializer(value, this.functionReturnType(fn), fn.returnType.name, { names: [fn.name], type: fn.returnType });
   }
   /**
    * Populate known type sets from the AST.
@@ -159221,11 +159366,16 @@ function emitTestMain(testFiles, options) {
     }
   }
   const mockedFunctionNames = /* @__PURE__ */ new Set();
+  const mockedLibraryFunctions = /* @__PURE__ */ new Set();
   for (const testFile of testFiles) {
     for (const { body } of [testFile.setup, testFile.teardown].filter((block) => block !== void 0).concat(testFile.testCases)) {
-      collectMockedFunctions(body, mockedFunctionNames);
+      collectMockedFunctions(body, mockedFunctionNames, mockedLibraryFunctions);
     }
   }
+  const mockResets = [
+    ...[...mockedFunctionNames].map((n) => `${n}_dispatch = ${n}_real;`),
+    ...[...mockedLibraryFunctions].map((n) => `${functionMockName(n)} = nullptr;`)
+  ];
   if (mockedFunctionNames.size > 0) {
     lines.push("namespace strucpp {");
     for (const funcName of mockedFunctionNames) {
@@ -159261,7 +159411,7 @@ function emitTestMain(testFiles, options) {
       testIndex++;
       const funcName = `test_${testIndex}`;
       const gen = new TestFunctionGenerator(testCodegen, testFile.fileName, astFunctionMap, testFile.source);
-      const code = gen.generateTestFunction(funcName, tc, testFile.setup, testFile.teardown, setupStructName, mockedFunctionNames);
+      const code = gen.generateTestFunction(funcName, tc, testFile.setup, testFile.teardown, setupStructName, mockResets);
       lines.push(code);
       lines.push("");
       registrations.push({
@@ -159388,11 +159538,15 @@ function withoutExternals(testFile) {
 function declaredNames6(varBlocks) {
   return new Set(varBlocks.flatMap((b) => b.declarations.flatMap((d) => d.names.map((n) => n.toUpperCase()))));
 }
-function collectMockedFunctions(body, names) {
+function collectMockedFunctions(body, names, libraryNames) {
   for (const stmt of body) {
     walkAST(stmt, (node) => {
       if (node.kind === "MockFunctionStatement") {
-        names.add(node.functionName);
+        const mock = node;
+        if (mock.fromLibrary !== void 0) {
+          libraryNames.add(mock.fromLibrary.cppName);
+        } else
+          names.add(mock.functionName);
       }
     });
   }
@@ -159488,16 +159642,13 @@ var TestFunctionGenerator = class {
     lines.push("};");
     return lines.join("\n");
   }
-  generateTestFunction(funcName, tc, setup, _teardown, setupStructName, mockedFunctionNames) {
+  generateTestFunction(funcName, tc, setup, _teardown, setupStructName, mockResets = []) {
     const lines = [];
     lines.push(`// TEST '${escapeString(tc.name)}'`);
     lines.push(`bool ${funcName}(strucpp::TestContext& ctx) {`);
     lines.push(`${this.indent}strucpp::strucpp_set_current_task("TEST '${escapeString(tc.name)}'");`);
-    if (mockedFunctionNames && mockedFunctionNames.size > 0) {
-      for (const name of mockedFunctionNames) {
-        lines.push(`${this.indent}${name}_dispatch = ${name}_real;`);
-      }
-    }
+    for (const reset of mockResets)
+      lines.push(`${this.indent}${reset}`);
     const varTypes = /* @__PURE__ */ new Map();
     const varTypeRefs = /* @__PURE__ */ new Map();
     if (setup) {
@@ -159738,6 +159889,17 @@ var TestFunctionGenerator = class {
   }
   generateMockFunction(lines, stmt) {
     const name = stmt.functionName;
+    if (stmt.fromLibrary !== void 0) {
+      this.testCodegen.checkMockedFunction(stmt, stmt.fromLibrary);
+      const { cppName, returnType } = stmt.fromLibrary;
+      const mock = functionMockName(cppName);
+      const value = this.testCodegen.emitMockedResult(stmt.returnValue, {
+        name,
+        returnType
+      });
+      lines.push(`${this.indent}{ using __R = decltype(${mock}()); static __R __result; __result = __R(${value}); ${mock} = []() -> __R { return __result; }; }`);
+      return;
+    }
     const astFunc = this.astFunctionMap.get(name.toUpperCase());
     if (astFunc?.returnType !== void 0) {
       const sig = this.testCodegen.generateFunctionSignature(astFunc);
@@ -159747,7 +159909,10 @@ var TestFunctionGenerator = class {
         const paramType = parts.slice(0, -1).join(" ");
         return `${paramType} /*${paramName}*/`;
       }).join(", ");
-      const value = this.testCodegen.emitMockedResult(stmt.returnValue, sig.returnType, { name: astFunc.name, returnType: astFunc.returnType });
+      const value = this.testCodegen.emitMockedResult(stmt.returnValue, {
+        name: astFunc.name,
+        returnType: astFunc.returnType
+      });
       lines.push(`${this.indent}{ static ${sig.returnType} __result; __result = ${sig.returnType}(${value}); ${name}_dispatch = [](${params}) -> ${sig.returnType} { return __result; }; }`);
     } else {
       const retVal = this.testCodegen.emitExpression(stmt.returnValue);
@@ -160128,6 +160293,8 @@ function testFileUses(testFile) {
           const upper = call.functionName.toUpperCase();
           if (!variables.has(upper))
             calls.add(upper);
+        } else if (node.kind === "MockFunctionStatement") {
+          calls.add(node.functionName.toUpperCase());
         } else if (node.kind === "VariableExpression") {
           const upper = node.name.toUpperCase();
           if (!variables.has(upper))

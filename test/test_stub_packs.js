@@ -323,7 +323,13 @@ bIdle := NOT demo.bBusy;]]></ST>
 </TcPlcObject>
 `;
 
-const DEMO_LIB = `TYPE ST_DemoRef :
+const DEMO_LIB = `FUNCTION F_DemoState : INT
+VAR_INPUT
+    nId : UDINT;
+END_VAR
+END_FUNCTION
+
+TYPE ST_DemoRef :
 STRUCT
     nId : UDINT;
 END_STRUCT
@@ -467,6 +473,12 @@ async function endToEnd() {
         const withStubs = await run({ cacheDir: path.join(temp, 'cache'), indexUrl: INDEX_URL, fetchImpl });
         assert(withStubs.result.exitCode === 0 && withStubs.result.report?.summary?.passed === 1,
             `with the stub pack, the test compiles and passes (${withStubs.result.exitCode}; ${JSON.stringify(withStubs.result.report?.summary)}; ${withStubs.result.stderr.slice(0, 300)})`);
+        // Fork fc11f627: a test may choose what a library's function returns; the mock ends with its test
+        fs.writeFileSync(testFile, ['TEST \'mocked\'', '    MOCK_FUNCTION F_DemoState RETURNS 7;', '    ASSERT_EQ(F_DemoState(nId := 1), 7);', '    ASSERT_EQ(DemoLib.F_DemoState(nId := 1), 7);', 'END_TEST',
+            'TEST \'by its library\'', '    MOCK_FUNCTION DemoLib.F_DemoState RETURNS 8;', '    ASSERT_EQ(F_DemoState(nId := 1), 8);', 'END_TEST',
+            'TEST \'a stub again\'', '    ASSERT_EQ(F_DemoState(nId := 1), 0);', 'END_TEST', ''].join('\n'));
+        const mocked = await run({ cacheDir: path.join(temp, 'cache'), indexUrl: INDEX_URL, fetchImpl });
+        assert(mocked.result.report?.summary?.passed === 3, `MOCK_FUNCTION replaces a library's function for its test (${JSON.stringify(mocked.result.report)?.slice(0, 500)}; ${mocked.result.stderr.slice(0, 300)})`);
         assert(withStubs.notes.includes('Library stubs: DemoLib.'), `the run says which stubs it used (${withStubs.notes})`);
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });

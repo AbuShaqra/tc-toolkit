@@ -2501,8 +2501,9 @@ redeclared member's access specifier is compared without OVERRIDE too), `396844c
 patch, 120 ids: an ABSTRACT block that passes an interface's ABSTRACT member on builds in g++, and one error at the
 block names the library that is not loaded, in place of errors about its members), `762ca6e9` (2026-12-26; fork
 #676-#686, no patch, 120 ids: the profile's new `libraries` key loads `twincat3-standard`, TwinCAT's standard blocks and
-string functions, from `libs/dialects/`; the memory functions are the library `twincat3-memory` inside the bundle), and `755534ba` (2026-12-27; fork #687, no patch: one
-more TwinCAT switch, 121 ids; an assignment inside an expression, and a wrong argument names the function and its parameter).
+string functions, from `libs/dialects/`; the memory functions are the library `twincat3-memory` inside the bundle), `755534ba` (2026-12-27; fork #687, no patch: one
+more TwinCAT switch, 121 ids; an assignment inside an expression, and a wrong argument names the function and its parameter),
+and `fc11f627` (2026-12-27; fork #688-#689, no patch, 121 ids: `MOCK_FUNCTION` replaces a library's function too).
 
 ### C++ generation and the g++ build (roadmap R13)
 

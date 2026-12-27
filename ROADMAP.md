@@ -498,6 +498,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **Compiler pinned at fork `fc11f627`** (2026-12-27) - branch `chore/repin-fc11f627` into `dev`: fork #688-#689, no patch. A unit test can choose what a library's function returns (`MOCK_FUNCTION Library.F RETURNS v;`).
 - **Unit tests in large projects on Windows** (user, 2026-12-27) - branch `fix/large-project-tests` into `dev`: from about 400 objects on no test started, because the compiler's command line was too long.
 - **Library stubs first in Compile Project** (user, 2026-12-25) - branch `feature/exact-stub-first` into `dev`: a stub pack of the version the project uses goes before the signature dump and the `.tmc`; for a reference to the newest version that is the newest installed.
 - **Faster unit tests with stub packs** (user, 2026-12-27) - PR [#219](https://github.com/AbuShaqra/tc-toolkit/pull/219) into `dev`: a test run compiles only the packs its code names, and all of them only when that does not compile. The sample's tests take 10 s instead of 73 s.
