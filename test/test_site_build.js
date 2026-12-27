@@ -244,6 +244,7 @@ try {
     none([...read('site/assets/site.css').matchAll(/(?<=[{},]\s*)\.open(?![\w-])[^{}]*/g)].map(m => m[0]), 'no style is given to .open alone');
     const css = read('site/assets/site.css');
     none([...css.matchAll(/([^{}]*)\{[^{}]*--bg:/g)].map(m => m[1].trim()).filter(s => s !== ':root'), 'no part of the page keeps its own colours: all of it follows the visitor\'s theme');
+    none([...html].filter(([, h]) => /Edit this page/i.test(h)).map(([f]) => f), 'no page asks its reader to edit it (user, 2026-12-27)');
     none([...css.matchAll(/\.cmd[^{}]*\{[^{}]*nowrap[^{}]*\}/g)].map(m => m[0]), 'the install command can always wrap (it was cut on phones of 360 px)');
     none(tools.filter(t => !server.includes(`name: '${t}'`)), 'the agent session on the landing page names real tools of the MCP server');
     assert(landing.indexOf('id="features"') < landing.indexOf('id="stubs"') && landing.indexOf('id="stubs"') < landing.indexOf('id="ai"') && !/agent/i.test((/<div class="hero"[\s\S]*?(?=<section)/.exec(landing) || ['agent'])[0]), 'the landing page opens with the editor; agents come after the features and the stubs');
