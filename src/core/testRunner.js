@@ -325,9 +325,6 @@ async function runProjectTests(project, testFiles, options) {
         }
         const projectDefines = projectDefineArgs(project.plcprojPath);
         const objectDefines = fileDefineArgs(projectDefines.objects, inputs.map((i) => ({ ...i, name: path.basename(i.name) })), project.plcprojPath);
-        // Only the objects the tests need: an error in another one does not stop them
-        const testTexts = await Promise.all(tests.map((file) => fs.promises.readFile(file, 'utf8').catch(() => '')));
-        const chosen = neededObjects(inputs.map((i) => i.unit), testTexts).map((i) => sources[i]);
         const noObject = path.join(temp, '0.st');
         await fs.promises.writeFile(noObject, '\n');
         const compile = async (/** @type {string[]} */ objects, /** @type {string[]} */ libraryDirs) => withShownNames(await runCompiler(
@@ -352,22 +349,34 @@ async function runProjectTests(project, testFiles, options) {
             { signal: options.signal, timeoutMs: options.timeoutMs }
         ), names);
         // A folder of the user's own packs is one directory of all of them: passed as it is.
-        let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...chosen, ...tests]);
-        let result = await compile(chosen, passed.dirs);
+        let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...sources, ...tests]);
+        let result = await compile(sources, passed.dirs);
         /** @type {string[]} */
         const repeated = [];
-        if (chosen.length < sources.length) repeated.push(`Compiled ${chosen.length} of the project's ${sources.length} objects: those the tests need.`);
-        // Both were chosen by name: what stopped the run may be something that was left out.
-        const [fewerObjects, fewerStubs] = [chosen.length < sources.length, passed.dirs.length < stubs.dirs.length];
-        if ((fewerObjects || fewerStubs) && stoppedBeforeTests(result) && !options.signal?.aborted) {
+        const stopped = () => stoppedBeforeTests(result) && !options.signal?.aborted;
+        // The packs were chosen by name: what stopped the run may be one that was left out.
+        if (passed.dirs.length < stubs.dirs.length && stopped()) {
             passed = stubs;
-            const every = [fewerObjects ? 'every object' : '', fewerStubs ? 'every library stub' : ''].filter(Boolean).join(' and ');
-            repeated.push(`The run did not compile with only what the tests and the code name: it ran again with ${every} of the project.`);
+            repeated.push('The run did not compile with the library stubs the code names: it ran again with every library stub of the project.');
             result = await compile(sources, passed.dirs);
+        }
+        // The project does not compile: the objects the tests need may
+        if (stopped()) {
+            const testTexts = await Promise.all(tests.map((file) => fs.promises.readFile(file, 'utf8').catch(() => '')));
+            const chosen = neededObjects(inputs.map((i) => i.unit), testTexts).map((i) => sources[i]);
             const own = new Set([...inputs.filter((i) => chosen.includes(i.name)).map((i) => i.shown), ...testFiles, ...tests]);
-            const { report, others } = stoppedBeforeTests(result) ? errorsOf(result.report, own) : { report: result.report, others: 0 };
-            if (others) repeated.push(`${others} more error${others > 1 ? 's' : ''} in objects the tests do not need. Build Project shows them.`);
-            result = { ...result, report };
+            const { report, others } = errorsOf(result.report, own);
+            const fewer = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...chosen, ...tests]);
+            const again = chosen.length < sources.length ? await compile(chosen, fewer.dirs) : result;
+            if (stoppedBeforeTests(again)) {
+                // The errors of the whole project's run: the smaller one can miss an object
+                if (others) repeated.push(`${others} more error${others > 1 ? 's' : ''} in objects the tests do not need. Build Project shows them.`);
+                result = { ...result, report };
+            } else {
+                passed = fewer;
+                repeated.push(`The project does not compile, so the tests ran with only the ${chosen.length} of its ${sources.length} objects they need. Start-up code in the others, such as FB_init of a global instance, did not run. Build Project shows the errors.`);
+                result = again;
+            }
         }
         const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
         return { result, inputs: inputs.map(({ filePath, shown }) => ({ filePath, name: shown })), notes: [...stubs.notes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };

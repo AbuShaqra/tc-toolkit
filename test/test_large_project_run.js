@@ -37,9 +37,7 @@ const object = (/** @type {string} */ name, gvl = false) => `<?xml version="1.0"
             objectFiles.set(file, file);
             if (i % 5 === 1) {
                 tests.push(path.join(dir, `${name}.test.st`));
-                // Together the tests need every object: a run compiles no other
-                const vars = [0, 1, 2, 3, 4].map((k) => ((i + k) % 10 ? `f${k} : FB_AnObjectWithARatherLongName_${i + k};` : `n : INT := GVL_AnObjectWithARatherLongName_${i + k}.n;`));
-                fs.writeFileSync(tests[tests.length - 1], `TEST 'case ${i}'\nVAR ${vars.join(' ')} END_VAR\nEND_TEST\n`);
+                fs.writeFileSync(tests[tests.length - 1], `TEST 'case ${i}'\nEND_TEST\n`);
             }
         }
         const plcproj = path.join(dir, 'Demo.plcproj');
