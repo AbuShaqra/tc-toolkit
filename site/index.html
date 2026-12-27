@@ -75,32 +75,34 @@ VAR_INPUT   Enable : BOOL;
             …
 VAR_OUTPUT  Status : BOOL;
             …</code></pre></li>
-    <li class="half"><h3>Your test compiles and runs</h3><p>A block that calls <code>MC_Power</code>, tested on your PC. You check what your code asked the drive to do. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#test-a-block-that-calls-a-library">Test a block that calls a library</a></p>
-<pre><code class="language-decl">TEST 'a request enables the drive'
+    <li class="half"><h3>Your test compiles and runs</h3><p>Mock <code>MC_Power</code> and let the test play the drive: it reports power on, and you check that your block says ready. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#test-a-block-that-calls-a-library">Test a block that calls a library</a></p>
+<pre><code class="language-decl">TEST 'ready when the drive has power'
     VAR
         fb : FB_AxisEnable;
         ax : Tc2_MC2.AXIS_REF;
     END_VAR
+    MOCK fb.fbPower;
+    fb.fbPower.Status := TRUE;
     fb(bEnable := TRUE, Axis := ax);
-    ASSERT_TRUE(fb.fbPower.Enable);
+    ASSERT_TRUE(fb.bReady);
 END_TEST</code></pre></li>
     <li class="half" id="library-refs"><h3>The editor knows the library</h3><p>Browse a library's blocks in PLC Libraries, insert a ready-to-fill call, or add a reference. Completion and live checks know the pins, also on a PC without the library. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#plc-libraries-explorer">About PLC Libraries</a></p>
       <!--#shot docs/images/plc-libraries-stub.png | PLC Libraries: Tc2_Standard opened to its function blocks, functions and structures. Each row says part stub --></li>
   </ul>
-  <p class="fine">Stubs have no behaviour: outputs keep their initial values, so you test your logic, not the drive. They are for tests on a PC, never for the PLC. <i>Build Project</i> uses the libraries on your machine first. The packs are not made by or affiliated with Beckhoff. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-stubs">How the library stubs work</a></p>
+  <p class="fine">Stubs have no behaviour: outputs keep their initial values until your test sets them on a mock, so you test your logic, not the drive. They are for tests on a PC, never for the PLC. <i>Build Project</i> uses the libraries on your machine first. The packs are not made by or affiliated with Beckhoff. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-stubs">How the library stubs work</a></p>
 </div></section>
 
-<section class="band ink" id="ai"><div class="in">
+<section class="band alt" id="ai"><div class="in">
   <h2>Your AI agent can use it too</h2>
   <p class="lead">The built-in MCP server gives an agent the same tools: it looks up the real block, writes the code, compiles it and tests it. It cannot go online or activate a PLC. Test runs and XAE builds stay off until you allow them.</p>
   <div class="session">
-    <div class="log"><p class="ask" id="ask">Write a function block that switches a servo axis on, and test it.</p>
+    <div class="log"><p class="ask" id="ask">Write a function block that switches a servo axis on and reports ready, and test it.</p>
     <ol id="log">
       <li><div><code>suggest_libraries</code><span>Tc2_MC2, motion control for NC axes</span></div></li>
       <li><div><code>find_library_symbol</code><span>No MC_PowerOn. Did you mean MC_Power?</span></div></li>
       <li><div><code>get_library_symbol</code><span>The inputs and outputs of MC_Power</span></div></li>
       <li><div><code>create_object</code><span>FB_AxisEnable added to the project</span></div></li>
-      <li><div><code>write_test</code><span>A request enables the drive</span></div></li>
+      <li><div><code>write_test</code><span>Ready when the drive has power</span></div></li>
       <li><div><code>compile</code><span>No errors</span></div></li>
       <li><div><code>run_tests</code><span>1 test, 1 passed</span></div></li>
     </ol></div>
@@ -112,6 +114,9 @@ END_VAR
 VAR_IN_OUT
     Axis : Tc2_MC2.AXIS_REF;
 END_VAR
+VAR_OUTPUT
+    bReady : BOOL;
+END_VAR
 VAR
     fbPower : Tc2_MC2.MC_Power;
 END_VAR
@@ -120,7 +125,8 @@ fbPower(
     Axis := Axis,
     Enable := bEnable,
     Enable_Positive := bEnable,
-    Enable_Negative := bEnable);</code></pre></div>
+    Enable_Negative := bEnable);
+bReady := fbPower.Status;</code></pre></div>
   </div>
   <p class="fine">Illustration of an agent session, with shortened answers. The tools are real, and this code compiles and passes its test. Works with MCP clients such as Claude Code, Cursor and Codex, or with VS Code 1.101 and newer. <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#ai-agents-mcp-server">Connect an agent</a> <a href="https://github.com/AbuShaqra/tc-toolkit/blob/main/docs/user-guide.md#library-tools">What it gets from the library tools</a></p>
 </div></section>

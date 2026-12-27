@@ -334,7 +334,7 @@ ${p.body}
 ${items.length > 2 ? `<details class="toc-m"><summary>On this page</summary>${links}</details>` : ''}
 ${body}
 <nav class="pager" aria-label="Previous and next page">${prev ? `<a href="${prev.id}.html"><small>Previous</small>${esc(prev.title)}</a>` : ''}${next ? `<a class="nx" href="${next.id}.html"><small>Next</small>${esc(next.title)}</a>` : ''}</nav>
-<p class="crumb"><a href="${GH}/edit/main/${p.source}">Edit this page on GitHub</a></p></article>${items.length > 2 ? `<nav class="toc" aria-label="On this page"><p>On this page</p>${links}</nav>` : ''}</div></div></main>
+</article>${items.length > 2 ? `<nav class="toc" aria-label="On this page"><p>On this page</p>${links}</nav>` : ''}</div></div></main>
 ${footer('../')}${movedMap(moved)}`
         }));
         // A page that had another name leaves a redirect there. GitHub Pages has no server-side ones.

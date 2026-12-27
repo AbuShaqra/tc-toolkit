@@ -86,10 +86,10 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   2.2.2, a known trade-off); light or dark follows the visitor's system; the site does not link the roadmap; library stubs
   and their use by agents are a main feature of the page. **New look (2026-12-27, PRs [#215](https://github.com/AbuShaqra/tc-toolkit/pull/215) into `dev` and #216 into `main`, branch `feature/site-signal`):** the user chose design
   "signal" of four and kept the current logo: black, white and a small red, two fonts served by the site, a dot timing diagram,
-  an agent session in its own black section. User decisions with it: the agent (MCP) is a major feature but not the headline;
+  an agent session in its own grey section, light or dark like the rest (user, 2026-12-27, after it was black for everyone). User decisions with it: the agent (MCP) is a major feature but not the headline;
   the terminal install command stays under the buttons; no closing "Free and open source" panel, the GitHub link sits in the
   footer; no pink background; a light visitor sees VS Code in its light theme (demo and screenshots). The page's example names the library of each block
-  (`Tc2_MC2.MC_Power`), because a bare name fails for a user today (see the stub-pack items in "Open / deferred"); check such
+  (`Tc2_MC2.MC_Power`), because a bare name fails for a user today (see the stub-pack items in "Open / deferred"); it mocks the block, sets `Status` and checks the reaction, since a stub's outputs never change by themselves (user, 2026-12-27); check such
   an example through the MCP server's tools, not with the compiler alone, which hid this. **Found while writing (not fixed):** see "Open / deferred", the two
   stub-pack items. Contact address `hello@tctoolkit.dev` (a forward; never write the personal address). `package.json`
   `homepage` stays on GitHub (`test_start_contributions.js` pins it). Not captured for the guide: the Start Page (its paths
@@ -568,6 +568,7 @@ environment traps".
   `git reset --hard` has been refused by the auto-mode classifier before — use revert + merge.
 
 ## Open / deferred (each with the reason it waits)
+- **`MOCK_FUNCTION` does not take a library's function (measured 2026-12-27, a compiler limit, not reported to the fork yet):** `MOCK_FUNCTION GETBIT32 RETURNS TRUE;` fails with "replaces a FUNCTION of the project's sources; 'GETBIT32' is none". `MOCK` on a library's block works, outputs can be set after it. The guide says so and names the way round: a small function of the project around the call, mocked instead (tested).
 - **Stub packs make a unit test run slow (measured 2026-12-27, Windows, not fixed):** the sample's 18 tests take 3.9 s with `tcToolkit.tests.libraryStubs: off` and 67 s with `auto`, on a busy PC, although they call no library: the packs of the four referenced libraries bring their whole dependency closure (more than ten packs), and g++ compiles the code of all of them in every run. Ideas: pass only the packs the project's own sources and tests name (with their closure), or keep a compiled object per pack.
 - **A bare block name can resolve to the wrong stub pack (found 2026-12-26).** In a test run with the public packs 0.10.0, a
   project that references Tc2_MC2 and declares `fbPower : MC_Power` got `Tc3_DriveMotionControl.MC_Power` (a dependency of

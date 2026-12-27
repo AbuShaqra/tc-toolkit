@@ -410,23 +410,36 @@ The same pack serves three uses:
 
 ### Test a block that calls a library
 
-`FB_AxisEnable` switches a drive on through `MC_Power` from `Tc2_MC2`. The test reads the stub instance's
-input to check what your code asked for:
+`FB_AxisEnable` switches a drive on through `MC_Power` from `Tc2_MC2` and sets `bReady` once `MC_Power` reports
+power. A stub has no body, so its `Status` never changes by itself. Mock the instance, and the test plays the drive:
 
 ```st
 SETUP
-    VAR ax : FB_AxisEnable; END_VAR   // FB_AxisEnable has fbPower : Tc2_MC2.MC_Power
+    VAR
+        fb : FB_AxisEnable;   // has fbPower : Tc2_MC2.MC_Power
+        ax : Tc2_MC2.AXIS_REF;
+    END_VAR
 END_SETUP
 
-TEST 'a request enables the drive'
-    ax(bRequest := TRUE);
-    ASSERT_TRUE(ax.fbPower.Enable);
+TEST 'ready when the drive has power'
+    MOCK fb.fbPower;
+    fb.fbPower.Status := TRUE;            // the drive answers
+    fb(bEnable := TRUE, Axis := ax);
+    ASSERT_TRUE(fb.fbPower.Enable);       // your code asked for power
+    ASSERT_TRUE(fb.bReady);               // and reacted to the answer
+END_TEST
+
+TEST 'not ready while the drive has no power'
+    MOCK fb.fbPower;
+    fb(bEnable := TRUE, Axis := ax);
+    ASSERT_FALSE(fb.bReady);
 END_TEST
 ```
 
-A stub block does nothing and keeps its outputs' initial values, so `Status` stays `FALSE`: to the test, the
-drive never reports ready. A stub function returns its type's default value. So you test your own logic
-around the library call, not what the library itself would do.
+Without the mock, a stub block keeps its outputs' initial values, and a test may read them but not set them. A stub
+function returns its type's default value. `MOCK_FUNCTION` replaces only functions of your own project, so to choose
+what a library function returns, call it through a small function of your own and mock that one. Either way you test
+your own logic around the library call, not what the library itself would do.
 
 How to write and run tests is in [Unit tests](#unit-tests).
 
@@ -872,8 +885,8 @@ Use these statements inside a `TEST`:
 | Statement | What it does |
 |---|---|
 | `ADVANCE_TIME(T#150MS);` | Moves the test's clock forward, so timers such as `TON` see the time pass on their next call. |
-| `MOCK fb;` | Replaces the FB instance `fb` (a path such as `station.cylinder` works too) with a mock: calling it no longer runs its body, and the calls are counted. |
-| `MOCK_FUNCTION F_Name RETURNS value;` | Makes calls of the function `F_Name` return `value` instead of running it. |
+| `MOCK fb;` | Replaces the FB instance `fb` (a path such as `station.cylinder` works too) with a mock: calling it no longer runs its body, the calls are counted, and the test can set its outputs. Works on a library's block too. |
+| `MOCK_FUNCTION F_Name RETURNS value;` | Makes calls of the function `F_Name` return `value` instead of running it. For functions of your project, not a library's. |
 | `MOCK_VERIFY_CALLED(fb);` | Fails unless the mocked `fb` was called at least once. |
 | `MOCK_VERIFY_CALL_COUNT(fb, n);` | Fails unless the mocked `fb` was called exactly `n` times. |
 
