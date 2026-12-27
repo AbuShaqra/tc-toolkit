@@ -84,12 +84,13 @@ function selection() {
     }
     assert(pick("s := 'a'; fb : FB_Move;") === 'LIBBASE LIBMOTION', 'what follows a string is read');
 
+    assert(pick("{warning don't}\ns := '(*'; fb : FB_Move;") === 'LIBBASE LIBMOTION', 'nor does one in a pragma make a string of what follows');
+
     fs.writeFileSync(/** @type {string} */ (files.get('LIBUNUSED')), 'no JSON');
     assert(pick('a : INT;') === 'LIBUNUSED', `a pack that cannot be read is kept: the compiler says what is wrong with it (${pick('a : INT;')})`);
     const started = Date.now();
     usedWords([`${'a.'.repeat(20000)}b`, '(*'.repeat(20000)]);
     assert(Date.now() - started < 2000, `odd input is read in time (${Date.now() - started} ms)`);
-    assert(pick("{warning don't}\ns := '(*'; fb : FB_Move;") === 'LIBBASE LIBMOTION', 'nor does one in a pragma make a string of what follows');
 }
 
 const POU = (body) => `<?xml version="1.0" encoding="utf-8"?>
