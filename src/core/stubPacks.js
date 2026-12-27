@@ -8,8 +8,8 @@
  * returns one folder per pack for the compiler's `-L`.
  *
  * Only the packs a project references, plus TwinCAT's virtual `Tc3_GlobalTypes_*` libraries (every project has
- * them and a `.plcproj` never references one), are passed: the compiler builds every `.stlib` on `-L` into each
- * test run, used or not. A pack's own dependencies come with it (Tc2_MC2 needs Tc2_System's types).
+ * them and a `.plcproj` never references one), are returned. A pack's own dependencies come with it (Tc2_MC2 needs
+ * Tc2_System's types). A test run compiles those its code names (core/stubSelection.js).
  *
  * The index (`index.json`) is fetched at most once a day; when it cannot be fetched (offline, blocked), the cached
  * index and packs are used, and a run without packs still runs (its POUs that use library blocks fail to compile,
@@ -632,13 +632,14 @@ async function loadPacks(names, options = {}, without = new Set()) {
  * The library stub folders for one project's test run (see stubPacksFor for `options`).
  * @param {string} plcprojPath
  * @param {Parameters<typeof stubPacksFor>[1]} [options]
- * @returns {Promise<{dirs: string[], used: string[], notes: string[]}>}
+ * @returns {Promise<{dirs: string[], used: string[], notes: string[], files: Map<string, string>, referenced: Set<string>}>}
+ *   `files` as of stubPacksFor; `referenced`: the upper-cased library names the project references.
  */
 async function stubPackDirs(plcprojPath, options = {}) {
     const mode = String(options.mode || 'download');
     const names = mode === 'off' || String(options.folder || '').trim() ? new Set() : referencedLibraries(plcprojPath);
-    const { dirs, used, notes, versions } = await stubPacksFor(names, { ...options, versions: agreedVersions(projectVersions(plcprojPath)), complete: true });
-    return { dirs, used, notes: [...notes, ...versionNotes(plcprojPath, used, versions)] };
+    const { dirs, used, notes, versions, files } = await stubPacksFor(names, { ...options, versions: agreedVersions(projectVersions(plcprojPath)), complete: true });
+    return { dirs, used, notes: [...notes, ...versionNotes(plcprojPath, used, versions)], files, referenced: names };
 }
 
 module.exports = {

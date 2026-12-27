@@ -448,6 +448,10 @@ How to write and run tests is in [Unit tests](#unit-tests).
 A test run looks at the libraries your `.plcproj` references and loads a pack for each one that has a pack:
 of the version the project uses when there is one, else of the newest, and the run says so.
 
+It compiles only the packs your code and tests really name, with what those need, so a reference you do not use costs
+no time. When that does not compile, the run is repeated once with every pack, and the **TC Toolkit Tests** output says
+so.
+
 - **Source.** TC Toolkit's public releases, [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs),
   with one compiled `.stlib` file per library.
 - **Checked.** Each file is checked against the release's SHA-256.
@@ -901,7 +905,8 @@ TC Toolkit exports the project's objects to a temporary folder, compiles them wi
 generated C++ with g++ and runs it. The compiler's messages appear in the **TC Toolkit Tests** output. Look there when
 a run fails before any test starts. VS Code's **Test Results** panel shows a line per test and a summary.
 
-- `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default.
+- `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default. A run that is repeated
+  with every library stub has the limit again.
 - `tcToolkit.tests.enabled`: turn it off to hide the tests without touching the files.
 
 ## Compare TwinCAT XML as ST
