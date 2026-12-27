@@ -16,6 +16,7 @@ const os = require('os');
 const { runChild } = require('../compileCheck');
 const { projectDefineArgs, fileDefineArgs } = require('../compilerDefines');
 const { stubPackDirs } = require('./stubPacks');
+const { neededPacks } = require('./stubSelection');
 
 const TEST_FILE = /\.test\.st$/i;
 
@@ -166,6 +167,24 @@ async function runCompiler(options, mode, control = {}) {
     return { exitCode, report, stderr, outcome: run.outcome };
 }
 
+/** Whether a run ended before its tests (or their list): the sources, the tests or the C++ did not compile, or it crashed. */
+function stoppedBeforeTests({ exitCode, report, outcome }) {
+    return outcome === 'exit' && exitCode !== 0 && !(report && Array.isArray(report.files) && report.files.length > 0);
+}
+
+/**
+ * The stub packs the run needs (core/stubSelection.js), of those `stubs` has.
+ * @param {Awaited<ReturnType<typeof stubPackDirs>>} stubs
+ * @param {string[]} files The exported sources and the test files.
+ * @returns {Promise<{dirs: string[], used: string[]}>}
+ */
+async function neededStubs(stubs, files) {
+    const texts = await Promise.all(files.map((file) => fs.promises.readFile(file, 'utf8').catch(() => '')));
+    const needed = new Set(neededPacks(stubs.files, stubs.referenced, texts));
+    const kept = [...stubs.used.keys()].filter((i) => needed.has(stubs.used[i].toUpperCase()));
+    return { dirs: kept.map((i) => stubs.dirs[i]), used: kept.map((i) => stubs.used[i]) };
+}
+
 /** Warnings shown of one run: a project can have hundreds. */
 const MAX_WARNINGS = 20;
 
@@ -222,7 +241,8 @@ function reportSummary(report) {
  *   mode?: string[], libraryStubs?: Parameters<typeof stubPackDirs>[1],
  *   stubProgressScope?: () => {progress: (event: any) => void, end: () => void}}} options
  *   `mode: ['--list-tests']` lists the cases (no g++, no run). `libraryStubs`: the stub packs of the libraries
- *   the `.plcproj` references are passed with `-L` (core/stubPacks.js); omitted or `{mode: 'off'}` passes none.
+ *   the `.plcproj` references (core/stubPacks.js) are passed with `-L`, those the code names (core/stubSelection.js),
+ *   and all of them in a second run when the first stops before the tests; omitted or `{mode: 'off'}` passes none.
  *   `stubProgressScope`: one scope per project, ended as soon as the stubs are resolved (never held through
  *   the compiler run) — the extension's status-bar indicator.
  * @returns {Promise<{result: {exitCode: number, report: any, stderr: string, outcome: string},
@@ -253,7 +273,7 @@ async function runProjectTests(project, testFiles, options) {
         }
         const projectDefines = projectDefineArgs(project.plcprojPath);
         const objectDefines = fileDefineArgs(projectDefines.objects, inputs, project.plcprojPath);
-        const result = await runCompiler(
+        const compile = (/** @type {string[]} */ libraryDirs) => runCompiler(
             {
                 compilerPath: options.compilerPath,
                 nodePath: options.nodePath,
@@ -266,13 +286,21 @@ async function runProjectTests(project, testFiles, options) {
                 gppPath: options.gppPath,
                 sources,
                 globalLists,
-                libraryDirs: stubs.dirs,
+                libraryDirs,
                 testFiles
             },
             options.mode ?? [],
             { signal: options.signal, timeoutMs: options.timeoutMs }
         );
-        const stubNote = stubs.used.length ? [`Library stubs: ${stubs.used.join(', ')}.`] : [];
+        // A folder of the user's own packs is one directory of all of them: passed as it is.
+        let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...sources, ...testFiles]);
+        let result = await compile(passed.dirs);
+        // The packs were chosen by name: what stopped the run may be one that was left out.
+        if (passed.dirs.length < stubs.dirs.length && stoppedBeforeTests(result) && !options.signal?.aborted) {
+            passed = stubs;
+            result = await compile(passed.dirs);
+        }
+        const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
         return { result, inputs, notes: [...stubs.notes, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });

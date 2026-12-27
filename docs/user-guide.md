@@ -448,6 +448,9 @@ How to write and run tests is in [Unit tests](#unit-tests).
 A test run looks at the libraries your `.plcproj` references and loads a pack for each one that has a pack:
 of the version the project uses when there is one, else of the newest, and the run says so.
 
+It compiles only the packs your code and tests really name, with what those need, so a reference you do not use costs
+no time. When that does not compile, the run is repeated once with every pack.
+
 - **Source.** TC Toolkit's public releases, [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs),
   with one compiled `.stlib` file per library.
 - **Checked.** Each file is checked against the release's SHA-256.

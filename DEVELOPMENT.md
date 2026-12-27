@@ -212,6 +212,7 @@ node test/test_test_runner.js # R18: sidecar discovery, project export as compil
 node test/test_test_runner_real.js    # R18 end to end through the compiler and g++, incl. every assertion, ADVANCE_TIME and the mocks
 node test/test_test_runner_timeout.js # R18: a timeout kills the compiler's own children (skipped on Windows)
 node test/test_stub_packs.js  # R23: library stub packs (index cache, SHA-256, dependencies, off/folder) and a stub run end to end (needs g++ for that part)
+node test/test_stub_selection.js # which stub packs a test run compiles, and the second run with all of them (a stand-in compiler, no g++)
 node test/test_stub_download_status.js # the status-bar indicator while stub packs download (texts, show/hide, concurrent runs)
 node test/test_stub_library.js # R24: a pack's declarations from docs, or the .stlib manifest + source; folder/cache/off modes; docs-only fetch
 node test/test_mcp_library_tools.js # R24: the five MCP library tools over a temporary cache and a fake fetch
@@ -1157,7 +1158,8 @@ src/
                         for the Test Explorer and MCP run_tests alike: temp dir, export, the project's and
                         objects' pragma defines, `--test --json` — or `mode: ['--list-tests']` for MCP
                         list_tests, no g++ — cleanup; `libraryStubs` adds core/stubPacks' folders with
-                        `-L`, omitted = none) and reportSummary (the report's
+                        `-L`, those core/stubSelection picks; a run that stops before the tests is repeated
+                        with all of them; omitted = none) and reportSummary (the report's
                         counts, counted from the statuses when it has no `summary`)
     stubPacks           R23: library stub packs for test runs. referencedLibraries reads the `.plcproj`'s
                         library references; stubPackDirs fetches the pack index (DEFAULT_INDEX_URL, the
@@ -1166,8 +1168,8 @@ src/
                         referenced packs and their dependencies once (SHA-256 from the index, atomic
                         writes) and returns one folder per pack — the referenced packs plus every
                         `Tc3_GlobalTypes_*` entry the index has (XAE's virtual type-system libraries: every
-                        project has them, while a `.plcproj` never references one; R33), because the
-                        compiler builds every `.stlib` on `-L` into each test. `mode: 'off'`; `folder`
+                        project has them, while a `.plcproj` never references one; R33), so
+                        they are always there to choose from. `mode: 'off'`; `folder`
                         passes a user's own folder as it is. Never used by Compile Project.
                         stubPacksFor(names) is the same for a set of names and maps each pack to its file
                         A pack is used when the bundled compiler reads its `.stlib` format (STLIB_FORMATS, compared with
@@ -1192,6 +1194,13 @@ src/
                         background LSP stub load; Test Explorer passes the same scope factory through
                         `runProjectTests` for the stub-resolution step alone, via src/stubDownloadStatus.js
                         (below).
+    stubSelection       Which of those packs a test run compiles: the compiler writes every `.stlib` on `-L`
+                        into the test's C++, used or not, and g++ takes over a minute for forty of them.
+                        neededPacks takes a pack that declares a word of the sources or tests (comments and
+                        strings aside), with the libraries its chunks use (a local pack lists every pack of
+                        its compile). A `Tc3_GlobalTypes_*` pack only for a name the referenced libraries do
+                        not declare, or one written with its namespace. It goes by names, so it can miss one:
+                        runProjectTests then repeats the run with every pack
     accessModifiers     PRIVATE/PROTECTED/INTERNAL, ABSTRACT and FINAL of a stub pack's manifest (`access`, `getAccess`,
                         `setAccess`, `abstract`, `final` on a view's or registry's type and member) and their text
     stubCatalog         The "PLC Libraries" view's stub definitions: stlibTypes turns a `.stlib` manifest
