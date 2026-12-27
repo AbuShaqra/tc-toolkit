@@ -3029,7 +3029,8 @@ function prepareLibraryCheck(o) {
         const name = call.name.toLowerCase();
         if (call.base === '' || /^(?:THIS|SUPER)$/i.test(String(call.base))) {
             const blocks = [...codeOf(file).matchAll(/(?<!\w)FUNCTION_BLOCK\s+(?:(?:PUBLIC|INTERNAL|ABSTRACT|FINAL)\s+)*([A-Za-z_]\w*)/gi)].map(m => m[1]);
-            return (call.base === '' && userNames.has(name)) || !blocks.some(b => libraryBase(b)) || blocks.some(b => ownMember(b, name));
+            return (call.base === '' && userNames.has(name)) || !blocks.some(b => libraryBase(b))
+                || blocks.map(b => (/^SUPER$/i.test(String(call.base)) ? (userBlocks.get(b.toLowerCase()) || { base: '' }).base : b)).some(b => ownMember(b, name));
         }
         if (![...own.members.values()].some(names => names.has(name))) return false;
         const owner = call.base ? typeOf(call.base, file, at) : '';
