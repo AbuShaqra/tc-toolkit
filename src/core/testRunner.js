@@ -15,7 +15,9 @@ const { buildCheckUnit } = require('../checkUnit');
 const os = require('os');
 const { runChild } = require('../compileCheck');
 const { projectDefineArgs, fileDefineArgs } = require('../compilerDefines');
-const { stubPackDirs } = require('./stubPacks');
+const { stubPackDirs, defaultCacheDir } = require('./stubPacks');
+const { libraryParameters, packsWithParameters } = require('./libraryParameters');
+const { readLibraryReferences } = require('../lsp/plcprojRefs');
 const { neededPacks } = require('./stubSelection');
 const { neededObjects } = require('./objectSelection');
 
@@ -334,6 +336,7 @@ async function runProjectTests(project, testFiles, options) {
         }
         const projectDefines = projectDefineArgs(project.plcprojPath);
         const objectDefines = fileDefineArgs(projectDefines.objects, inputs.map((i) => ({ ...i, name: path.basename(i.name) })), project.plcprojPath);
+        const ownFolder = String(wanted?.folder || '').trim();
         const noObject = path.join(temp, '0.st');
         await fs.promises.writeFile(noObject, '\n');
         const compile = async (/** @type {string[]} */ objects, /** @type {string[]} */ libraryDirs) => withShownNames(await runCompiler(
@@ -358,14 +361,26 @@ async function runProjectTests(project, testFiles, options) {
             { signal: options.signal, timeoutMs: options.timeoutMs }
         ), names);
         // A folder of the user's own packs is one directory of all of them: passed as it is.
-        let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...sources, ...tests]);
+        const parameters = libraryParameters(readLibraryReferences(project.plcprojPath) || []);
+        /** @type {Set<string>} */
+        const parameterNotes = new Set();
+        /** The packs with the values the project gives their library parameters; the user's own folder stays as it is. */
+        const withValues = async (/** @type {{dirs: string[], used: string[]}} */ packs) => {
+            const { notes, ...made } = await packsWithParameters(packs, parameters, {
+                cacheDir: wanted?.cacheDir || defaultCacheDir(), compilerPath: options.compilerPath, dialectFile: path.join(options.extensionRoot, 'resources', 'dialects', 'twincat3.json'),
+                nodeCommand: options.nodePath || process.execPath, nodeEnv: options.nodeEnv, signal: options.signal
+            });
+            for (const note of notes) parameterNotes.add(note);
+            return made;
+        };
+        let passed = ownFolder ? stubs : await withValues(await neededStubs(stubs, [...sources, ...tests]));
         let result = await compile(sources, passed.dirs);
         /** @type {string[]} */
         const repeated = [];
         const stopped = () => stoppedBeforeTests(result) && !options.signal?.aborted;
         // The packs were chosen by name: what stopped the run may be one that was left out.
         if (passed.dirs.length < stubs.dirs.length && stopped()) {
-            passed = stubs;
+            passed = await withValues(stubs);
             repeated.push('The run did not compile with the library stubs the code names: it ran again with every library stub of the project.');
             result = await compile(sources, passed.dirs);
         }
@@ -375,7 +390,7 @@ async function runProjectTests(project, testFiles, options) {
         if (stopped() && inObject) {
             const testTexts = await Promise.all(tests.map((file) => fs.promises.readFile(file, 'utf8').catch(() => '')));
             const chosen = neededObjects(inputs.map((i) => i.unit), testTexts).map((i) => sources[i]);
-            const fewer = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...chosen, ...tests]);
+            const fewer = ownFolder ? stubs : await withValues(await neededStubs(stubs, [...chosen, ...tests]));
             const again = chosen.length < sources.length ? await compile(chosen, fewer.dirs) : undefined;
             if (again && again.outcome === 'exit' && !stoppedBeforeTests(again)) {
                 passed = fewer;
@@ -391,7 +406,7 @@ async function runProjectTests(project, testFiles, options) {
             }
         }
         const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
-        return { result, inputs: inputs.map(({ filePath, shown }) => ({ filePath, name: shown })), notes: [...stubs.notes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
+        return { result, inputs: inputs.map(({ filePath, shown }) => ({ filePath, name: shown })), notes: [...stubs.notes, ...parameterNotes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
     } finally {
         // A compiler that was stopped can hold its folder a moment longer on Windows; the result counts, not the folder
         await fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
