@@ -2,8 +2,9 @@
  * @file buildTools.js
  * @description The compile and build tools of the TC Toolkit MCP server (roadmap R16, phase 4):
  *   - `compile`: the bundled compiler's language check of one or every PLC project
- *     (`core/compile.compileProject`). No C++ is generated and nothing is built; the check runs in a
- *     temporary folder that is deleted afterwards.
+ *     (`core/compile.compileProject`). With `generateCpp` it also tries the C++ generation after a check
+ *     with no errors and says where that stops. Nothing is built or kept: both run in a temporary folder
+ *     that is deleted afterwards.
  *   - `xae_build`: a headless build of a project's solution through the XAE Shell
  *     (`core/xaeBuild.runDriver` + `assessRun`, and `runCompileFallback` when XAE brings back no error
  *     details). Windows only; gated by `tcToolkit.mcp.allowXaeBuild` (default off) and, when the client
@@ -33,6 +34,7 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const { compileProject, checkCompileSetup } = require('../core/compile');
+const { libraryCoverageLines } = require('../cppGenerate');
 const { runDriver, assessRun, runCompileFallback } = require('../core/xaeBuild');
 const { FALLBACK_INTRO, compileFallbackText } = require('../xaeBuild');
 const { CoreError } = require('../core/errors');
@@ -110,7 +112,7 @@ function confirmRefusal(answer, what) {
 const SCAN_SKIP_DIRS = new Set(['.git', 'node_modules', '.vscode', '_libraries']);
 /** At most this many files are compared before and after an XAE build. */
 const SCAN_MAX_FILES = 20000;
-/** At most this many generated files are listed by name. */
+/** At most this many generated files, or places a C++ generation stops at, are listed. */
 const LIST_MAX = 40;
 /** At most this many lines of the XAE run log are returned. */
 const LOG_TAIL = 60;
@@ -306,9 +308,10 @@ function createBuildTools(env) {
      * @param {import('./scope').ProjectInfo} p
      * @param {ReturnType<typeof readServerSettings>} settings
      * @param {import('./protocol').ToolContext} ctx
+     * @param {boolean} generateCpp
      * @returns {Promise<import('../core/compile').CompileProjectResult>}
      */
-    const checkProject = (root, p, settings, ctx) => {
+    const checkProject = (root, p, settings, ctx, generateCpp) => {
         const run = compileProject({
             project: compileProjectOf(p),
             projectName: p.name,
@@ -324,7 +327,9 @@ function createBuildTools(env) {
             onCancel: (cancel) => ctx.onCancelled(cancel),
             isCancelled: ctx.cancelled,
             definesWhere: 'the compiler-defines lines of this result',
-            dumpHintText: DUMP_HINT
+            dumpHintText: DUMP_HINT,
+            generateCpp,
+            onGenerate: () => ctx.progress(`Generating C++ of ${p.name}`)
         });
         track(run);
         return run;
@@ -347,7 +352,26 @@ function createBuildTools(env) {
             lines.push(`  Compiler defines: ${defs.defines.map(d => (d.value === null ? d.name : `${d.name} := '${d.value}'`)).join(', ')}.`);
         }
         if (defs) for (const n of defs.notes) lines.push(`  Compiler-defines note: ${n}`);
+        if (r.cpp) lines.push(...cppLines(root, r.cpp));
         return lines;
+    };
+
+    /**
+     * The result lines of a trial of the C++ generation.
+     * @param {string} root
+     * @param {import('../core/compile').CppTrial} cpp
+     * @returns {string[]}
+     */
+    const cppLines = (root, cpp) => {
+        const seconds = `${(cpp.durationMs / 1000).toFixed(1)} s`;
+        const libraries = cpp.libraries.length > 0 ? ['    Library code the C++ does not contain:', ...libraryCoverageLines(cpp.libraries).map(l => `    ${l}`)] : [];
+        if (cpp.status === 'skipped') return ['  C++ generation: not tried, the check has errors.'];
+        if (cpp.status === 'done') return [`  C++ generation: works (${cpp.lines} lines of C++ in ${seconds}, not kept).`, ...libraries];
+        const places = [...cpp.problems.map(d => `  ${problemLine(root, d)}`), ...cpp.other.map(m => `    ${m}`)];
+        const count = places.length;
+        if (cpp.status === 'timeout' || count === 0) return [`  C++ generation: did not finish. ${cpp.message}`];
+        return [`  C++ generation: stopped with ${count} error(s) after ${seconds}. The language check found no error in the code: what follows says what the C++ needs and lacks, most often a library symbol with no declaration on this PC. Do not rewrite correct code for it unless the user wants the C++.`,
+            ...places.slice(0, LIST_MAX), ...(places.length > LIST_MAX ? [`    … and ${places.length - LIST_MAX} more.`] : []), ...libraries];
     };
 
     return [
@@ -355,15 +379,19 @@ function createBuildTools(env) {
             name: 'compile',
             description: 'Runs the bundled compiler\'s language check (STruC++, the TwinCAT dialect) on a PLC project, or on every project: '
                 + 'each problem placed on its file, component, pane and pane line (the numbers read_object prints). This is the check that decides '
-                + 'whether the code is correct; run it before declaring a change done. It generates no C++ and builds nothing, and it reads the files '
-                + 'as saved on disk. It is not the XAE build (see xae_build, only when the user asks for one).',
+                + 'whether the code is correct; run it before declaring a change done. With generateCpp it also tries to generate the project\'s C++ after a check without errors, '
+                + 'and says where that stops. It writes no file and builds nothing, and it reads the files as saved on disk. It is not the XAE build (see xae_build, only when the user asks for one).',
             inputSchema: {
                 type: 'object',
-                properties: { project: { type: 'string', description: 'Project name from list_projects, or its .plcproj path. Default: every project.' } },
+                properties: {
+                    project: { type: 'string', description: 'Project name from list_projects, or its .plcproj path. Default: every project.' },
+                    generateCpp: { type: 'boolean', description: 'Also try the C++ generation once the check has no errors: that it works, or each place it stops at. For a project that is to run as C++ outside TwinCAT; takes about as long as the check again. The C++ is not kept. Default: false.' }
+                },
                 additionalProperties: false
             },
             run: async (args, ctx) => {
                 const root = await env.root();
+                const generateCpp = args.generateCpp === true;
                 const selected = selectProjects(root, (await env.projects()).projects, args.project);
                 if (selected.length === 0) return `No PLC project (.plcproj) under ${root}.`;
                 const settings = settingsOf();
@@ -374,13 +402,13 @@ function createBuildTools(env) {
                 if (!setup.ok) {
                     throw new CoreError('compiler-setup', `The compile check cannot run: ${setup.problems.map(x => x.message).join(' ')} ${settings.sourceLine(COMPILE_KEYS)}`);
                 }
-                const out = ['Compile check: the bundled compiler\'s language check (no C++ generated, nothing built).'];
+                const out = [`Compile check: the bundled compiler's language check (${generateCpp ? 'then a trial of the C++ generation' : 'no C++ generated'}, nothing built).`];
                 let errorsTotal = 0;
                 for (let i = 0; i < selected.length; i++) {
                     const p = selected[i];
                     if (ctx.cancelled()) return 'Cancelled.';
                     ctx.progress(`Checking ${p.name} (${i + 1} of ${selected.length})`);
-                    const r = await checkProject(root, p, settings, ctx);
+                    const r = await checkProject(root, p, settings, ctx, generateCpp);
                     if (r.reason === 'cancelled' || ctx.cancelled()) return 'Cancelled.';
                     if (r.reason === 'setup') {
                         throw new CoreError('compiler-setup', `The compile check cannot run: ${r.message} ${settings.sourceLine(COMPILE_KEYS)}`);
@@ -615,7 +643,7 @@ ${note}` : result;
             const results = await runCompileFallback(solutionProjects.map(p => p.key), {
                 displayName: (k) => (byKey.get(k) || { name: k }).name,
                 check: async (k) => {
-                    const r = await checkProject(root, /** @type {import('./scope').ProjectInfo} */ (byKey.get(k)), settings, ctx);
+                    const r = await checkProject(root, /** @type {import('./scope').ProjectInfo} */ (byKey.get(k)), settings, ctx, false);
                     if (r.ok) fallbackProblems.push(...(r.problems || []));
                     return r;
                 }

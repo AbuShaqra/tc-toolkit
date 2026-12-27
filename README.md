@@ -134,7 +134,8 @@ Each heading links to its section of the user guide.
 TC Toolkit includes an MCP server, so a coding agent — in an MCP client, or in VS Code's own agent mode —
 can work on a TwinCAT PLC project **through TC Toolkit's own engine** instead of hand-editing the XML: read
 and replace declarations and implementations, create and delete objects, members and folders with the
-`.plcproj` kept in step, run the language checks and the bundled compiler's check, write unit tests, see
+`.plcproj` kept in step, run the language checks and the bundled compiler's check, find out whether the project's
+C++ can be generated and where that stops, write unit tests, see
 its changes as ST diffs, look up the real blocks of vendor libraries in the [library stubs](docs/user-guide.md#library-stubs)
 instead of guessing them, add or remove library references, and — only if you
 allow it — run the tests and build through XAE.
