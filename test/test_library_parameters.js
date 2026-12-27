@@ -154,8 +154,11 @@ END_VAR
 (async () => {
     try {
         reading();
-        await groups();
-        await running();
+        if (Number(process.versions.node.split('.')[0]) < 22) console.log(`[SKIP] the compiler needs Node 22, this is ${process.versions.node}`);
+        else {
+            await groups();
+            await running();
+        }
     } finally {
         fs.rmSync(temp, { recursive: true, force: true });
     }
