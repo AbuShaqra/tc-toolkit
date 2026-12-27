@@ -500,9 +500,7 @@ Do not use it on a real controller, and check the library vendor's terms before 
 - **The same name in two packs.** A pack brings the packs it needs with it, and two of them may declare one
   name: `MC_Power` is in `Tc2_MC2` and in `Tc3_DriveMotionControl`. In a test run the bare name can then mean
   the wrong one. Write the library in front, as in `Tc2_MC2.MC_Power`.
-- **Build Project uses your machine's libraries first.** For a symbol they do not describe, it uses the packs
-  that are already downloaded. It never downloads one, and a pack never replaces a declaration your machine
-  has. See [What Build Project knows about libraries](#what-build-project-knows-about-libraries).
+- **Build Project uses only packs that are already downloaded.** It never downloads one. See [What Build Project knows about libraries](#what-build-project-knows-about-libraries).
 - **An agent's `diagnostics` tool does not use the packs.** Its `compile` tool works like Build Project.
 - **Independent.** The stub packs are not made by or affiliated with Beckhoff.
 
@@ -764,8 +762,10 @@ parameter names and types, from the declarations your machine has:
 - **A library installed as a `.library` file**: the declarations in that file, read directly.
 - **Other libraries**: the signatures written by [Update Library Definitions](#update-library-definitions), the
   project's `.tmc`, and the library archives the project references.
-- **What none of these describe**: the [stub packs](#library-stubs) already downloaded by a test run or the PLC
-  Libraries view. Build Project never downloads one, and a pack never replaces a declaration from the sources above.
+- **[Stub packs](#library-stubs)** already downloaded by a test run or the PLC Libraries view. Build Project never
+  downloads one. A pack of the version your project uses goes before the signatures and the `.tmc`, because it knows
+  more: methods, properties and structure fields. For a reference to the newest version (`*`), that is the newest one
+  installed on this PC. A pack of another version only adds what the other sources do not describe.
 
 For each run the extension writes the declarations the project uses into the run's temporary folder: interfaces only,
 no library code and no library documentation. They are deleted with it. Nothing is stored or sent anywhere.

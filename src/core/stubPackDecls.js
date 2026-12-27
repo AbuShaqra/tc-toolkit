@@ -6,8 +6,8 @@
  *
  * A pack (`.stlib`) holds the Structured Text it was compiled from: declarations only, every body empty. It is
  * read into the record shape of libraryFormat.recordsLibrary, so libraryArchiveDecls.archiveDeclarations writes
- * both. A pack may leave members out and may describe another version of the library than the project uses, so
- * its declarations only fill what no other source gives (libraryDecls.applyPackDeclarations).
+ * both. A pack may leave members out and may describe another version of the library than the project uses:
+ * libraryDecls.applyPackDeclarations says where its declarations go before the other sources.
  */
 
 const { StDeclarationParser, stPragmaAttrs } = require('./libraryFormat');
