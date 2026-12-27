@@ -437,9 +437,13 @@ END_TEST
 ```
 
 Without the mock, a stub block keeps its outputs' initial values, and a test may read them but not set them. A stub
-function returns its type's default value. `MOCK_FUNCTION` replaces only functions of your own project, so to choose
-what a library function returns, call it through a small function of your own and mock that one. Either way you test
-your own logic around the library call, not what the library itself would do.
+function returns its type's default value. To choose what it returns, mock it, with its library in front if you like:
+
+```st
+MOCK_FUNCTION Tc2_System.GETBIT32 RETURNS TRUE;
+```
+
+Either way you test your own logic around the library call, not what the library itself would do.
 
 How to write and run tests is in [Unit tests](#unit-tests).
 
@@ -447,6 +451,10 @@ How to write and run tests is in [Unit tests](#unit-tests).
 
 A test run looks at the libraries your `.plcproj` references and loads a pack for each one that has a pack:
 of the version the project uses when there is one, else of the newest, and the run says so.
+
+It compiles only the packs your code and tests really name, with what those need, so a reference you do not use costs
+no time. When that does not compile, the run is repeated once with every pack, and the **TC Toolkit Tests** output says
+so.
 
 - **Source.** TC Toolkit's public releases, [tc-toolkit-stubs](https://github.com/AbuShaqra/tc-toolkit-stubs),
   with one compiled `.stlib` file per library.
@@ -486,7 +494,7 @@ Do not use it on a real controller, and check the library vendor's terms before 
 - Set `tcToolkit.tests.libraryStubsFolder` to a folder of your own `.stlib` files to use those instead.
 - Set `tcToolkit.tests.libraryStubs` to `off` to use no packs in test runs, in PLC Libraries, in completion
   and in the live checks. The agent's library tools then use only what is already cached. **Build Project still
-  uses packs that were already downloaded**, for what no other source describes.
+  uses packs that were already downloaded**.
 
 ### Limits of the stubs
 
@@ -496,9 +504,9 @@ Do not use it on a real controller, and check the library vendor's terms before 
 - **The same name in two packs.** A pack brings the packs it needs with it, and two of them may declare one
   name: `MC_Power` is in `Tc2_MC2` and in `Tc3_DriveMotionControl`. In a test run the bare name can then mean
   the wrong one. Write the library in front, as in `Tc2_MC2.MC_Power`.
-- **Build Project uses your machine's libraries first.** For a symbol they do not describe, it uses the packs
-  that are already downloaded. It never downloads one, and a pack never replaces a declaration your machine
-  has. See [What Build Project knows about libraries](#what-build-project-knows-about-libraries).
+- **A library's own `LEN` or `ABS`.** If a library declares a function with a built-in name, the bare name in a test
+  means the library's. Write `Tc2_Standard.LEN(…)` for the built-in one.
+- **Build Project uses only packs that are already downloaded.** It never downloads one. See [What Build Project knows about libraries](#what-build-project-knows-about-libraries).
 - **An agent's `diagnostics` tool does not use the packs.** Its `compile` tool works like Build Project.
 - **Independent.** The stub packs are not made by or affiliated with Beckhoff.
 
@@ -760,8 +768,10 @@ parameter names and types, from the declarations your machine has:
 - **A library installed as a `.library` file**: the declarations in that file, read directly.
 - **Other libraries**: the signatures written by [Update Library Definitions](#update-library-definitions), the
   project's `.tmc`, and the library archives the project references.
-- **What none of these describe**: the [stub packs](#library-stubs) already downloaded by a test run or the PLC
-  Libraries view. Build Project never downloads one, and a pack never replaces a declaration from the sources above.
+- **[Stub packs](#library-stubs)** already downloaded by a test run or the PLC Libraries view. Build Project never
+  downloads one. A pack of the version your project uses goes before the signatures and the `.tmc`, because it knows
+  more: methods, properties and structure fields. For a reference to the newest version (`*`), that is the newest one
+  installed on this PC. A pack of another version only adds what the other sources do not describe.
 
 For each run the extension writes the declarations the project uses into the run's temporary folder: interfaces only,
 no library code and no library documentation. They are deleted with it. Nothing is stored or sent anywhere.
@@ -886,7 +896,7 @@ Use these statements inside a `TEST`:
 |---|---|
 | `ADVANCE_TIME(T#150MS);` | Moves the test's clock forward, so timers such as `TON` see the time pass on their next call. |
 | `MOCK fb;` | Replaces the FB instance `fb` (a path such as `station.cylinder` works too) with a mock: calling it no longer runs its body, the calls are counted, and the test can set its outputs. Works on a library's block too. |
-| `MOCK_FUNCTION F_Name RETURNS value;` | Makes calls of the function `F_Name` return `value` instead of running it. For functions of your project, not a library's. |
+| `MOCK_FUNCTION F_Name RETURNS value;` | Makes calls of the function `F_Name` return `value` instead of running it, until the test ends. For functions of your project and of its libraries (`Library.F_Name` works too). Not for methods, functions without a result, or built-in ones such as `LEN`, `ABS` and `MEMCPY`. |
 | `MOCK_VERIFY_CALLED(fb);` | Fails unless the mocked `fb` was called at least once. |
 | `MOCK_VERIFY_CALL_COUNT(fb, n);` | Fails unless the mocked `fb` was called exactly `n` times. |
 
@@ -901,7 +911,8 @@ TC Toolkit exports the project's objects to a temporary folder, compiles them wi
 generated C++ with g++ and runs it. The compiler's messages appear in the **TC Toolkit Tests** output. Look there when
 a run fails before any test starts. VS Code's **Test Results** panel shows a line per test and a summary.
 
-- `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default.
+- `tcToolkit.tests.timeoutMs`: the time limit for one project's run, 120000 ms by default. A run that is repeated
+  with every library stub has the limit again.
 - `tcToolkit.tests.enabled`: turn it off to hide the tests without touching the files.
 
 ## Compare TwinCAT XML as ST

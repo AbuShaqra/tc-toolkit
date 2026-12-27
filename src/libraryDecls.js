@@ -46,7 +46,7 @@ const path = require('path');
 const libsymbols = require('./lsp/libsymbols');
 const { indexLibraryNamespaces, getLibraryNamespaces, VIRTUAL_NAMESPACES, globalTypesNamespace } = require('./lsp/libraries');
 const { readOnlyParse, signatureLibrariesFor } = require('./lsp/parseCache');
-const { defaultCacheDir, packFolder, projectVersions, agreedVersions, indexForVersions } = require('./core/stubPacks');
+const { defaultCacheDir, packFolder, projectVersions, agreedVersions, versionsInUse, indexForVersions, stubLibraryVersion, stubVersionRelation } = require('./core/stubPacks');
 const { scanLocalStubs } = require('./core/localStubs');
 const { projectArchiveDeclarations } = require('./core/libraryArchiveDecls');
 const { packRecords, packDeclarations } = require('./core/stubPackDecls');
@@ -568,17 +568,18 @@ const MAX_STUB_PACK_BYTES = 32 * 1024 * 1024;
 /**
  * What the cached stub packs of a project's referenced libraries say, WITHOUT any network access
  * (roadmap R30 B3). Only a pack already downloaded by a test run or the Libraries view is read;
- * a check never fetches one. A pack may lack members, so its declarations only fill what no other source
- * gives (applyPackDeclarations), and no error is reported for what one does not have.
+ * a check never fetches one. A pack may lack members, and may be of another version (applyPackDeclarations
+ * says where it goes before the other sources), so no error is reported for what one does not have.
  * @param {Map<string, {library: string, namespace: string}>} referenced Upper-cased library name (Include head, title
  *   or namespace) → the library as the project references it.
  * @param {string} [cacheDir]
  * @param {Map<string, string>} [versions] Upper-cased library title → the version the project uses: an older one with a
  *   pack of its own is read from that, once it is downloaded.
  * @returns {{names: Set<string>, namespaces: Set<string>, titles: string[], packs: number, parsed: number,
- *   found: Array<{library: string, namespace: string, referenced: boolean, records: any}>}}
+ *   found: Array<{library: string, namespace: string, referenced: boolean, exact?: boolean, records: any}>}}
  *   Names lower-cased; the namespace values as written (their heads are added by the caller).
  *   `found`: the downloaded packs, and those they depend on (`referenced` false; their names are not in `names`).
+ *   `exact`: the pack is of the version the project uses.
  *   `packs`: how many cached packs were used; `parsed`: how many had to be read this call (the
  *   others came from the `(path, size, mtime)` cache).
  */
@@ -591,7 +592,7 @@ function cachedStubKnowledge(referenced, cacheDir = defaultCacheDir(), versions 
     const titles = [];
     let packs = 0;
     let parsed = 0;
-    /** @type {Array<{library: string, namespace: string, referenced: boolean, records: any}>} */
+    /** @type {Array<{library: string, namespace: string, referenced: boolean, exact?: boolean, records: any}>} */
     const found = [];
     if (!referenced || referenced.size === 0) return { names, namespaces, titles, packs, parsed, found };
     let index;
@@ -649,7 +650,8 @@ function cachedStubKnowledge(referenced, cacheDir = defaultCacheDir(), versions 
         titles.push(name);
         for (const n of content.names) names.add(n.toLowerCase());
         for (const n of content.namespaces) namespaces.add(n);
-        found.push({ ...as, referenced: true, records: content.records() });
+        const exact = stubVersionRelation(versions.get(name.toUpperCase()) || '', stubLibraryVersion(entries.get(name))) === 'same';
+        found.push({ ...as, referenced: true, exact, records: content.records() });
         needed.push(...dependenciesOf(name));
     }
     // What a referenced library's declarations need of the libraries it is built on
@@ -893,7 +895,7 @@ function gatherLibraryKnowledge(o) {
         const title = (b.resolution || b.include).split(',')[0].trim();
         if (title && !b.namespace && !referenced.has(title.toUpperCase())) referenced.set(title.toUpperCase(), { library: title, namespace: '' });
     }
-    const versions = agreedVersions(plcprojs.flatMap(file => projectVersions(file)));
+    const versions = versionsInUse(agreedVersions(plcprojs.flatMap(file => projectVersions(file))), (installed && installed.libraries) || []);
     const stubs = cachedStubKnowledge(referenced, o.stubCacheDir, versions);
     applyPackDeclarations(stubs.found, decls, knownNames, callables);
     markListAccess(decls, projectDir);
@@ -1098,12 +1100,105 @@ function withOwnListNames(knowledge, userNames) {
 }
 
 /**
+ * The type to use of two that another source and a pack of the same version give. A pack writes the library parameters in
+ * an array's bounds and a string's length as their default numbers, and no subrange: where only that differs the other
+ * source's stays, which has them as the project sets them.
+ * @param {string|undefined} other
+ * @param {string|undefined} pack
+ */
+function exactType(other, pack) {
+    if (!pack || !other) return pack || other || '';
+    const shape = (/** @type {string} */ type) => {
+        let text = type.toLowerCase().replace(/\[[^\]]*\]/g, bounds => `[${bounds.replace(/[^,]/g, '')}]`);
+        for (let before = ''; before !== text;) { before = text; text = text.replace(/\([^()]*\)/g, ''); }
+        return text.replace(/\b(w?string)\s*\[\]/g, '$1').replace(/\b\w+\s*\.\s*(?=[a-z_])/g, '').replace(/\s+/g, '');
+    };
+    // An array's bounds count for more than the length its strings lack
+    return shape(other) === shape(pack) && (other.includes('(') || !pack.includes('(') || other.includes('[')) ? other : pack;
+}
+
+/**
+ * The parameters of a block, a function or a method of which a pack of the same version has a list too. A pack may leave
+ * one out, so the other source's list and order stay when the pack has nothing it lacks. When it has, the other source is
+ * of an older build and the pack's list counts; but where each has one the other lacks, which is right is not known, and
+ * the pack's further ones follow the other source's as inputs a call may leave out.
+ * @param {RawMember[]|undefined} other
+ * @param {RawMember[]|undefined} pack
+ * @returns {{rows: RawMember[], fromPack: boolean, mixed: boolean}} `fromPack`: the list is the pack's; `mixed`: each
+ *   source has one the other lacks.
+ */
+function exactParams(other, pack) {
+    const by = (/** @type {RawMember[]|undefined} */ rows) => new Map((rows || []).map(r => [r.name.toLowerCase(), r]));
+    const before = by(other);
+    // A pack writes a name that is a keyword with a `_` behind it
+    const own = (pack || []).map(r => { const as = before.has(r.name.toLowerCase()) ? null : before.get(r.name.toLowerCase().replace(/_$/, '')); return as ? { ...r, name: as.name } : r; });
+    const now = by(own);
+    const made = (/** @type {RawMember|undefined} */ old, /** @type {RawMember|undefined} */ row) => {
+        if (!old || !row) return /** @type {RawMember} */ (old || row);
+        // Only a default that the pack writes says something of whether a call may leave the input out
+        const { optional, ...rest } = { ...old, ...row, type: exactType(row.scope === 'VAR_IN_OUT' ? old.type.replace(/^\s*REFERENCE\s+TO\s+/i, '') : old.type, row.type), value: row.value || old.value || '' };
+        const known = old.optional !== undefined ? old.optional : (row.optional === true ? true : undefined);
+        return known === undefined ? rest : { ...rest, optional: known };
+    };
+    const newer = [...now.keys()].some(name => !before.has(name));
+    const mixed = newer && [...before.keys()].some(name => !now.has(name));
+    const kept = (other || []).map(r => made(r, now.get(r.name.toLowerCase())));
+    const rows = mixed ? [...kept, ...own.filter(r => !before.has(r.name.toLowerCase())).map(r => ({ ...r, optional: true }))]
+        : newer ? own.map(r => made(before.get(r.name.toLowerCase()), r)) : kept;
+    return { rows, fromPack: newer, mixed };
+}
+
+/**
+ * Puts what a pack of the very version the project uses says of a symbol in place of what the `.tmc` or the dump says:
+ * the `.tmc` may be of an older build, and the dump writes no fields, methods, properties or base types. A pack may lack
+ * something, so what only they have stays (exactType, exactParams), and what only the pack has is marked `fromPack`.
+ * @param {RawDecl} had Changed. Of the pack's own library, and of its kind.
+ * @param {RawDecl} d The pack's.
+ */
+function takeExact(had, d) {
+    /** The pack's rows, each with what the other source knows of it, and then those only the other source has. */
+    const joined = (/** @type {any[]|undefined} */ old, /** @type {any[]|undefined} */ rows, /** @type {(row: any, before: any) => any} */ made) => {
+        const before = new Map((old || []).map(r => [r.name.toLowerCase(), r]));
+        const names = new Set((rows || []).map(r => r.name.toLowerCase()));
+        return [...(rows || []).map(r => { const o = before.get(r.name.toLowerCase()); return o ? made(r, o) : { ...r, fromPack: true }; }),
+            ...(old || []).filter(r => !names.has(r.name.toLowerCase()))];
+    };
+    if (d.kind === 'fb' || d.kind === 'function') {
+        const { rows, fromPack, mixed } = exactParams(had.io, d.io);
+        had.io = rows;
+        if (fromPack && had.kind === 'fb') had.ioComplete = false;
+        // The list is a guess then: the declaration has the doubt of one that only a pack gives
+        if (mixed) had.origin = 'pack';
+    }
+    if (d.kind === 'function') had.returnType = exactType(had.returnType, d.returnType);
+    if (d.kind === 'fb' || d.kind === 'interface') {
+        had.methods = joined(had.methods, d.methods, (m, old) => {
+            const { rows, fromPack } = exactParams(old.params, m.params);
+            return { ...old, ...m, returnType: exactType(old.returnType, m.returnType), params: rows, ...(fromPack || old.fromPack ? { fromPack: true } : {}) };
+        });
+        had.properties = joined(had.properties, d.properties, (p, old) => ({ ...old, ...p, type: exactType(old.type, p.type), get: !!(p.get || old.get), set: !!(p.set || old.set) }));
+        had.implementsTypes = [...new Map([...(had.implementsTypes || []), ...(d.implementsTypes || [])].map(n => [n.toLowerCase(), n])).values()];
+        Object.assign(had, { packed: true }, d.abstract ? { abstract: true } : {}, d.final ? { final: true } : {});
+    }
+    if (d.kind === 'struct') Object.assign(had, { members: joined(had.members, d.members, (m, old) => ({ ...m, type: exactType(old.type, m.type) })) }, d.union ? { union: true } : {});
+    if (d.kind === 'enum') Object.assign(had, { values: joined(had.values, d.values, (v, old) => ({ ...v, value: v.value || old.value || '' })) }, d.qualifiedOnly ? { qualifiedOnly: true } : {});
+    if (d.kind === 'enum' || d.kind === 'alias') had.baseType = exactType(had.baseType, d.baseType);
+    if (d.extendsType) had.extendsType = d.extendsType;
+    // The .tmc has a constant's effective value: as the project sets a library parameter
+    if (d.kind === 'gvl') {
+        had.members = joined(had.members, d.members, (m, old) => ({ ...m, type: exactType(old.type, m.type), constant: !!(m.constant || old.constant),
+            value: (had.origin === 'tmc' && old.value) || m.value || old.value || '', ...(old.fromPack || (m.constant && !old.constant) ? { fromPack: true } : {}) }));
+    }
+}
+
+/**
  * Adds what only the downloaded stub packs give: a symbol no other source declares, and of one that another source
  * describes in part (not an archive, which is complete) the methods, properties, list variables and constant values
- * it lacks. A pack may be of another version of the library, so it never replaces anything. A library the project
+ * it lacks. A pack may be of another version of the library, so it replaces nothing, unless it is `exact`ly of the version
+ * the project uses (takeExact). A library the project
  * does not reference is one a referenced one needs: its symbols are declared for others only, except a name that
  * another source knows.
- * @param {Array<{library: string, namespace: string, referenced: boolean, records: any}>} packs
+ * @param {Array<{library: string, namespace: string, referenced: boolean, exact?: boolean, records: any}>} packs
  * @param {Map<string, RawDecl>} decls
  * @param {Set<string>} knownNames Before the packs' own names are added.
  * @param {Map<string, RawDecl[]>} callables
@@ -1145,6 +1240,13 @@ function applyPackDeclarations(packs, decls, knownNames, callables) {
             if (packOnly.has(key) && packOnly.get(key) === pack.referenced && !/^(?:fb|function|gvl)$/.test(d.kind)) joinTypes(had, d);
             if (had.kind === 'fb' && d.kind === 'fb' && !own && pack.referenced) twins.push({ key, others });
             if (had.kind !== d.kind || had.origin === 'archive') continue;
+            if (pack.exact && own && !had.shared && !packOnly.has(key)) {
+                takeExact(had, d);
+                const meant = callables.get(key);
+                if (meant && (had.kind === 'fb' || had.kind === 'function')) callables.set(key, meant.map(c => (same(c.library, had.library) || same(c.namespace, had.namespace) ? { ...c, returnType: had.returnType, io: (had.io || []).map(p => ({ ...p })) } : c)));
+                if (d.topLevel) had.topLevel = true;
+                continue;
+            }
             if (d.kind === 'gvl') {
                 const members = new Map((had.members || []).map(m => [m.name.toLowerCase(), m]));
                 const differs = (/** @type {RawMember} */ a, /** @type {RawMember} */ b) => a.type.toLowerCase() !== b.type.toLowerCase() || !!a.constant !== !!b.constant || (a.value || '') !== (b.value || '');

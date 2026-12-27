@@ -87,7 +87,8 @@
 - **C++ generation no longer stops on a library declaration** of an interface, or of a structure with a field named
   like a keyword (`Protected`).
 - **Build Project knows more library symbols, and C++ generation no longer stops on them:** `HRESULT`, symbols only a
-  downloaded stub pack declares, and library constants whose value the project's `.tmc` does not give.
+  downloaded stub pack declares, and library constants whose value the project's `.tmc` does not give. A stub pack of the
+  library version your project uses goes before the project's exported signatures and `.tmc`, which know less.
 - **Build Project accepts more TwinCAT code:** a function without a result used as a value (its first output), an access
   modifier on `GET` or `SET` of a property, an empty initial value `:= ()`, and a pointer converted to a time or a date.
 - **False errors from library declarations in Build Project**, on correct code:

@@ -148,7 +148,7 @@ module.exports = [
         // The browser harnesses drive a real Chromium through Playwright: the file is a Node
         // script, but the function bodies handed to `page.evaluate()` run in the page and use
         // browser globals. One file, both environments, same as `media/*.js` above. The landing
-        // page's demo recorder drives the same webview the same way.
+        // page's screenshot script drives the same webview the same way.
         files: ['test/browser/**/*.js', 'scripts/landing-page/record-demo.js'],
         languageOptions: {
             globals: {

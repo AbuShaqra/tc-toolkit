@@ -128,8 +128,8 @@ try {
         assert(sources.length === objectFiles.size, `one source per object: ${sources.length}/${objectFiles.size}`);
         assert(new Set(sources).size === sources.length, 'every source path is distinct');
         assert(
-            sources.some((s) => path.basename(s) === 'GVL_System.st'),
-            'a GVL is named by its global list'
+            sources.every((s, i) => path.basename(s) === `${i + 1}.st`),
+            'the sources have short numbered names'
         );
         assert(
             globalLists.some((g) => g.name === 'GVL_System'),
