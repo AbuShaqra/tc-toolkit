@@ -82,6 +82,8 @@ async function checkUnitOf(filePath) {
 /**
  * Write every object of `project` as ST into `tempDir`; returns the source files to compile.
  * `project.objectFiles` maps normalized keys to the real file paths.
+ * The files have short numbered names: Windows takes 32,767 characters of command line, and a project can have
+ * thousands of objects. `inputs[].shown` is the name a message shows for one.
  */
 async function exportProjectSources(project, tempDir) {
     const entries = [];
@@ -93,55 +95,58 @@ async function exportProjectSources(project, tempDir) {
     const globalLists = [];
     /** The exported unit → the project object it came from, for per-object defines. */
     const inputs = [];
-    let index = 0;
-    const seen = new Set();
+    /** The names in use, so that no two files are shown under one. */
+    const taken = new Set();
+    /** The lists' names. Two that are really the same stay so: the compiler explains that error. */
+    const listNames = new Set(entries.filter(({ unit }) => unit.rootType === 'GVL').map(({ unit }) => String(unit.rootName).toUpperCase()));
+    const free = (/** @type {string} */ name, /** @type {Set<string>} */ used) => {
+        let out = name;
+        for (let n = 2; used.has(out.toUpperCase()); n++) out = `${name}_${n}`;
+        used.add(out.toUpperCase());
+        return out;
+    };
     for (const { filePath, unit } of entries) {
-        const safe = String(unit.rootName).replace(/[^A-Za-z0-9_]/g, '_');
-        // A GVL's file stem is its global list name, which the compiler reads by default.
-        let out = path.join(
-            tempDir,
-            unit.rootType === 'GVL'
-                ? `${safe}.st`
-                : `${String(++index).padStart(3, '0')}_${safe}.st`
-        );
-        while (seen.has(out)) out = out.replace(/\.st$/, `_${++index}.st`);
-        seen.add(out);
+        const plain = String(unit.rootName).replace(/[^A-Za-z0-9_]/g, '_');
+        const safe = free(plain, taken);
+        const out = path.join(tempDir, `${sources.length + 1}.st`);
         await fs.promises.writeFile(out, unit.stText, 'utf8');
         sources.push(out);
-        inputs.push({ filePath, name: out });
-        // `--global-list` names must be identifiers; an unusual name is left to the file stem.
-        if (unit.rootType === 'GVL' && typeof unit.globalListName === 'string'
-            && /^[A-Za-z_][A-Za-z0-9_]*$/.test(unit.globalListName)) {
-            globalLists.push({ file: out, name: unit.globalListName });
-        }
+        inputs.push({ filePath, name: out, shown: path.join(tempDir, `${safe}.st`) });
+        // `--global-list` names must be identifiers
+        if (unit.rootType === 'GVL') globalLists.push({ file: out, name: /^[A-Za-z_]\w*$/.test(unit.rootName) ? unit.rootName : free(/^[0-9]/.test(plain) ? `_${plain}` : plain, listNames) });
     }
     return { sources, globalLists, inputs };
 }
 
 /**
  * One compiler run. Resolves `{exitCode, report, stderr, outcome}`; `signal` cancels and
- * `timeoutMs` stops a hung run. `runChild` stops the whole process tree (the compiler's g++,
+ * `timeoutMs` stops a hung run. With `workDir` the compiler runs there and is given the files in it by
+ * their names alone, which keeps the command line short; its report has them as given. `runChild` stops the whole process tree (the compiler's g++,
  * cc1plus and as included) and resolves immediately, so cleanup cannot race an orphan.
  */
 async function runCompiler(options, mode, control = {}) {
+    const { workDir } = options;
+    const given = (/** @type {string} */ file) => (workDir && path.dirname(file) === workDir ? path.basename(file) : file);
+    const folder = (/** @type {string} */ dir) => (workDir ? path.resolve(dir) : dir);
     const args = [
         ...mode,
         '--dialect-file', options.dialectFile,
         ...(options.cxxFlags ? ['--cxx-flags', options.cxxFlags] : []),
         ...(options.defineArgs ?? []),
-        ...(options.gppPath ? ['--gpp', options.gppPath] : []),
-        ...(options.globalLists ?? []).flatMap((g) => ['--global-list', `${g.file}=${g.name}`]),
-        ...(options.libraryDirs ?? []).flatMap((d) => ['-L', d]),
-        ...options.sources,
-        ...options.testFiles.flatMap((f) => ['--test', f]),
+        ...(options.gppPath ? ['--gpp', /[\\/]/.test(options.gppPath) ? folder(options.gppPath) : options.gppPath] : []),
+        ...(options.globalLists ?? []).flatMap((g) => ['--global-list', `${given(g.file)}=${g.name}`]),
+        ...(options.libraryDirs ?? []).flatMap((d) => ['-L', folder(d)]),
+        ...options.sources.map(given),
+        ...options.testFiles.flatMap((f) => ['--test', given(f)]),
         '--json'
     ];
     const signal = control.signal;
     const run = await runChild(
         childProcess.spawn,
         options.nodePath || process.execPath,
-        [options.compilerPath, ...args],
+        [folder(options.compilerPath), ...args],
         {
+            cwd: workDir,
             timeoutMs: control.timeoutMs ?? 300000,
             killTree: true,
             env: { ...process.env, ...(options.nodeEnv ?? {}) },
@@ -165,6 +170,23 @@ async function runCompiler(options, mode, control = {}) {
     const stderr = [run.stderr, note].filter(Boolean).join('\n');
     const exitCode = run.outcome === 'exit' ? (run.code ?? -1) : -1;
     return { exitCode, report, stderr, outcome: run.outcome };
+}
+
+/**
+ * A run's result with the names a user knows in place of the short ones the compiler was given, in its messages too.
+ * @param {Awaited<ReturnType<typeof runCompiler>>} result
+ * @param {Map<string, string>} names Short name → the name to show.
+ */
+function withShownNames(result, names) {
+    const file = (/** @type {any} */ given) => names.get(String(given)) ?? given;
+    const text = (/** @type {any} */ said) => (typeof said === 'string' ? said.replace(/(?<![\w.\\/-])t?\d+\.st\b/g, (name) => names.get(name) ?? name) : said);
+    const { report } = result;
+    const shown = report && {
+        ...report,
+        ...(Array.isArray(report.files) ? { files: report.files.map((/** @type {any} */ f) => ({ ...f, path: file(f.path) })) } : {}),
+        ...(Array.isArray(report.diagnostics) ? { diagnostics: report.diagnostics.map((/** @type {any} */ d) => (d ? { ...d, file: file(d.file), message: text(d.message) } : d)) } : {})
+    };
+    return { ...result, report: shown, stderr: text(result.stderr) };
 }
 
 /** Whether a run ended before its tests (or their list): the sources, the tests or the C++ did not compile, or it gave no report. */
@@ -253,6 +275,14 @@ async function runProjectTests(project, testFiles, options) {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), options.tempPrefix || 'tctoolkit-tests-'));
     try {
         const { sources, globalLists, inputs } = await exportProjectSources(project, temp);
+        // The tests too: a large project has many
+        const tests = await Promise.all(testFiles.map(async (file, i) => {
+            const copy = path.join(temp, `t${i + 1}.st`);
+            // One that cannot be read is the compiler's to report, under its own path
+            return fs.promises.copyFile(file, copy).then(() => copy, () => path.resolve(file));
+        }));
+        const names = new Map([...inputs.map((i) => /** @type {[string, string]} */ ([path.basename(i.name), i.shown])),
+            ...testFiles.map((file, i) => /** @type {[string, string]} */ ([path.basename(tests[i]), file]))]);
         // A local pack is made, or made again, with the compiler of this run
         const wanted = options.libraryStubs;
         const localStubs = wanted && wanted.mode !== 'off' ? {
@@ -272,9 +302,10 @@ async function runProjectTests(project, testFiles, options) {
             if (stubScope) stubScope.end();
         }
         const projectDefines = projectDefineArgs(project.plcprojPath);
-        const objectDefines = fileDefineArgs(projectDefines.objects, inputs, project.plcprojPath);
-        const compile = (/** @type {string[]} */ libraryDirs) => runCompiler(
+        const objectDefines = fileDefineArgs(projectDefines.objects, inputs.map((i) => ({ ...i, name: path.basename(i.name) })), project.plcprojPath);
+        const compile = async (/** @type {string[]} */ libraryDirs) => withShownNames(await runCompiler(
             {
+                workDir: temp,
                 compilerPath: options.compilerPath,
                 nodePath: options.nodePath,
                 nodeEnv: options.nodeEnv,
@@ -287,11 +318,11 @@ async function runProjectTests(project, testFiles, options) {
                 sources,
                 globalLists,
                 libraryDirs,
-                testFiles
+                testFiles: tests
             },
             options.mode ?? [],
             { signal: options.signal, timeoutMs: options.timeoutMs }
-        );
+        ), names);
         // A folder of the user's own packs is one directory of all of them: passed as it is.
         let passed = String(wanted?.folder || '').trim() ? stubs : await neededStubs(stubs, [...sources, ...testFiles]);
         let result = await compile(passed.dirs);
@@ -304,9 +335,10 @@ async function runProjectTests(project, testFiles, options) {
             result = await compile(passed.dirs);
         }
         const stubNote = passed.used.length ? [`Library stubs: ${passed.used.join(', ')}.`] : [];
-        return { result, inputs, notes: [...stubs.notes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
+        return { result, inputs: inputs.map(({ filePath, shown }) => ({ filePath, name: shown })), notes: [...stubs.notes, ...repeated, ...stubNote, ...projectDefines.notes, ...objectDefines.notes] };
     } finally {
-        fs.rmSync(temp, { recursive: true, force: true });
+        // A compiler that was stopped can hold its folder a moment longer on Windows; the result counts, not the folder
+        await fs.promises.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     }
 }
 
