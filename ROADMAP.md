@@ -424,6 +424,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
+- **Check with the installed TwinCAT's compiler** (user, 2026-12-31): `scripts/PLC engine host/` does it as a developer tool. To make it a feature, first ask Beckhoff whether the extension may host the PLC engine, and how a host answers its questions about user rights (visualizations, tasks and build output depend on that).
 - **Build through Beckhoff's own command line** (user, 2026-12-31): use it for *Build through XAE* once it builds classic PLC projects. In TwinCAT 3.1.4026.29 `TcSysManCmdHelper.exe` has a build option but leaves the PLC code out (a planted ST error still exits 0); Beckhoff announces builds without a graphical IDE for the future. Check again with each TwinCAT release.
 - **Stub packs, two follow-ups of the website work (2026-12-26):** in a test run a bare `MC_Power` can resolve to a dependency's block instead of the referenced library's; and whether `tcToolkit.tests.libraryStubs: off` should also keep cached packs out of Build Project (HANDOFF.md "Open / deferred").
 - **Scheduled next (user, 2026-12-25):** the C++ generation with library types (below).

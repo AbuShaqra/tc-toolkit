@@ -32,3 +32,6 @@ test/browser/out/
 # Local playground. Nothing here is tracked — anything worth keeping belongs in test/ or scripts/.
 scratch/
 _site/
+
+# The PLC engine host is compiled on the PC it runs on (scripts/PLC engine host/build.ps1)
+scripts/PLC engine host/bin/

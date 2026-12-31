@@ -238,6 +238,15 @@ npm run lint                  # ESLint 10, flat config — a DEFECT check, not a
 REQUIRE_FULL_SUITE=1 npm test # fail unless the full-run fixtures are present (see below)
 ```
 
+### The PLC engine host (experimental, by hand)
+
+`scripts/PLC engine host/` checks a PLC project with the compiler of the installed TwinCAT, without Visual Studio or
+the XAE Shell: a small C# program that loads Beckhoff's PLC engine, and `check.js` around it. It is a developer tool:
+`.vscodeignore`d, not called by the extension, and no part of `npm test`, as it needs TwinCAT 3.1.4026 XAE. Build it
+with `build.ps1` (into the git-ignored `bin/`), then run `selftest.js` after a change to it or to
+`src/compilerDefines.js`, which it uses. Its README has the limits and **the boundary: it never answers the engine's
+questions about user rights with yes, and never gives it a stand-in for the open TwinCAT project.**
+
 ### Security scanning (Anthropic OSS scanner)
 
 `.oss-scanner/Dockerfile` builds the repo the way CI does (`npm ci --ignore-scripts`, lint, typecheck, `npm test`)
@@ -1604,6 +1613,8 @@ scripts/
   st-textconv.js        R19's Git textconv filter: prints a TwinCAT object's ST (git/stObjectText) for
                         `git diff` / `git log -p`. SHIPPED (the enabled repository runs it from the
                         installed extension); `--tc-version=<n>` only invalidates Git's textconv cache
+  PLC engine host/      Experimental: checks a PLC project with the installed TwinCAT's own compiler, outside
+                        the XAE Shell (C#, built on the PC; see "The PLC engine host"). .vscodeignored
   vendor-compiler.js    Copies a BUILT, clean fork checkout into resources/compiler/ and records its
                         commit (line endings normalized to LF). Dev-only, .vscodeignored
   build-project-templates.js  Derives resources/templates/tc3.1.40xx/ from the XAE skeletons;
