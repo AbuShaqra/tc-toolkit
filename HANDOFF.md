@@ -452,6 +452,7 @@ live in git history (PRs/commits); the findings that would cost to re-derive liv
   has disconnected). The STruCpp repo has its own CLAUDE.md process rules — read them before changing it.
 
 ## Traps
+- **`TcSysManCmdHelper.exe -b` writes outside the project (2026-12-31):** Beckhoff's command-line system manager (`Components\Base`, 4026.29) builds into the project's `_Boot`, and with a platform given it also replaced `CurrentConfig.tszip` and created `Plc\Port_851.autostart` in the local user-mode runtime's `Boot` folder, where another project was activated. It does not compile classic PLC code: `Port_851.ocm` is empty and a planted ST error exits 0. Copy the runtime's `Boot` folder before trying it, and do not read exit 0 as a clean build.
 - **A site file that keeps its address is served old after a deployment** (2026-12-26): browsers keep it for ten minutes, and the
   redesign's `site.css` had the old one's name, so a returning visitor got the new page with the old styles. The build now adds
   the content's hash (`site.css?v=...`); `test_site_build.js` checks it. The phone layout had been measured for overflow, not
