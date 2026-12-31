@@ -4,7 +4,7 @@ The order of planned work for the extension. **This file is the source of truth*
 (<https://claude.ai/artifact/8RG7TZtBV2cuupsrwWtknv>) is rendered from it by hand out of `docs/roadmap.html`.
 Keep both current in the same change — rules in [CLAUDE.md](CLAUDE.md) ("Keep the roadmap current").
 
-**Last updated:** 2026-12-27 · **Current release:** v0.13.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
+**Last updated:** 2026-12-31 · **Current release:** v0.14.0 · **Re-measured:** 2026-11-11 · **Next:** none scheduled · **Lanes:** 2
 
 How to read it: items run top to bottom in the **Order** column. IDs are stable names and do not change
 when the order does. Estimates are working days for one developer; start and end dates are **forecasts**
@@ -497,6 +497,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 Shipped work lives in git history and the [releases](https://github.com/AbuShaqra/tc-toolkit/releases).
 Newest first; details are in each PR.
 
+- **v0.14.0 released** (user, 2026-12-31) - [release](https://github.com/AbuShaqra/tc-toolkit/releases/tag/v0.14.0) from `main` `575f13e` (dev → main PR [#229](https://github.com/AbuShaqra/tc-toolkit/pull/229)), with its VSIX on GitHub and published to the VS Code Marketplace: unit tests, library stub packs, Compare as ST, library references, the newer bundled compiler and the website.
 - **Website: the signals beside the headline** (user, 2026-12-27) - PR [#224](https://github.com/AbuShaqra/tc-toolkit/pull/224) into `dev`: the moving signals no longer take a part of the page of their own.
 - **Tests in a project that does not compile** (user, 2026-12-27) - PR [#223](https://github.com/AbuShaqra/tc-toolkit/pull/223) into `dev`: when an object has an error, the tests run with only the objects they need, and the run says so.
 - **Compiler pinned at fork `fc11f627`** (2026-12-27) - PR [#221](https://github.com/AbuShaqra/tc-toolkit/pull/221) into `dev`: fork #688-#689, no patch. A unit test can choose what a library's function returns (`MOCK_FUNCTION Library.F RETURNS v;`).
