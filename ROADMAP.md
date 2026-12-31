@@ -424,6 +424,7 @@ No estimates on purpose. Older reasons and numbers stay in [docs/handoff-finding
 "Deferred work".
 
 **Toolkit**
+- **Build through Beckhoff's own command line** (user, 2026-12-31): use it for *Build through XAE* once it builds classic PLC projects. In TwinCAT 3.1.4026.29 `TcSysManCmdHelper.exe` has a build option but leaves the PLC code out (a planted ST error still exits 0); Beckhoff announces builds without a graphical IDE for the future. Check again with each TwinCAT release.
 - **Stub packs, two follow-ups of the website work (2026-12-26):** in a test run a bare `MC_Power` can resolve to a dependency's block instead of the referenced library's; and whether `tcToolkit.tests.libraryStubs: off` should also keep cached packs out of Build Project (HANDOFF.md "Open / deferred").
 - **Scheduled next (user, 2026-12-25):** the C++ generation with library types (below).
 - **`qualified_only_attribute` is on since 2026-12-24 (PR #192): the library declarations write the mark for the lists the `.tmc` marks. A bare use of such a list's variable is reported with the name to write (PR #193). History - compiler gap found in pin 51b76e7:** `{attribute 'qualified_only'}` on `VAR_GLOBAL` is honored (fork #562) but a method call through a qualified member (`GVL.f.M()`) is reported as `Undeclared variable 'GVL.f'`, breaking the sample's `GVL_System.fbCylinder.Cyclic()`; so the feature stayed out of `resources/dialects/twincat3.json` until the fork fixed it (pin 39b9762).

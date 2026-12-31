@@ -1188,11 +1188,12 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
     <details class="card" id="backlog">
       <summary>
         <div class="card-top"><span>Backlog</span><span class="chev" aria-hidden="true">›</span></div>
-        <div class="card-title">Not scheduled · 37 items</div>
+        <div class="card-title">Not scheduled · 38 items</div>
       </summary>
       <div class="body">
         <div class="block wide"><h4>Toolkit</h4>
           <ul>
+            <li><b>Build through Beckhoff's own command line</b> (your call, Dec 31): use it for <i>Build through XAE</i> once it builds classic PLC projects. In TwinCAT 3.1.4026.29 <code>TcSysManCmdHelper.exe</code> has a build option but leaves the PLC code out; Beckhoff announces builds without a graphical IDE for the future.</li>
             <li><b>Scheduled next:</b> the C++ generation with library types (below).</li>
             <li><b>Stub packs, two follow-ups of the website work:</b> in a test run a bare <code>MC_Power</code> can resolve to a dependency's block instead of the referenced library's; and whether <code>tcToolkit.tests.libraryStubs: off</code> should also keep cached packs out of Build Project.</li>
             <li><b><code>qualified_only_attribute</code> is on since Dec 24 (PR #192):</b> the library declarations write the mark for the lists the <code>.tmc</code> marks. A bare use of such a list's variable is reported with the name to write (PR #193).</li>
