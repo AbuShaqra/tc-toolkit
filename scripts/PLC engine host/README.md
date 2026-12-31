@@ -22,8 +22,8 @@ node "scripts/PLC engine host/selftest.js"                             # on copi
 
 "All objects" is XAE's *Check all objects*. `--used` compiles what a build compiles. `--json` prints the whole result,
 `--log` the host's log. Nothing is written in the project's folder. The engine keeps its own cache under
-`%ProgramData%\Beckhoff\TwinCAT\PlcEngineering`, and temporary files there (`Temporary Files`) that its next start
-removes; small `appp…` files can stay in `%TEMP%`.
+`%ProgramData%\Beckhoff\TwinCAT\PlcEngineering`, and temporary files there (`Temporary Files`) that a later start
+removes when no other engine is running; small `appp…` files can stay in `%TEMP%`.
 
 | Exit code | Meaning |
 |---|---|
@@ -66,6 +66,8 @@ protection. This host has no user database and no keys, so it cannot answer that
 ## Limits
 
 - It checks code and builds nothing. The device is always the x64 one, whatever the project's target.
+- Only the project's own library references are checked for being installed. A library that lacks one of *its* libraries
+  is reported only when that gives an error.
 - Visualizations are left out, so XAE reports errors in them that this does not.
 - Task settings (priority, cycle time) are not checked.
 - The engine stops at 500 errors and about 100 warnings, so a project with more can differ from XAE in the last ones.

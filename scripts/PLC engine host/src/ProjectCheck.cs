@@ -38,6 +38,7 @@ namespace PlcEngineHost
         readonly HashSet<Guid> generated = new HashSet<Guid>();
         ComponentManager components;
         IObjectManager objects;
+        ILibManObject7 libraries;
         readonly List<ILibManItem> references = new List<ILibManItem>(); // the project's own, without what the engine adds
         int project, listLibrary = -1;
 
@@ -107,7 +108,7 @@ namespace PlcEngineHost
             var application = new Guid(file.GetPropertyValue("Application"));
             var applicationName = file.GetPropertyValue("Name");
             var applicationObject = objects.ObjectFactoryManager.GetFactory(ApplicationFactory).Create();
-            var libraries = ReadLibraries(file, reader);
+            libraries = ReadLibraries(file, reader);
 
             GlobalTypes.ApplyOptions(reader);
             var source = New<ITcProjectSource>(ProjectSource);
@@ -161,22 +162,31 @@ namespace PlcEngineHost
             return manager;
         }
 
-        /// <summary>The engine compiles without a library that is not installed and says nothing, so ask each one.</summary>
+        /// <summary>
+        /// The engine compiles without a library that is not installed and says nothing, so ask for each one. A version
+        /// the project pins (PlaceholderResolution) replaces the reference's default.
+        /// </summary>
         void CheckLibraries()
         {
-            foreach (var item in references)
+            var pinned = ((ILibManObject5)libraries).PlaceholderRedirection;
+            foreach (var reference in references)
             {
-                var placeholder = item as IPlaceholderLibManItem;
-                var failure = ((ILibManItem2)item).TryLoad();
-                if (failure != null) notes.Add("library " + item.Name + ": " + failure.Message);
-                else if (placeholder != null && placeholder.EffectiveResolution == null) notes.Add("library " + placeholder.DefaultResolution + " is not installed");
+                var item = reference;
+                var placeholder = reference as IPlaceholderLibManItem;
+                var version = placeholder == null ? null : pinned.GetRedirectedPlaceholderResolution(placeholder.PlaceholderName);
+                Try("library " + reference.Name + (string.IsNullOrEmpty(version) ? "" : ", pinned to " + version), () =>
+                {
+                    if (!string.IsNullOrEmpty(version)) item = ((ILibManObject2)libraries).CreateManagedLibManItem(version, 0);
+                    var failure = ((ILibManItem2)item).TryLoad();
+                    if (failure != null) throw failure;
+                });
             }
         }
 
         void Try(string what, Action action)
         {
             try { action(); }
-            catch (Exception e) { notes.Add(what + ": " + e.GetType().Name + " " + e.Message); }
+            catch (Exception e) { notes.Add(what + ": " + e.Message); }
         }
 
         /// <summary>

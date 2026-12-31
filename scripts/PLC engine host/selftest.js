@@ -15,6 +15,11 @@ const path = require('path');
 const { checkProject, defineText, exitCodeOf } = require('./check');
 
 const REPO = path.resolve(__dirname, '..', '..');
+
+/** An installed Tc2_System, as a pinned version names it. */
+const VENDOR = 'Beckhoff Automation GmbH';
+const versions = fs.readdirSync(path.join(process.env.ProgramData, 'Beckhoff', 'TwinCAT', 'PlcEngineering', 'Managed Libraries', VENDOR, 'Tc2_System'));
+const INSTALLED = `Tc2_System, ${versions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop()} (${VENDOR})`;
 let failures = 0;
 
 function check(ok, what) {
@@ -90,6 +95,10 @@ try {
     variant('a library that is not installed', (e) => e(PLCPROJ, '<PlaceholderReference Include="Tc2_System">',
         '<PlaceholderReference Include="NoSuchLib">\r\n      <DefaultResolution>NoSuchLib, * (Nobody)</DefaultResolution>\r\n      <Namespace>NoSuchLib</Namespace>\r\n    </PlaceholderReference>\r\n    <PlaceholderReference Include="Tc2_System">'), {}, 2, /NoSuchLib/);
     variant('a library version that is not installed', (e) => e(PLCPROJ, 'Tc2_System, * (', 'Tc2_System, 9.9.9.9 ('), {}, 2, /Tc2_System/);
+    const pin = (e, resolution) => e(PLCPROJ, '<PlaceholderReference Include="Tc2_System">',
+        `<PlaceholderResolution Include="Tc2_System">\r\n      <Resolution>${resolution}</Resolution>\r\n    </PlaceholderResolution>\r\n    <PlaceholderReference Include="Tc2_System">`);
+    variant('a pinned library version that is not installed', (e) => pin(e, 'Tc2_System, 9.9.9.9 (Beckhoff Automation GmbH)'), {}, 2, /Tc2_System/);
+    variant('a pinned version that is installed, over a default that is not', (e) => { e(PLCPROJ, 'Tc2_System, * (', 'Tc2_System, 9.9.9.9 ('); pin(e, INSTALLED); }, {}, 0, /^(?![\s\S]*not)/);
     variant('a task that calls a missing program', (e) => e(TASK, '<Name>MAIN</Name>', '<Name>NoSuchProgram</Name>'), {}, 1, /NoSuchProgram/);
     variant('a task that calls a function block', (e) => e(TASK, '<Name>MAIN</Name>', '<Name>FB_Station</Name>'), {}, 1, /FB_Station/i);
     variant('used code without a task call', (e) => e(TASK, '<Name>MAIN</Name>', '<Name></Name>'), { usedOnly: true }, 2, /no used code/);
